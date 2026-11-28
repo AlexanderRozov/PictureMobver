@@ -30,6 +30,7 @@ public sealed class GalleryDownloadQueue
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly List<GalleryDownloadQueueItem> _items = [];
     private readonly Dictionary<(string SourceId, long PostId), int> _itemIndices = [];
+    private readonly Dictionary<string, Queue<(string SourceId, long PostId)>> _pendingBySource = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, string> _contentHashPaths = new(StringComparer.OrdinalIgnoreCase);
     private int _unsavedChanges;
     private DateTimeOffset _lastPersistedAtUtc = DateTimeOffset.MinValue;
@@ -62,6 +63,7 @@ public sealed class GalleryDownloadQueue
                         ? x with { Status = GalleryDownloadStatus.Pending, DownloadedPath = null, Error = "Recovered after interruption; file is missing." }
                         : x));
             RebuildItemIndexUnsafe();
+            RebuildPendingQueuesUnsafe();
             _contentHashPaths.Clear();
             foreach (var completed in _items.Where(x => x.Status == GalleryDownloadStatus.Completed &&
                          !string.IsNullOrWhiteSpace(x.DownloadedPath) && File.Exists(x.DownloadedPath)))
@@ -109,6 +111,7 @@ public sealed class GalleryDownloadQueue
                         Error = null,
                         AddedAtUtc = DateTimeOffset.UtcNow
                     };
+                    EnqueuePendingKeyUnsafe((post.SourceId, post.Id));
                     added++;
                     continue;
                 }
@@ -116,6 +119,7 @@ public sealed class GalleryDownloadQueue
                 _itemIndices[(post.SourceId, post.Id)] = _items.Count;
                 _items.Add(new GalleryDownloadQueueItem(post.SourceId, post.Id, post, destinationDirectory,
                     GalleryDownloadStatus.Pending, null, null, DateTimeOffset.UtcNow));
+                EnqueuePendingKeyUnsafe((post.SourceId, post.Id));
                 added++;
             }
             if (added > 0) await SaveUnsafeAsync(cancellationToken);
@@ -136,6 +140,7 @@ public sealed class GalleryDownloadQueue
             if (removed > 0)
             {
                 RebuildItemIndexUnsafe();
+                RebuildPendingQueuesUnsafe();
                 await SaveUnsafeAsync(cancellationToken);
             }
             return removed;
@@ -188,7 +193,7 @@ public sealed class GalleryDownloadQueue
             await _gate.WaitAsync(cancellationToken);
             try
             {
-                var index = _items.FindIndex(x => x.Status == GalleryDownloadStatus.Pending && x.SourceId == provider.SourceId);
+                var index = TakeNextPendingIndexUnsafe(provider.SourceId);
                 if (index < 0) return;
                 item = _items[index] with { Status = GalleryDownloadStatus.Downloading, Error = null };
                 _items[index] = item;
@@ -266,6 +271,8 @@ public sealed class GalleryDownloadQueue
             if (index >= 0)
             {
                 _items[index] = update(_items[index]);
+                if (_items[index].Status == GalleryDownloadStatus.Pending)
+                    EnqueuePendingKeyUnsafe((original.SourceId, original.PostId));
                 await SaveIfNeededUnsafeAsync(cancellationToken);
             }
         }
@@ -285,6 +292,37 @@ public sealed class GalleryDownloadQueue
         _itemIndices.Clear();
         for (var i = 0; i < _items.Count; i++)
             _itemIndices[(_items[i].SourceId, _items[i].PostId)] = i;
+    }
+
+    private void RebuildPendingQueuesUnsafe()
+    {
+        _pendingBySource.Clear();
+        foreach (var item in _items)
+            if (item.Status == GalleryDownloadStatus.Pending)
+                EnqueuePendingKeyUnsafe((item.SourceId, item.PostId));
+    }
+
+    private void EnqueuePendingKeyUnsafe((string SourceId, long PostId) key)
+    {
+        if (!_pendingBySource.TryGetValue(key.SourceId, out var pending))
+            _pendingBySource[key.SourceId] = pending = new Queue<(string SourceId, long PostId)>();
+        pending.Enqueue(key);
+    }
+
+    private int TakeNextPendingIndexUnsafe(string sourceId)
+    {
+        if (!_pendingBySource.TryGetValue(sourceId, out var pending))
+            return -1;
+
+        while (pending.Count > 0)
+        {
+            var key = pending.Dequeue();
+            if (_itemIndices.TryGetValue(key, out var index) &&
+                _items[index].Status == GalleryDownloadStatus.Pending)
+                return index;
+        }
+
+        return -1;
     }
 
     private async Task SaveIfNeededUnsafeAsync(CancellationToken cancellationToken)
