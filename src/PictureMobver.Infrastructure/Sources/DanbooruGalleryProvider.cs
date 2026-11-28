@@ -59,6 +59,7 @@ public sealed class DanbooruGalleryProvider : IGallerySourceProvider, IDisposabl
                 if (_searchCache.Count >= 12)
                     _searchCache.Remove(_searchCache.Keys.First());
                 state = new SearchState(parsed.SourceQuery);
+                state.CountTask = FetchPostCountAsync(parsed.SourceQuery, cancellationToken);
                 _searchCache[cacheKey] = state;
             }
 
@@ -88,12 +89,41 @@ public sealed class DanbooruGalleryProvider : IGallerySourceProvider, IDisposabl
             var hasMore = state.Posts.Count > skip + posts.Length ||
                           (!state.Exhausted && state.Posts.Count < MaximumCachedPostsPerQuery);
 
-            return new GallerySearchPage(posts, requestedPage, hasMore);
+            long? totalCount = null;
+            if (state.CountTask is { } countTask)
+            {
+                try { totalCount = await countTask.WaitAsync(TimeSpan.FromMilliseconds(900), cancellationToken); }
+                catch (TimeoutException) { }
+                catch (HttpRequestException) { }
+                catch (JsonException) { }
+            }
+
+            return new GallerySearchPage(posts, requestedPage, hasMore, totalCount);
         }
         finally
         {
             _searchGate.Release();
         }
+    }
+
+    private async Task<long?> FetchPostCountAsync(string sourceQuery, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var query = $"counts/posts.json?tags={Uri.EscapeDataString(sourceQuery)}";
+            using var response = await _httpClient.GetAsync(new Uri(_baseUri, query),
+                HttpCompletionOption.ResponseHeadersRead, cancellationToken);
+            if (!response.IsSuccessStatusCode) return null;
+            await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
+            using var document = await JsonDocument.ParseAsync(stream, cancellationToken: cancellationToken);
+            if (document.RootElement.TryGetProperty("counts", out var counts) &&
+                counts.TryGetProperty("posts", out var posts) && posts.TryGetInt64(out var total))
+                return total;
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { }
+        catch (HttpRequestException) { }
+        catch (JsonException) { }
+        return null;
     }
 
     private async Task<IReadOnlyList<GalleryPost>> FetchSourcePageAsync(
@@ -267,6 +297,7 @@ public sealed class DanbooruGalleryProvider : IGallerySourceProvider, IDisposabl
     private sealed class SearchState(string sourceQuery)
     {
         public string SourceQuery { get; } = sourceQuery;
+        public Task<long?>? CountTask { get; set; }
         public List<GalleryPost> Posts { get; } = [];
         public int NextSourcePage { get; set; } = 1;
         public bool Exhausted { get; set; }
