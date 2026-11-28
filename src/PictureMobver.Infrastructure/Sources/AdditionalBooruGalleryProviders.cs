@@ -336,7 +336,7 @@ public class GelbooruGalleryProvider : BooruGalleryProviderBase
                 throw;
 
             var originalUrl = System.Net.WebUtility.HtmlDecode(href.Groups["url"].Value);
-            if (!Uri.TryCreate(originalUrl, UriKind.Absolute, out var originalUri) ||
+            if (!Uri.TryCreate(BaseUri, originalUrl, out var originalUri) ||
                 originalUri.Scheme != Uri.UriSchemeHttps)
                 throw new InvalidDataException($"Gelbooru post #{post.Id} returned an invalid original image URL.");
 
