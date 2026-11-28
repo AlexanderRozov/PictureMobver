@@ -1,6 +1,7 @@
 <Window xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
 		xmlns:core="using:PictureMobver.Core"
 		xmlns:models="using:PictureMobver.Core.Models"
+		xmlns:app="using:PictureMobver.App"
 		x:Class="PictureMobver.App.MainWindow"
 		Title="PictureMobver"
 		Width="1500" Height="900" MinWidth="1050" MinHeight="650"
@@ -130,7 +131,7 @@
 			<TextBlock Text="SEARCH RESULTS" FontWeight="Bold" Foreground="#9299A6" Margin="4,4,4,10"/>
 			<ListBox Grid.Row="1" x:Name="GalleryResultsList" SelectionMode="Multiple" Background="Transparent" BorderThickness="0" FontSize="11">
 			  <ListBox.ItemTemplate>
-				<DataTemplate DataType="models:GalleryPostPreview">
+				<DataTemplate DataType="app:GalleryPostPreview">
 				  <Border Padding="6" ToolTip.Tip="{Binding DisplayTitle}">
 					<Grid ColumnDefinitions="104,*" RowDefinitions="Auto,Auto" ColumnSpacing="10">
 					  <Border Grid.RowSpan="2" Width="104" Height="104" Background="#0D0F12" CornerRadius="4" ClipToBounds="True">
