@@ -52,6 +52,8 @@ public sealed class GalleryDownloadQueue
         {
             _items.Clear();
             _itemIndices.Clear();
+            _pendingBySource.Clear();
+            _contentHashPaths.Clear();
             if (!File.Exists(_storagePath)) return;
             await using var stream = File.OpenRead(_storagePath);
             var saved = await JsonSerializer.DeserializeAsync(stream, GalleryDownloadQueueJsonContext.Default.ListGalleryDownloadQueueItem, cancellationToken);
