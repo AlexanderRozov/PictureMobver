@@ -324,13 +324,13 @@ public class GelbooruGalleryProvider : BooruGalleryProviderBase
             var detailHtml = await GetTextAsync(
                 $"index.php?page=post&s=view&id={post.Id}", cancellationToken);
             var imageAnchor = System.Text.RegularExpressions.Regex.Match(detailHtml,
-                "<a\\b(?=[^>]*\\bid=[\\\"']image[\\\"'])[^>]*>",
+                """<a\b(?=[^>]*\bid=["']image["'])[^>]*>""",
                 System.Text.RegularExpressions.RegexOptions.IgnoreCase);
             if (!imageAnchor.Success)
                 throw;
 
             var href = System.Text.RegularExpressions.Regex.Match(imageAnchor.Value,
-                "href=[\\\"'](?<url>[^\\\"']+)[\\\"']",
+                """href=["'](?<url>[^"']+)["']""",
                 System.Text.RegularExpressions.RegexOptions.IgnoreCase);
             if (!href.Success)
                 throw;
