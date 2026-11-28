@@ -597,19 +597,27 @@ public sealed class E621GalleryProvider(HttpClient? client = null)
 
     private static long? ReadPostCount(JsonElement root)
     {
-        if (root.ValueKind == JsonValueKind.Number && root.TryGetInt64(out var direct))
-            return Math.Max(0, direct);
+        if (TryReadCountValue(root, out var direct))
+            return direct;
         if (root.ValueKind != JsonValueKind.Object)
             return null;
 
         if (root.TryGetProperty("counts", out var counts) && counts.ValueKind == JsonValueKind.Object &&
-            counts.TryGetProperty("posts", out var posts) && posts.TryGetInt64(out var nested))
-            return Math.Max(0, nested);
-        if (root.TryGetProperty("count", out var count) && count.TryGetInt64(out var value))
-            return Math.Max(0, value);
-        if (root.TryGetProperty("posts", out var postCount) && postCount.TryGetInt64(out var postsValue))
-            return Math.Max(0, postsValue);
+            counts.TryGetProperty("posts", out var nested) && TryReadCountValue(nested, out var nestedValue))
+            return nestedValue;
+        if (root.TryGetProperty("count", out var count) && TryReadCountValue(count, out var value))
+            return value;
+        if (root.TryGetProperty("posts", out var postCount) && TryReadCountValue(postCount, out var postsValue))
+            return postsValue;
         return null;
+    }
+
+    private static bool TryReadCountValue(JsonElement element, out long count)
+    {
+        count = 0;
+        return element.ValueKind == JsonValueKind.Number &&
+               element.TryGetInt64(out count) &&
+               count >= 0;
     }
 
     public override async Task<IReadOnlyList<string>> SuggestTagsAsync(string prefix, CancellationToken cancellationToken = default)
