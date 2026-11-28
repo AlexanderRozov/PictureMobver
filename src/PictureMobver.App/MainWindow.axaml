@@ -183,7 +183,7 @@
 
 		<!-- Bottom status -->
 		<Border Grid.Row="2" Grid.ColumnSpan="5" Background="#202329" Padding="10">
-		  <TextBlock x:Name="GalleryFooterLabel" Text="Gallery Browser · Danbooru API adapter · provider-based architecture" Foreground="#727B8A" FontSize="10"/>
+		  <TextBlock x:Name="GalleryFooterLabel" Text="Gallery Browser · Danbooru / Gelbooru / e621 / yande.re · provider-based architecture" Foreground="#727B8A" FontSize="10"/>
 		</Border>
 	  </Grid>
 	</TabItem>
