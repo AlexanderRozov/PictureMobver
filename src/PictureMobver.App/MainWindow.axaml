@@ -181,12 +181,14 @@
 			<Border Background="#0D0F12" CornerRadius="6" Padding="8">
 			  <Image x:Name="GalleryPreviewImage" Stretch="Uniform"/>
 			</Border>
-			<StackPanel Grid.Row="1" Spacing="8" Margin="0,12,0,0">
+			<TextBlock Grid.Row="1" x:Name="GallerySelectedPostLabel" Text="Select an image to preview"
+					   Foreground="#AAB0BC" FontSize="10" TextWrapping="Wrap" Margin="2,8,2,0"/>
+			<StackPanel Grid.Row="2" Spacing="8" Margin="0,10,0,0">
 			  <Button x:Name="GalleryDownloadCurrentButton" Content="Download selected" MinHeight="36"/>
 			  <Button x:Name="GalleryDownloadAllButton" Content="Download all results" MinHeight="36"/>
 			</StackPanel>
-			<TextBlock Grid.Row="2" x:Name="GalleryInlineQueueSummaryLabel" Text="0 pending · 0 completed" Foreground="#AAB0BC" FontSize="10" Margin="0,8,0,8"/>
-			<TextBlock Grid.Row="3" Text="Manage downloads in the Downloads tab" Foreground="#727B8A" FontSize="10" TextWrapping="Wrap"/>
+			<TextBlock Grid.Row="3" x:Name="GalleryInlineQueueSummaryLabel" Text="0 pending · 0 completed" Foreground="#AAB0BC" FontSize="10" Margin="0,8,0,8"/>
+			<TextBlock Grid.Row="4" Text="Manage downloads in the Downloads tab" Foreground="#727B8A" FontSize="10" TextWrapping="Wrap"/>
 		  </Grid>
 		</Border>
 
