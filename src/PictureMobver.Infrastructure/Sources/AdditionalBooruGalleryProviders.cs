@@ -109,14 +109,14 @@ public abstract class BooruGalleryProviderBase : IGalleryProgressSourceProvider,
                     await target.WriteAsync(buffer.AsMemory(0, read), cancellationToken);
                     received += read;
                     var seconds = Math.Max(started.Elapsed.TotalSeconds, 0.001);
-                    progress?.Report(new GalleryDownloadProgress(received, null, received / seconds));
+                    progress?.Report(new GalleryDownloadProgress(received, post.FileSize, received / seconds, SourceId, post.Id));
                 }
                 await target.FlushAsync(cancellationToken);
             }
             cancellationToken.ThrowIfCancellationRequested();
             if (File.Exists(destination)) File.Delete(temp);
             else File.Move(temp, destination);
-            progress?.Report(new GalleryDownloadProgress(received, received, received / Math.Max(started.Elapsed.TotalSeconds, 0.001)));
+            progress?.Report(new GalleryDownloadProgress(received, post.FileSize ?? received, received / Math.Max(started.Elapsed.TotalSeconds, 0.001), SourceId, post.Id, true));
             return destination;
         }
         finally { if (File.Exists(temp)) File.Delete(temp); }
