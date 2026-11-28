@@ -42,7 +42,7 @@
               <DataTemplate DataType="core:ImageFile">
                 <Border Padding="7,5" CornerRadius="4" Background="#222731" Margin="0,2">
                   <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto">
-                    <TextBlock Text="{Binding FileName}" FontSize="12" TextTrimming="CharacterEllipsis" MaxLines="1" ToolTip.Tip="{Binding FullPath}" />
+                    <TextBlock Text="{Binding FileName}" TextTrimming="CharacterEllipsis" MaxLines="1" ToolTip.Tip="{Binding FullPath}" />
                     <TextBlock Grid.Column="1" Text="{Binding Extension}" Foreground="#8EA0B8" FontSize="10" VerticalAlignment="Center" />
                     <TextBlock Grid.Row="1" Grid.ColumnSpan="2" Text="{Binding SizeLabel}" Foreground="#778293" FontSize="10" />
                   </Grid>
