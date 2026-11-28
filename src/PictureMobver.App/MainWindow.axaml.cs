@@ -215,8 +215,12 @@ public sealed partial class MainWindow : Window
             _galleryHasMore = page.HasMore;
             GalleryPageLabel.Text = $"Page {_galleryPage}";
             GalleryPageInput.Text = _galleryPage.ToString();
-            GalleryMetadataLabel.Text = $"{_galleryPosts.Count} posts · query: {(string.IsNullOrWhiteSpace(query) ? "(all)" : query)}";
-            GalleryStatusLabel.Text = $"Page {_galleryPage} · {_galleryPosts.Count} results";
+            GalleryMetadataLabel.Text = page.TotalCount is { } total
+                ? $"{_galleryPosts.Count} shown · {total:N0} total · query: {(string.IsNullOrWhiteSpace(query) ? "(all)" : query)}"
+                : $"{_galleryPosts.Count} shown · total count unavailable · query: {(string.IsNullOrWhiteSpace(query) ? "(all)" : query)}";
+            GalleryStatusLabel.Text = page.TotalCount is { } totalCount
+                ? $"Page {_galleryPage} · {_galleryPosts.Count} results · {totalCount:N0} total"
+                : $"Page {_galleryPage} · {_galleryPosts.Count} results";
             GalleryPreviousPageButton.IsEnabled = _galleryPage > 1;
             GalleryNextPageButton.IsEnabled = _galleryHasMore;
             GalleryResultsList.SelectedIndex = _galleryPosts.Count > 0 ? 0 : -1;
