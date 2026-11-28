@@ -324,7 +324,7 @@ public class GelbooruGalleryProvider : BooruGalleryProviderBase
             : (int?)null;
         var hasNextPage = results.Count >= htmlPageSize ||
             (pagination.Success && System.Text.RegularExpressions.Regex.Matches(
-                pagination.Groups["content"].Value, @"[?&]pid=(?<offset>\\d+)",
+                pagination.Groups["content"].Value, @"[?&]pid=(?<offset>\d+)",
                 System.Text.RegularExpressions.RegexOptions.IgnoreCase)
                 .Select(match => long.TryParse(match.Groups["offset"].Value, out var value) ? (long?)value : null)
                 .Any(value => value.HasValue && value.Value > offset));
