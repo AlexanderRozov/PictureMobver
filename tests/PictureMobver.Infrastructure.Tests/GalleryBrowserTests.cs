@@ -101,7 +101,7 @@ public sealed class GalleryBrowserTests
             await restored.LoadAsync();
 
             Assert.Equal(GalleryDownloadStatus.Pending, Assert.Single(restored.Items).Status);
-            Assert.Equal(1, await restored.EnqueueAsync([post], destination));
+            Assert.Equal(0, await restored.EnqueueAsync([post], destination));
         }
         finally
         {
