@@ -32,6 +32,7 @@ public sealed partial class MainWindow : Window
     private CancellationTokenSource? _previewCancellation;
     private string? _source;
     private int _index;
+    private bool _sortInProgress;
 
     public MainWindow()
     {
@@ -44,7 +45,7 @@ public sealed partial class MainWindow : Window
         AddDestinationButton.Click += async (_, _) => await AddDestination();
         PreviousButton.Click += (_, _) => Navigate(-1);
         SkipButton.Click += (_, _) => Navigate(1);
-        UndoButton.Click += (_, _) => Undo();
+        UndoButton.Click += async (_, _) => await Undo();
         ImageList.SelectionChanged += async (_, _) =>
         {
             if (ImageList.SelectedIndex >= 0 && ImageList.SelectedIndex != _index)
@@ -75,7 +76,7 @@ public sealed partial class MainWindow : Window
         var destination = new SortDestination(string.IsNullOrEmpty(name) ? path : name, path);
         _destinations.Add(destination);
         var button = new Button { Content = destination.Name, MinHeight = 44, HorizontalContentAlignment = Avalonia.Layout.HorizontalAlignment.Left };
-        button.Click += (_, _) => SortCurrent(destination);
+        button.Click += async (_, _) => await SortCurrent(destination);
         DestinationButtons.Children.Add(button);
         StatusLabel.Text = $"Added {path}";
     }
@@ -145,14 +146,18 @@ public sealed partial class MainWindow : Window
         }
     }
 
-    private void SortCurrent(SortDestination destination)
+    private async Task SortCurrent(SortDestination destination)
     {
         if (_images.Count == 0 || _index < 0 || _index >= _images.Count) return;
+        if (_sortInProgress) return;
         var item = _images[_index];
+        _sortInProgress = true;
+        UpdateControls();
         try
         {
             var mode = ModeComboBox.SelectedIndex == 1 ? SortMode.Copy : SortMode.Move;
-            _undo.Push(_sorter.Sort(item.FullPath, destination.DirectoryPath, mode));
+            var operation = await Task.Run(() => _sorter.Sort(item.FullPath, destination.DirectoryPath, mode));
+            _undo.Push(operation);
             _previewCancellation?.Cancel();
             if (mode == SortMode.Move)
             {
@@ -167,7 +172,7 @@ public sealed partial class MainWindow : Window
             StatusLabel.Text = $"{mode}: {item.FileName} → {destination.Name}";
         }
         catch (Exception ex) { StatusLabel.Text = $"Sort failed: {ex.Message}"; }
-        UpdateControls();
+        finally { _sortInProgress = false; UpdateControls(); }
     }
 
     private void Navigate(int delta)
@@ -178,12 +183,15 @@ public sealed partial class MainWindow : Window
         _ = ShowImage();
     }
 
-    private void Undo()
+    private async Task Undo()
     {
         if (!_undo.TryPeek(out var operation)) return;
+        if (_sortInProgress) return;
+        _sortInProgress = true;
+        UpdateControls();
         try
         {
-            _sorter.Undo(operation);
+            await Task.Run(() => _sorter.Undo(operation));
             _undo.Pop();
             if (operation.Mode == SortMode.Move)
             {
@@ -196,7 +204,7 @@ public sealed partial class MainWindow : Window
             StatusLabel.Text = "Last operation undone";
         }
         catch (Exception ex) { StatusLabel.Text = $"Undo failed: {ex.Message}"; }
-        UpdateControls();
+        finally { _sortInProgress = false; UpdateControls(); }
     }
 
     private async Task ShowImage()
@@ -268,7 +276,11 @@ public sealed partial class MainWindow : Window
     {
         PreviousButton.IsEnabled = _images.Count > 0 && _index > 0;
         SkipButton.IsEnabled = _images.Count > 0 && _index < _images.Count - 1;
-        UndoButton.IsEnabled = _undo.Count > 0;
+        UndoButton.IsEnabled = _undo.Count > 0 && !_sortInProgress;
+        DestinationButtons.IsEnabled = !_sortInProgress;
+        ImageList.IsEnabled = !_sortInProgress;
+        PreviousButton.IsEnabled &= !_sortInProgress;
+        SkipButton.IsEnabled &= !_sortInProgress;
     }
 
     protected override void OnClosed(EventArgs e)
