@@ -15,7 +15,11 @@ public sealed record GalleryDownloadQueueItem(
     GalleryDownloadStatus Status,
     string? DownloadedPath,
     string? Error,
-    DateTimeOffset AddedAtUtc);
+    DateTimeOffset AddedAtUtc)
+{
+    public string DisplayLabel => $"{SourceId} #{PostId} · {Status}" +
+        (string.IsNullOrWhiteSpace(Error) ? string.Empty : $" · {Error}");
+}
 
 /// <summary>Small persistent queue. Each state transition is flushed to disk for crash recovery.</summary>
 public sealed class GalleryDownloadQueue
