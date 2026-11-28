@@ -374,9 +374,28 @@ public sealed partial class MainWindow : Window
                 byte[]? imageBytes = null;
                 if (!_galleryThumbnailCache.TryGetValue(item.Post.PreviewUrl, out imageBytes))
                 {
-                    await using var stream = await _galleryProviders.GetRequired(item.Post.SourceId)
-                        .OpenReadAsync(new Uri(item.Post.PreviewUrl), token);
-                    imageBytes = await ReadGalleryImageBytesAsync(stream, 4 * 1024 * 1024, token);
+                    var sourceId = item.Post.SourceId;
+                    await using var requestPermit = await _galleryQueue.AcquireProviderRequestAsync(sourceId, token);
+                    try
+                    {
+                        await using var stream = await _galleryProviders.GetRequired(sourceId)
+                            .OpenReadAsync(new Uri(item.Post.PreviewUrl), token);
+                        imageBytes = await ReadGalleryImageBytesAsync(stream, 4 * 1024 * 1024, token);
+                        _galleryQueue.ReportProviderRequestSuccess(sourceId);
+                    }
+                    catch (HttpRequestException ex)
+                    {
+                        if (IsTransientGalleryHttpFailure(ex))
+                            _galleryQueue.ReportProviderRequestFailure(sourceId,
+                                ex.StatusCode == System.Net.HttpStatusCode.TooManyRequests);
+                        throw;
+                    }
+                    catch (IOException)
+                    {
+                        _galleryQueue.ReportProviderRequestFailure(sourceId);
+                        throw;
+                    }
+
                     // Keep a bounded in-memory cache for back/forward page navigation.
                     if (imageBytes.Length <= 1024 * 1024 && _galleryThumbnailCache.Count < 64)
                         _galleryThumbnailCache.TryAdd(item.Post.PreviewUrl, imageBytes);
@@ -422,6 +441,7 @@ public sealed partial class MainWindow : Window
                     mediaUri.Scheme != Uri.UriSchemeHttps)
                     throw new InvalidDataException("The provider returned an invalid or non-HTTPS media URL.");
 
+                await using var requestPermit = await _galleryQueue.AcquireProviderRequestAsync(post.SourceId, token);
                 await using var input = await _galleryProviders.GetRequired(post.SourceId)
                     .OpenReadAsync(mediaUri, token);
                 var bytes = await ReadGalleryImageBytesAsync(input, 32 * 1024 * 1024, token);
@@ -431,16 +451,32 @@ public sealed partial class MainWindow : Window
                 using var memory = new MemoryStream(bytes, writable: false);
                 var bitmap = new Bitmap(memory);
                 if (token.IsCancellationRequested) { bitmap.Dispose(); return; }
+                _galleryQueue.ReportProviderRequestSuccess(post.SourceId);
                 _galleryPreviewBitmap = bitmap;
                 GalleryPreviewImage.Source = bitmap;
                 return;
             }
             catch (OperationCanceledException) { return; }
-            catch (Exception ex) { lastError = new InvalidDataException($"{post.SourceId} #{post.Id}: {ex.Message}", ex); }
+            catch (Exception ex)
+            {
+                if (ex is HttpRequestException httpError && IsTransientGalleryHttpFailure(httpError))
+                    _galleryQueue.ReportProviderRequestFailure(post.SourceId,
+                        httpError.StatusCode == System.Net.HttpStatusCode.TooManyRequests);
+                else if (ex is IOException)
+                    _galleryQueue.ReportProviderRequestFailure(post.SourceId);
+                lastError = new InvalidDataException($"{post.SourceId} #{post.Id}: {ex.Message}", ex);
+            }
         }
 
         if (!token.IsCancellationRequested)
             GalleryStatusLabel.Text = $"Preview failed: {lastError?.Message ?? "No usable image URL"}";
+    }
+
+    private static bool IsTransientGalleryHttpFailure(HttpRequestException exception)
+    {
+        if (exception.StatusCode is null) return true;
+        var statusCode = (int)exception.StatusCode.Value;
+        return statusCode is 408 or 429 || statusCode >= 500;
     }
 
     private static async Task<byte[]> ReadGalleryImageBytesAsync(
@@ -603,9 +639,15 @@ public sealed partial class MainWindow : Window
                 GalleryQueueProgressBar.Value = total > 0
                     ? Math.Clamp(value.BytesReceived * 100d / total, 0d, 100d)
                     : 0;
-                GalleryQueueProgressDetailLabel.Text = total > 0
+                var concurrency = value.SourceId is null
+                    ? (Current: 0, Maximum: 0, Active: 0)
+                    : _galleryQueue.GetConcurrencyStatus(value.SourceId);
+                var concurrencyText = concurrency.Maximum > 0
+                    ? $" · {concurrency.Active}/{concurrency.Current} active (max {concurrency.Maximum})"
+                    : string.Empty;
+                GalleryQueueProgressDetailLabel.Text = (total > 0
                     ? $"{FormatByteCount(value.BytesReceived)} / {FormatByteCount(total)}"
-                    : $"{FormatByteCount(value.BytesReceived)} downloaded";
+                    : $"{FormatByteCount(value.BytesReceived)} downloaded") + concurrencyText;
                 if (value.IsCompleted && ++completedSinceQueueRefresh >= 50)
                 {
                     completedSinceQueueRefresh = 0;
@@ -613,11 +655,9 @@ public sealed partial class MainWindow : Window
                 }
             });
 
-            foreach (var provider in _galleryProviders.Providers)
-            {
-                _galleryDownloadCancellation.Token.ThrowIfCancellationRequested();
-                await _galleryQueue.ProcessPendingAsync(provider, _galleryDownloadCancellation.Token, progress);
-            }
+            // Every provider has its own adaptive request budget, so independent queues can run together.
+            await Task.WhenAll(_galleryProviders.Providers.Select(provider =>
+                _galleryQueue.ProcessPendingAsync(provider, _galleryDownloadCancellation.Token, progress)));
             GalleryStatusLabel.Text = "Download queue completed";
         }
         catch (OperationCanceledException) { GalleryStatusLabel.Text = "Download queue paused"; }
@@ -879,6 +919,8 @@ public sealed partial class MainWindow : Window
             GalleryTagInput.IsKeyboardFocusWithin ||
             GallerySearchBox.IsKeyboardFocusWithin ||
             GalleryPageInput.IsKeyboardFocusWithin ||
+            GalleryDownloadStartPageInput.IsKeyboardFocusWithin ||
+            GalleryDownloadImageLimitInput.IsKeyboardFocusWithin ||
             GalleryTagSuggestions.IsKeyboardFocusWithin)
             return;
 
@@ -1070,7 +1112,6 @@ public sealed partial class MainWindow : Window
         _galleryThumbnailCache.Clear();
         _galleryTagSuggestionCancellation?.Cancel();
         _galleryTagSuggestionCancellation?.Dispose();
-        _galleryPreviewClient.Dispose();
         _danbooruProvider.Dispose();
         _gelbooruProvider.Dispose();
         _e621Provider.Dispose();
