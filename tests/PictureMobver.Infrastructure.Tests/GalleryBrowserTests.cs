@@ -165,6 +165,24 @@ public sealed class GalleryBrowserTests
     }
 
     [Fact]
+    public async Task GelbooruProvider_ReadsTotalCountFromXmlResponse()
+    {
+        const string xml = """
+        <posts count="421"><post id="94" file_url="https://img.example.test/94.jpg" preview_url="https://img.example.test/94-preview.jpg" tags="cat" width="640" height="480" file_size="1234" rating="safe" image="94.jpg" /></posts>
+        """;
+        using var client = new HttpClient(new StubHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent(xml, Encoding.UTF8, "application/xml")
+        }));
+        using var provider = new GelbooruGalleryProvider(client);
+
+        var page = await provider.SearchAsync(new GallerySearchRequest("cat", PageSize: 10));
+
+        Assert.Equal(421, page.TotalCount);
+        Assert.True(page.IsTotalCountExact);
+    }
+
+    [Fact]
     public async Task GelbooruProvider_FallsBackToXmlAndNormalizesOrderModifier()
     {
         const string xml = """
