@@ -252,11 +252,12 @@ public sealed partial class MainWindow : Window
                 var provider = selectedProviders[index];
                 if (page.TotalCount is not long total)
                     return $"{provider.DisplayName}: total unknown";
+                var pageCountText = page.TotalPages is int knownPages
+                    ? $"{knownPages:N0} pages"
+                    : "page count unknown";
                 if (!page.IsTotalCountExact)
-                    return $"{provider.DisplayName}: about {total:N0} images";
-                var pageSize = Math.Max(1, (int)GalleryPageSizeSlider.Value);
-                var totalPages = Math.Max(1, (long)Math.Ceiling(total / (double)pageSize));
-                return $"{provider.DisplayName}: {total:N0} images · {totalPages:N0} pages";
+                    return $"{provider.DisplayName}: about {total:N0} images · about {pageCountText}";
+                return $"{provider.DisplayName}: {total:N0} images · {pageCountText}";
             }).ToArray();
             var allCountsExact = pages.All(page => page.TotalCount.HasValue && page.IsTotalCountExact);
             var combinedTotal = allCountsExact ? pages.Sum(page => page.TotalCount!.Value) : (long?)null;
@@ -353,10 +354,8 @@ public sealed partial class MainWindow : Window
         finally
         {
             if (ReferenceEquals(_galleryTagSuggestionCancellation, cancellation))
-            {
                 _galleryTagSuggestionCancellation = null;
-                cancellation.Dispose();
-            }
+            cancellation.Dispose();
         }
     }
 
@@ -860,7 +859,8 @@ public sealed partial class MainWindow : Window
             ModeComboBox.IsKeyboardFocusWithin ||
             GalleryTagInput.IsKeyboardFocusWithin ||
             GallerySearchBox.IsKeyboardFocusWithin ||
-            GalleryPageInput.IsKeyboardFocusWithin)
+            GalleryPageInput.IsKeyboardFocusWithin ||
+            GalleryTagSuggestions.IsKeyboardFocusWithin)
             return;
 
         if (e.KeyModifiers.HasFlag(KeyModifiers.Control) && e.Key == Key.Z)
