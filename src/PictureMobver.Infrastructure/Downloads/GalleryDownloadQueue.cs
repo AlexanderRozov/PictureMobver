@@ -115,10 +115,12 @@ public sealed class GalleryDownloadQueue
 
             try
             {
+                progress?.Report(new GalleryDownloadProgress(0, item.Post.FileSize, 0, item.SourceId, item.PostId));
                 var path = provider is IGalleryProgressSourceProvider progressProvider
                     ? await progressProvider.DownloadWithProgressAsync(item.Post, item.DestinationDirectory, progress, cancellationToken)
                     : await provider.DownloadAsync(item.Post, item.DestinationDirectory, cancellationToken);
                 await UpdateAsync(item, x => x with { Status = GalleryDownloadStatus.Completed, DownloadedPath = path, Error = null }, cancellationToken);
+                progress?.Report(new GalleryDownloadProgress(item.Post.FileSize ?? 0, item.Post.FileSize, 0, item.SourceId, item.PostId, true));
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
