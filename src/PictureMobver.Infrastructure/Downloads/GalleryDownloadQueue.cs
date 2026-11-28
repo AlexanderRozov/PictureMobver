@@ -280,7 +280,7 @@ public sealed class GalleryDownloadQueue
                 (ex.StatusCode is null ||
                  ex.StatusCode == HttpStatusCode.RequestTimeout ||
                  ex.StatusCode == HttpStatusCode.TooManyRequests ||
-                 (int)ex.StatusCode >= 500))
+                 (ex.StatusCode.HasValue && (int)ex.StatusCode.Value >= 500)))
             {
                 await Task.Delay(TimeSpan.FromSeconds(attempt), cancellationToken);
             }
