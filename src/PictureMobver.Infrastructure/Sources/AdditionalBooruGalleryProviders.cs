@@ -12,6 +12,7 @@ public abstract class BooruGalleryProviderBase : IGalleryProgressSourceProvider,
     private readonly bool _ownsClient;
     protected readonly Uri BaseUri;
     protected virtual void ConfigureRequest(HttpRequestMessage request) { }
+    protected virtual ValueTask BeforeRequestAsync(CancellationToken cancellationToken) => ValueTask.CompletedTask;
 
     protected BooruGalleryProviderBase(string sourceId, string displayName, string baseUrl, HttpClient? client = null)
     {
@@ -41,6 +42,7 @@ public abstract class BooruGalleryProviderBase : IGalleryProgressSourceProvider,
 
     protected async Task<JsonDocument> GetJsonAsync(string relativeUrl, CancellationToken cancellationToken)
     {
+        await BeforeRequestAsync(cancellationToken);
         using var request = new HttpRequestMessage(HttpMethod.Get, new Uri(BaseUri, relativeUrl));
         ConfigureRequest(request);
         using var response = await _client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
@@ -51,6 +53,7 @@ public abstract class BooruGalleryProviderBase : IGalleryProgressSourceProvider,
 
     protected async Task<string> GetTextAsync(string relativeUrl, CancellationToken cancellationToken)
     {
+        await BeforeRequestAsync(cancellationToken);
         using var request = new HttpRequestMessage(HttpMethod.Get, new Uri(BaseUri, relativeUrl));
         ConfigureRequest(request);
         using var response = await _client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
@@ -82,6 +85,7 @@ public abstract class BooruGalleryProviderBase : IGalleryProgressSourceProvider,
     {
         if (!mediaUri.IsAbsoluteUri || mediaUri.Scheme != Uri.UriSchemeHttps)
             throw new InvalidOperationException("Only HTTPS media URLs are allowed.");
+        await BeforeRequestAsync(cancellationToken);
         using var request = new HttpRequestMessage(HttpMethod.Get, mediaUri);
         ConfigureRequest(request);
         var response = await _client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
@@ -512,6 +516,24 @@ public sealed class EHentaiGalleryProvider(HttpClient? client = null)
     : BooruGalleryProviderBase("e-hentai", "E-Hentai", "https://e-hentai.org", client)
 {
     private readonly Dictionary<string, Dictionary<int, string>> _searchPageUrls = new(StringComparer.Ordinal);
+    private readonly SemaphoreSlim _requestGate = new(1, 1);
+    private long _lastRequestTimestamp;
+
+    protected override async ValueTask BeforeRequestAsync(CancellationToken cancellationToken)
+    {
+        await _requestGate.WaitAsync(cancellationToken);
+        try
+        {
+            var elapsed = _lastRequestTimestamp == 0
+                ? TimeSpan.Zero
+                : System.Diagnostics.Stopwatch.GetElapsedTime(_lastRequestTimestamp);
+            var delay = TimeSpan.FromMilliseconds(500) - elapsed;
+            if (delay > TimeSpan.Zero) await Task.Delay(delay, cancellationToken);
+            _lastRequestTimestamp = System.Diagnostics.Stopwatch.GetTimestamp();
+        }
+        finally { _requestGate.Release(); }
+    }
+
     protected override void ConfigureRequest(HttpRequestMessage request)
     {
         request.Headers.Referrer = BaseUri;
