@@ -11,6 +11,7 @@ public abstract class BooruGalleryProviderBase : IGalleryProgressSourceProvider,
     private readonly HttpClient _client;
     private readonly bool _ownsClient;
     protected readonly Uri BaseUri;
+    protected virtual void ConfigureRequest(HttpRequestMessage request) { }
 
     protected BooruGalleryProviderBase(string sourceId, string displayName, string baseUrl, HttpClient? client = null)
     {
@@ -40,8 +41,9 @@ public abstract class BooruGalleryProviderBase : IGalleryProgressSourceProvider,
 
     protected async Task<JsonDocument> GetJsonAsync(string relativeUrl, CancellationToken cancellationToken)
     {
-        using var response = await _client.GetAsync(new Uri(BaseUri, relativeUrl),
-            HttpCompletionOption.ResponseHeadersRead, cancellationToken);
+        using var request = new HttpRequestMessage(HttpMethod.Get, new Uri(BaseUri, relativeUrl));
+        ConfigureRequest(request);
+        using var response = await _client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
         response.EnsureSuccessStatusCode();
         await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
         return await JsonDocument.ParseAsync(stream, cancellationToken: cancellationToken);
@@ -49,8 +51,9 @@ public abstract class BooruGalleryProviderBase : IGalleryProgressSourceProvider,
 
     protected async Task<string> GetTextAsync(string relativeUrl, CancellationToken cancellationToken)
     {
-        using var response = await _client.GetAsync(new Uri(BaseUri, relativeUrl),
-            HttpCompletionOption.ResponseHeadersRead, cancellationToken);
+        using var request = new HttpRequestMessage(HttpMethod.Get, new Uri(BaseUri, relativeUrl));
+        ConfigureRequest(request);
+        using var response = await _client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
         response.EnsureSuccessStatusCode();
         return await response.Content.ReadAsStringAsync(cancellationToken);
     }
@@ -75,7 +78,7 @@ public abstract class BooruGalleryProviderBase : IGalleryProgressSourceProvider,
             tags, width, height, size, rating, ext);
     }
 
-    public async Task<Stream> OpenReadAsync(Uri mediaUri, CancellationToken cancellationToken = default)
+    public virtual async Task<Stream> OpenReadAsync(Uri mediaUri, CancellationToken cancellationToken = default)
     {
         if (!mediaUri.IsAbsoluteUri || mediaUri.Scheme != Uri.UriSchemeHttps)
             throw new InvalidOperationException("Only HTTPS media URLs are allowed.");
@@ -88,10 +91,10 @@ public abstract class BooruGalleryProviderBase : IGalleryProgressSourceProvider,
         catch { response.Dispose(); throw; }
     }
 
-    public Task<string> DownloadAsync(GalleryPost post, string destinationDirectory, CancellationToken cancellationToken = default) =>
+    public virtual Task<string> DownloadAsync(GalleryPost post, string destinationDirectory, CancellationToken cancellationToken = default) =>
         DownloadWithProgressAsync(post, destinationDirectory, null, cancellationToken);
 
-    public async Task<string> DownloadWithProgressAsync(
+    public virtual async Task<string> DownloadWithProgressAsync(
         GalleryPost post,
         string destinationDirectory,
         IProgress<GalleryDownloadProgress>? progress,
@@ -175,9 +178,12 @@ public class GelbooruGalleryProvider : BooruGalleryProviderBase
     protected GelbooruGalleryProvider(string sourceId, string displayName, string baseUrl, HttpClient? client)
         : base(sourceId, displayName, baseUrl, client)
     {
-        client ??= null;
-        // Gelbooru's own Grabber source sends this cookie and uses the site's DAPI host.
-        // It is a harmless public-site preference cookie, not an authentication credential.
+    }
+
+    protected override void ConfigureRequest(HttpRequestMessage request)
+    {
+        request.Headers.Referrer = BaseUri;
+        request.Headers.TryAddWithoutValidation("Cookie", "fringeBenefits=yup");
     }
 
     protected string BuildPostSearchUrl(GallerySearchRequest request, bool json)
