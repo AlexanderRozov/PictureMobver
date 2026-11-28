@@ -134,8 +134,10 @@
               </StackPanel>
               <TextBlock x:Name="GalleryPageLabel" Text="Page 1" Foreground="#AAB0BC" FontSize="11"/>
               <StackPanel Orientation="Horizontal" Spacing="8">
-                <Button x:Name="GalleryPreviousPageButton" Content="← Previous" HorizontalAlignment="Stretch" MinHeight="36" IsEnabled="False"/>
-                <Button x:Name="GalleryNextPageButton" Content="Next →" HorizontalAlignment="Stretch" MinHeight="36" IsEnabled="False"/>
+                <Button x:Name="GalleryPreviousPageButton" Content="←" MinWidth="42" MinHeight="36" IsEnabled="False"/>
+                <TextBox x:Name="GalleryPageInput" Text="1" Width="48" MinHeight="36" VerticalContentAlignment="Center"/>
+                <Button x:Name="GalleryGoPageButton" Content="Go" MinWidth="42" MinHeight="36"/>
+                <Button x:Name="GalleryNextPageButton" Content="→" MinWidth="42" MinHeight="36" IsEnabled="False"/>
               </StackPanel>
             </StackPanel>
           </Grid>
