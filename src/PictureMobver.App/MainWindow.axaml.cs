@@ -33,6 +33,8 @@ public sealed partial class MainWindow : Window
     private SortDestination? _activeDestination;
     private readonly Stack<SortOperation> _undo = new();
     private WriteableBitmap? _bitmap;
+    private Bitmap? _galleryPreviewBitmap;
+    private readonly Task _galleryQueueInitialization;
     private CancellationTokenSource? _scanCancellation;
     private CancellationTokenSource? _previewCancellation;
     private string? _source;
@@ -69,7 +71,7 @@ public sealed partial class MainWindow : Window
         GalleryQueuePauseButton.Click += (_, _) => PauseGalleryDownloads();
         GalleryQueueResumeButton.Click += async (_, _) => await ResumeGalleryDownloadsAsync();
         GalleryQueueRetryButton.Click += async (_, _) => await RetryFailedGalleryDownloadsAsync();
-        _ = LoadGalleryQueueAsync();
+        _galleryQueueInitialization = LoadGalleryQueueAsync();
         OpenSourceButton.Click += async (_, _) => await ChooseSource();
         RescanButton.Click += async (_, _) => await Scan();
         AddDestinationButton.Click += async (_, _) => await AddDestination();
@@ -131,12 +133,15 @@ public sealed partial class MainWindow : Window
         _galleryPreviewCancellation = new CancellationTokenSource();
         var token = _galleryPreviewCancellation.Token;
         GalleryPreviewImage.Source = null;
+        _galleryPreviewBitmap?.Dispose();
+        _galleryPreviewBitmap = null;
         try
         {
             var bytes = await _galleryPreviewClient.GetByteArrayAsync(post.PreviewUrl, token);
             if (token.IsCancellationRequested) return;
             await using var stream = new MemoryStream(bytes, writable: false);
-            GalleryPreviewImage.Source = new Bitmap(stream);
+            _galleryPreviewBitmap = new Bitmap(stream);
+            GalleryPreviewImage.Source = _galleryPreviewBitmap;
         }
         catch (OperationCanceledException) { }
         catch (Exception ex) { GalleryStatusLabel.Text = $"Preview failed: {ex.Message}"; }
@@ -163,6 +168,7 @@ public sealed partial class MainWindow : Window
     private async Task EnqueueSelectedGalleryPostAsync()
     {
         if (GalleryResultsList.SelectedItem is not GalleryPost post) { GalleryStatusLabel.Text = "Select a gallery post first"; return; }
+        await _galleryQueueInitialization;
         if (!await EnsureGalleryDestinationAsync()) return;
         var added = await _galleryQueue.EnqueueAsync([post], _galleryDestination!);
         RefreshGalleryQueueView();
@@ -173,6 +179,7 @@ public sealed partial class MainWindow : Window
     private async Task EnqueueGalleryResultsAsync()
     {
         if (_galleryPosts.Count == 0) { GalleryStatusLabel.Text = "Search for posts first"; return; }
+        await _galleryQueueInitialization;
         if (!await EnsureGalleryDestinationAsync()) return;
         var added = await _galleryQueue.EnqueueAsync(_galleryPosts, _galleryDestination!);
         RefreshGalleryQueueView();
@@ -182,6 +189,7 @@ public sealed partial class MainWindow : Window
 
     private async Task ResumeGalleryDownloadsAsync()
     {
+        await _galleryQueueInitialization;
         if (_galleryDownloadCancellation is { IsCancellationRequested: false }) return;
         _galleryDownloadCancellation?.Dispose();
         _galleryDownloadCancellation = new CancellationTokenSource();
@@ -205,6 +213,7 @@ public sealed partial class MainWindow : Window
 
     private async Task RetryFailedGalleryDownloadsAsync()
     {
+        await _galleryQueueInitialization;
         if (!await EnsureGalleryDestinationAsync()) return;
         var failed = _galleryQueue.Items.Where(x => x.Status == GalleryDownloadStatus.Failed).Select(x => x.Post).ToArray();
         if (failed.Length == 0) { GalleryStatusLabel.Text = "No failed downloads to retry"; return; }
@@ -525,6 +534,7 @@ public sealed partial class MainWindow : Window
         _previewCancellation?.Dispose();
         _galleryPreviewCancellation?.Cancel();
         _galleryPreviewCancellation?.Dispose();
+        _galleryPreviewBitmap?.Dispose();
         _galleryDownloadCancellation?.Cancel();
         _galleryDownloadCancellation?.Dispose();
         _galleryPreviewClient.Dispose();
