@@ -133,7 +133,7 @@ public sealed class DanbooruGalleryProvider : IGallerySourceProvider, IDisposabl
         var absoluteFileUrl = ResolveMediaUrl(fileUrl);
         if (absoluteFileUrl is null) return null;
 
-        var preview = GetString(element, "large_file_url") ?? GetString(element, "preview_file_url") ?? fileUrl;
+        var preview = GetString(element, "preview_file_url") ?? GetString(element, "large_file_url") ?? fileUrl;
         var previewUrl = ResolveMediaUrl(preview) ?? absoluteFileUrl;
         var tags = GetString(element, "tag_string")?
             .Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries) ?? [];
