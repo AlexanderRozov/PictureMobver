@@ -47,6 +47,14 @@ public abstract class BooruGalleryProviderBase : IGalleryProgressSourceProvider,
         return await JsonDocument.ParseAsync(stream, cancellationToken: cancellationToken);
     }
 
+    protected async Task<string> GetTextAsync(string relativeUrl, CancellationToken cancellationToken)
+    {
+        using var response = await _client.GetAsync(new Uri(BaseUri, relativeUrl),
+            HttpCompletionOption.ResponseHeadersRead, cancellationToken);
+        response.EnsureSuccessStatusCode();
+        return await response.Content.ReadAsStringAsync(cancellationToken);
+    }
+
     protected Uri? ResolveMedia(string? value)
     {
         if (string.IsNullOrWhiteSpace(value)) return null;
@@ -158,39 +166,142 @@ public abstract class BooruGalleryProviderBase : IGalleryProgressSourceProvider,
     }
 }
 
-/// <summary>Gelbooru DAPI JSON provider.</summary>
-public sealed class GelbooruGalleryProvider(HttpClient? client = null)
-    : BooruGalleryProviderBase("gelbooru", "Gelbooru", "https://gelbooru.com", client)
+/// <summary>Gelbooru 0.2 DAPI provider with JSON/XML response compatibility.</summary>
+public class GelbooruGalleryProvider : BooruGalleryProviderBase
 {
-    public override async Task<GallerySearchPage> SearchAsync(GallerySearchRequest request, CancellationToken cancellationToken = default)
+    public GelbooruGalleryProvider(HttpClient? client = null)
+        : this("gelbooru", "Gelbooru", "https://gelbooru.com", client) { }
+
+    protected GelbooruGalleryProvider(string sourceId, string displayName, string baseUrl, HttpClient? client)
+        : base(sourceId, displayName, baseUrl, client)
+    {
+        client ??= null;
+        // Gelbooru's own Grabber source sends this cookie and uses the site's DAPI host.
+        // It is a harmless public-site preference cookie, not an authentication credential.
+    }
+
+    protected string BuildPostSearchUrl(GallerySearchRequest request, bool json)
     {
         var page = Math.Max(1, request.Page);
         var limit = Math.Clamp(request.PageSize, 1, 100);
-        var url = $"index.php?page=dapi&s=post&q=index&json=1&limit={limit}&pid={page - 1}&tags={Uri.EscapeDataString(request.Tags ?? string.Empty)}";
-        using var json = await GetJsonAsync(url, cancellationToken);
-        var root = json.RootElement;
-        var postsElement = root.ValueKind == JsonValueKind.Array ? root :
-            root.ValueKind == JsonValueKind.Object && root.TryGetProperty("post", out var posts) ? posts : default;
-        if (postsElement.ValueKind != JsonValueKind.Array)
-            return new GallerySearchPage([], page, false);
+        var tags = (request.Tags ?? string.Empty)
+            .Replace("order:", "sort:", StringComparison.OrdinalIgnoreCase);
+        if (tags.Split(' ', StringSplitOptions.RemoveEmptyEntries).Any(x => x.StartsWith("fav:", StringComparison.OrdinalIgnoreCase)))
+            throw new NotSupportedException("Gelbooru DAPI cannot search favorites; use a normal tag query.");
+        var url = $"index.php?page=dapi&s=post&q=index&limit={limit}&pid={page - 1}&tags={Uri.EscapeDataString(tags)}";
+        return json ? url + "&json=1" : url;
+    }
+
+    public override async Task<GallerySearchPage> SearchAsync(GallerySearchRequest request, CancellationToken cancellationToken = default)
+    {
+        var page = Math.Max(1, request.Page);
+        var jsonUrl = BuildPostSearchUrl(request, json: true);
+        try
+        {
+            using var json = await GetJsonAsync(jsonUrl, cancellationToken);
+            return ParseJsonPosts(json.RootElement, page, request.PageSize);
+        }
+        catch (JsonException)
+        {
+            // Some Gelbooru mirrors/proxy paths still answer the DAPI request as XML.
+            return ParseXmlPosts(await GetTextAsync(BuildPostSearchUrl(request, json: false), cancellationToken), page, request.PageSize);
+        }
+        catch (HttpRequestException)
+        {
+            // Match Grabber's source strategy: retry the same DAPI operation using XML.
+            return ParseXmlPosts(await GetTextAsync(BuildPostSearchUrl(request, json: false), cancellationToken), page, request.PageSize);
+        }
+    }
+
+    private GallerySearchPage ParseJsonPosts(JsonElement root, int page, int requestedLimit)
+    {
+        if (root.ValueKind == JsonValueKind.String)
+            throw new InvalidDataException($"Gelbooru API error: {root.GetString()}");
+
+        JsonElement posts = default;
+        if (root.ValueKind == JsonValueKind.Array)
+            posts = root;
+        else if (root.ValueKind == JsonValueKind.Object)
+        {
+            if (root.TryGetProperty("error", out var error))
+                throw new InvalidDataException($"Gelbooru API error: {error}");
+            if (root.TryGetProperty("post", out var value))
+                posts = value;
+        }
 
         var results = new List<GalleryPost>();
-        foreach (var item in postsElement.EnumerateArray())
+        if (posts.ValueKind == JsonValueKind.Array)
         {
-            var post = CreatePost(Number(item, "id"), String(item, "file_url"),
-                String(item, "preview_url") ?? String(item, "sample_url"),
-                SplitTags(String(item, "tags")),
-                (int?)Number(item, "width"), (int?)Number(item, "height"),
-                Number(item, "file_size"), String(item, "rating"), String(item, "image") is { } image ? Path.GetExtension(image) : null);
+            foreach (var item in posts.EnumerateArray())
+            {
+                var post = MapJsonPost(item);
+                if (post is not null) results.Add(post);
+            }
+        }
+        else if (posts.ValueKind == JsonValueKind.Object)
+        {
+            var post = MapJsonPost(posts);
             if (post is not null) results.Add(post);
         }
-        return new GallerySearchPage(results, page, results.Count == limit);
+        else if (posts.ValueKind != JsonValueKind.Undefined && posts.ValueKind != JsonValueKind.Null)
+        {
+            throw new InvalidDataException("Gelbooru returned an unsupported DAPI post shape.");
+        }
+
+        return new GallerySearchPage(results, page, results.Count >= Math.Clamp(requestedLimit, 1, 100));
+    }
+
+    private GalleryPost? MapJsonPost(JsonElement item)
+    {
+        var preview = String(item, "preview_url") ?? String(item, "sample_url");
+        var fileUrl = String(item, "file_url");
+        if (string.IsNullOrWhiteSpace(fileUrl) && !string.IsNullOrWhiteSpace(preview))
+            fileUrl = preview.Replace("/thumbnails/", "/images/", StringComparison.OrdinalIgnoreCase)
+                .Replace("thumbnail_", string.Empty, StringComparison.OrdinalIgnoreCase);
+
+        var imageName = String(item, "image");
+        return CreatePost(Number(item, "id"), fileUrl, preview, SplitTags(String(item, "tags")),
+            (int?)Number(item, "width"), (int?)Number(item, "height"),
+            Number(item, "file_size"), String(item, "rating"),
+            imageName is null ? Path.GetExtension(fileUrl) : Path.GetExtension(imageName));
+    }
+
+    private GallerySearchPage ParseXmlPosts(string xml, int page, int requestedLimit)
+    {
+        var document = System.Xml.Linq.XDocument.Parse(xml);
+        var root = document.Root;
+        if (root is null) return new GallerySearchPage([], page, false);
+        var error = root.Element("error")?.Value ?? root.Element("response")?.Attribute("reason")?.Value;
+        if (!string.IsNullOrWhiteSpace(error)) throw new InvalidDataException($"Gelbooru API error: {error}");
+
+        var elements = root.Name.LocalName == "post"
+            ? [root]
+            : root.Descendants().Where(x => x.Name.LocalName == "post");
+        var results = new List<GalleryPost>();
+        foreach (var item in elements)
+        {
+            string? Attr(string name) => item.Attribute(name)?.Value;
+            var preview = Attr("preview_url") ?? Attr("sample_url");
+            var fileUrl = Attr("file_url");
+            if (string.IsNullOrWhiteSpace(fileUrl) && !string.IsNullOrWhiteSpace(preview))
+                fileUrl = preview.Replace("/thumbnails/", "/images/", StringComparison.OrdinalIgnoreCase)
+                    .Replace("thumbnail_", string.Empty, StringComparison.OrdinalIgnoreCase);
+            var imageName = Attr("image");
+            var post = CreatePost(long.TryParse(Attr("id"), out var id) ? id : null,
+                fileUrl, preview, SplitTags(Attr("tags")),
+                int.TryParse(Attr("width"), out var width) ? width : null,
+                int.TryParse(Attr("height"), out var height) ? height : null,
+                long.TryParse(Attr("file_size"), out var size) ? size : null,
+                Attr("rating"), imageName is null ? Path.GetExtension(fileUrl) : Path.GetExtension(imageName));
+            if (post is not null) results.Add(post);
+        }
+        return new GallerySearchPage(results, page, results.Count >= Math.Clamp(requestedLimit, 1, 100));
     }
 
     public override async Task<IReadOnlyList<string>> SuggestTagsAsync(string prefix, CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(prefix) || prefix.Length < 2) return [];
-        var url = $"index.php?page=dapi&s=tag&q=index&json=1&limit=12&name_pattern={Uri.EscapeDataString(prefix + "%")}";
+        var url = $"index.php?page=dapi&s=tag&q=index&json=1&limit=12&name_pattern={Uri.EscapeDataString(prefix + "%")}&orderby=count&order=DESC";
         using var json = await GetJsonAsync(url, cancellationToken);
         var root = json.RootElement.ValueKind == JsonValueKind.Array ? json.RootElement :
             json.RootElement.ValueKind == JsonValueKind.Object && json.RootElement.TryGetProperty("tag", out var tags) ? tags : default;
@@ -199,6 +310,10 @@ public sealed class GelbooruGalleryProvider(HttpClient? client = null)
             .Where(x => !string.IsNullOrWhiteSpace(x)).Distinct(StringComparer.OrdinalIgnoreCase).Take(12).ToArray()!;
     }
 }
+
+/// <summary>Rule34.xxx uses the same Gelbooru 0.2 DAPI contract.</summary>
+public sealed class Rule34GalleryProvider(HttpClient? client = null)
+    : GelbooruGalleryProvider("rule34", "Rule34.xxx", "https://api.rule34.xxx", client);
 
 /// <summary>e621 API provider. e621 requires a descriptive User-Agent and has stricter request limits.</summary>
 public sealed class E621GalleryProvider(HttpClient? client = null)
