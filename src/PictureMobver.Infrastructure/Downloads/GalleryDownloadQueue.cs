@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Microsoft.Data.Sqlite;
@@ -163,7 +164,7 @@ public sealed class GalleryDownloadQueue
                 {
                     var hash = hashReader.GetString(0);
                     var path = hashReader.GetString(1);
-                    if (File.Exists(path)) _contentHashPaths.TryAdd(hash, path);
+                    if (File.Exists(path) || Directory.Exists(path)) _contentHashPaths.TryAdd(hash, path);
                     else staleHashPaths.Add(hash);
                 }
             }
@@ -178,7 +179,7 @@ public sealed class GalleryDownloadQueue
             var indexedPaths = new HashSet<string>(_contentHashPaths.Values, StringComparer.OrdinalIgnoreCase);
             foreach (var completed in _items.Values.Where(x =>
                          x.Status == GalleryDownloadStatus.Completed &&
-                         !string.IsNullOrWhiteSpace(x.DownloadedPath) && File.Exists(x.DownloadedPath)))
+                         !string.IsNullOrWhiteSpace(x.DownloadedPath) && (File.Exists(x.DownloadedPath) || Directory.Exists(x.DownloadedPath))))
             {
                 if (indexedPaths.Contains(completed.DownloadedPath!)) continue;
                 cancellationToken.ThrowIfCancellationRequested();
@@ -354,9 +355,10 @@ public sealed class GalleryDownloadQueue
                 {
                     if (_contentHashPaths.TryGetValue(hash, out var existingPath) &&
                         !string.Equals(existingPath, path, StringComparison.OrdinalIgnoreCase) &&
-                        File.Exists(existingPath))
+                        (File.Exists(existingPath) || Directory.Exists(existingPath)))
                     {
                         if (File.Exists(path)) File.Delete(path);
+                        else if (Directory.Exists(path)) Directory.Delete(path, recursive: true);
                         finalPath = existingPath;
                     }
                     else
@@ -637,6 +639,26 @@ public sealed class GalleryDownloadQueue
 
     private static async Task<string> ComputeSha256Async(string path, CancellationToken cancellationToken)
     {
+        if (Directory.Exists(path))
+        {
+            using var aggregate = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+            foreach (var file in Directory.EnumerateFiles(path, "*", SearchOption.AllDirectories)
+                         .OrderBy(x => Path.GetRelativePath(path, x), StringComparer.OrdinalIgnoreCase))
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var relativePath = Encoding.UTF8.GetBytes(Path.GetRelativePath(path, file));
+                aggregate.AppendData(relativePath);
+                aggregate.AppendData([0]);
+                await using var fileStream = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read,
+                    128 * 1024, FileOptions.Asynchronous | FileOptions.SequentialScan);
+                var buffer = new byte[128 * 1024];
+                int read;
+                while ((read = await fileStream.ReadAsync(buffer, cancellationToken)) > 0)
+                    aggregate.AppendData(buffer.AsSpan(0, read));
+            }
+            return Convert.ToHexString(aggregate.GetHashAndReset());
+        }
+
         await using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read,
             128 * 1024, FileOptions.Asynchronous | FileOptions.SequentialScan);
         var hash = await SHA256.HashDataAsync(stream, cancellationToken);
