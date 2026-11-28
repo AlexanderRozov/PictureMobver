@@ -3,40 +3,37 @@ using PictureMobver.Core.Models;
 namespace PictureMobver.Core.Services;
 
 /// <summary>
-/// Bounded in-memory window for very large collections. The UI requests adjacent pages
-/// instead of requiring a fully materialized collection before the first image appears.
+/// Owns a single async enumerator and loads bounded pages without restarting a scan.
+/// The UI can request the next page when the user approaches the end of the loaded window.
 /// </summary>
-public sealed class ImagePageBuffer
+public sealed class ImagePageBuffer : IAsyncDisposable
 {
+    private readonly IAsyncEnumerator<ImageAsset> _enumerator;
     private readonly int _pageSize;
-    private readonly List<ImageAsset> _items = [];
+    private bool _completed;
 
-    public ImagePageBuffer(int pageSize = 256)
+    public ImagePageBuffer(IAsyncEnumerable<ImageAsset> source, int pageSize = 256, CancellationToken cancellationToken = default)
     {
         if (pageSize < 16) throw new ArgumentOutOfRangeException(nameof(pageSize));
         _pageSize = pageSize;
+        _enumerator = source.GetAsyncEnumerator(cancellationToken);
     }
 
-    public int Count => _items.Count;
-    public IReadOnlyList<ImageAsset> Items => _items;
+    public List<ImageAsset> Items { get; } = [];
+    public bool IsCompleted => _completed;
 
-    public async Task<int> AppendAsync(IAsyncEnumerable<ImageAsset> source, CancellationToken cancellationToken = default)
+    public async Task<int> LoadNextPageAsync(CancellationToken cancellationToken = default)
     {
+        if (_completed) return 0;
         var added = 0;
-        await foreach (var item in source.WithCancellation(cancellationToken).ConfigureAwait(false))
+        while (added < _pageSize && await _enumerator.MoveNextAsync().AsTask().WaitAsync(cancellationToken).ConfigureAwait(false))
         {
-            _items.Add(item);
+            Items.Add(_enumerator.Current);
             added++;
-            if (added >= _pageSize) break;
         }
+        if (added < _pageSize) _completed = true;
         return added;
     }
 
-    public void Replace(IEnumerable<ImageAsset> items)
-    {
-        _items.Clear();
-        _items.AddRange(items.Take(_pageSize));
-    }
-
-    public void Clear() => _items.Clear();
+    public ValueTask DisposeAsync() => _enumerator.DisposeAsync();
 }
