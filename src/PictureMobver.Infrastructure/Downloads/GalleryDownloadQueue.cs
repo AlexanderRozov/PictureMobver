@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using System.Security.Cryptography;
 using PictureMobver.Core.Abstractions;
 using PictureMobver.Core.Models;
 
@@ -27,6 +28,7 @@ public sealed class GalleryDownloadQueue
     private readonly string _storagePath;
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly List<GalleryDownloadQueueItem> _items = [];
+    private readonly Dictionary<string, string> _contentHashPaths = new(StringComparer.OrdinalIgnoreCase);
 
     public GalleryDownloadQueue(string? storagePath = null)
     {
@@ -54,6 +56,19 @@ public sealed class GalleryDownloadQueue
                      (string.IsNullOrWhiteSpace(x.DownloadedPath) || (!File.Exists(x.DownloadedPath) && !Directory.Exists(x.DownloadedPath))))
                         ? x with { Status = GalleryDownloadStatus.Pending, DownloadedPath = null, Error = "Recovered after interruption; file is missing." }
                         : x));
+            _contentHashPaths.Clear();
+            foreach (var completed in _items.Where(x => x.Status == GalleryDownloadStatus.Completed &&
+                         !string.IsNullOrWhiteSpace(x.DownloadedPath) && File.Exists(x.DownloadedPath)))
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                try
+                {
+                    var hash = await ComputeSha256Async(completed.DownloadedPath!, cancellationToken);
+                    _contentHashPaths.TryAdd(hash, completed.DownloadedPath!);
+                }
+                catch (IOException) { }
+                catch (UnauthorizedAccessException) { }
+            }
             await SaveUnsafeAsync(cancellationToken);
         }
         finally { _gate.Release(); }
@@ -150,7 +165,36 @@ public sealed class GalleryDownloadQueue
                 var path = provider is IGalleryProgressSourceProvider progressProvider
                     ? await progressProvider.DownloadWithProgressAsync(item.Post, item.DestinationDirectory, progress, cancellationToken)
                     : await provider.DownloadAsync(item.Post, item.DestinationDirectory, cancellationToken);
-                await UpdateAsync(item, x => x with { Status = GalleryDownloadStatus.Completed, DownloadedPath = path, Error = null }, cancellationToken);
+                var hash = await ComputeSha256Async(path, cancellationToken);
+                string finalPath = path;
+                await _gate.WaitAsync(cancellationToken);
+                try
+                {
+                    if (_contentHashPaths.TryGetValue(hash, out var existingPath) &&
+                        !string.Equals(existingPath, path, StringComparison.OrdinalIgnoreCase) &&
+                        File.Exists(existingPath))
+                    {
+                        if (File.Exists(path)) File.Delete(path);
+                        finalPath = existingPath;
+                    }
+                    else
+                    {
+                        _contentHashPaths[hash] = path;
+                    }
+
+                    var index = _items.FindIndex(x => x.SourceId == item.SourceId &&
+                        x.PostId == item.PostId && x.Status == GalleryDownloadStatus.Downloading);
+                    if (index >= 0)
+                        _items[index] = _items[index] with
+                        {
+                            Status = GalleryDownloadStatus.Completed,
+                            DownloadedPath = finalPath,
+                            Error = string.Equals(finalPath, path, StringComparison.OrdinalIgnoreCase)
+                                ? null : $"Duplicate content; reused {Path.GetFileName(finalPath)}"
+                        };
+                    await SaveUnsafeAsync(cancellationToken);
+                }
+                finally { _gate.Release(); }
                 progress?.Report(new GalleryDownloadProgress(item.Post.FileSize ?? 0, item.Post.FileSize, 0, item.SourceId, item.PostId, true));
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -175,6 +219,14 @@ public sealed class GalleryDownloadQueue
             await SaveUnsafeAsync(cancellationToken);
         }
         finally { _gate.Release(); }
+    }
+
+    private static async Task<string> ComputeSha256Async(string path, CancellationToken cancellationToken)
+    {
+        await using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read,
+            128 * 1024, FileOptions.Asynchronous | FileOptions.SequentialScan);
+        var hash = await SHA256.HashDataAsync(stream, cancellationToken);
+        return Convert.ToHexString(hash);
     }
 
     private async Task SaveUnsafeAsync(CancellationToken cancellationToken)
