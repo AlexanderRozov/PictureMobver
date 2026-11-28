@@ -247,26 +247,46 @@ public sealed partial class MainWindow : Window
             foreach (var post in mergedPosts) _galleryPosts.Add(new GalleryPostPreview(post));
 
             _galleryHasMore = pages.Any(page => page.HasMore);
-            var sourceSummaries = pages.Select((page, index) =>
+            GallerySourceStatsPanel.Children.Clear();
+            foreach (var (page, index) in pages.Select((value, index) => (value, index)))
             {
                 var provider = selectedProviders[index];
-                if (page.TotalCount is not long total)
-                    return $"{provider.DisplayName}: total unknown";
-                var pageCountText = page.TotalPages is int knownPages
-                    ? $"{knownPages:N0} pages"
-                    : "page count unknown";
-                if (!page.IsTotalCountExact)
-                    return $"{provider.DisplayName}: about {total:N0} images · about {pageCountText}";
-                return $"{provider.DisplayName}: {total:N0} images · {pageCountText}";
-            }).ToArray();
-            var allCountsExact = pages.All(page => page.TotalCount.HasValue && page.IsTotalCountExact);
-            var combinedTotal = allCountsExact ? pages.Sum(page => page.TotalCount!.Value) : (long?)null;
+                var imageCount = page.TotalCount.HasValue
+                    ? $"{(page.IsTotalCountExact ? string.Empty : "≈")}{page.TotalCount.Value:N0} images"
+                    : "image total unknown";
+                var pageCount = page.TotalPages.HasValue
+                    ? $"page {_galleryPage:N0} of {(page.IsTotalCountExact ? string.Empty : "≈")}{page.TotalPages.Value:N0}"
+                    : page.HasMore
+                        ? $"page {_galleryPage:N0} · more pages available, total unknown"
+                        : $"page {_galleryPage:N0} · last page reached, total unknown";
+                var row = new Border
+                {
+                    Background = new SolidColorBrush(Color.Parse("#202329")),
+                    CornerRadius = new CornerRadius(4),
+                    Padding = new Thickness(7, 5),
+                    Child = new StackPanel
+                    {
+                        Spacing = 2,
+                        Children =
+                        {
+                            new TextBlock { Text = provider.DisplayName, FontWeight = FontWeight.SemiBold, FontSize = 10, Foreground = new SolidColorBrush(Color.Parse("#E8EAF0")) },
+                            new TextBlock { Text = $"{imageCount} · {pageCount}", FontSize = 10, Foreground = new SolidColorBrush(Color.Parse("#AAB0BC")), TextWrapping = TextWrapping.Wrap }
+                        }
+                    }
+                };
+                GallerySourceStatsPanel.Children.Add(row);
+            }
+            var knownTotals = pages.Where(page => page.TotalCount.HasValue).ToArray();
+            var allCountsExact = knownTotals.Length == pages.Count && knownTotals.All(page => page.IsTotalCountExact);
+            var combinedTotal = allCountsExact ? knownTotals.Sum(page => page.TotalCount!.Value) : (long?)null;
             var countSummary = combinedTotal.HasValue
-                ? $"{combinedTotal.Value:N0} images across selected sources"
-                : "Exact combined total unavailable";
+                ? $"{combinedTotal.Value:N0} exact images across selected sources"
+                : knownTotals.Length > 0
+                    ? "Some source totals are estimates or unavailable"
+                    : "Source totals unavailable";
             GalleryPageLabel.Text = $"Page {_galleryPage}";
             GalleryPageInput.Text = _galleryPage.ToString();
-            GalleryMetadataLabel.Text = $"{_galleryPosts.Count} shown · {countSummary}\n{string.Join(" | ", sourceSummaries)}\nQuery: {(string.IsNullOrWhiteSpace(query) ? "(all)" : query)}";
+            GalleryMetadataLabel.Text = $"{_galleryPosts.Count:N0} posts shown · {countSummary}\nQuery: {(string.IsNullOrWhiteSpace(query) ? "(all)" : query)}";
             GalleryStatusLabel.Text = $"Page {_galleryPage} · {_galleryPosts.Count} results from {selectedProviders.Count} source(s)";
             GalleryPreviousPageButton.IsEnabled = _galleryPage > 1;
             GalleryNextPageButton.IsEnabled = _galleryHasMore;
@@ -426,7 +446,9 @@ public sealed partial class MainWindow : Window
     {
         if (GalleryResultsList.SelectedItem is not GalleryPostPreview selected) return;
         var post = selected.Post;
-        GallerySelectedPostLabel.Text = post.DisplayTitle + (post.Rating is null ? string.Empty : $" · {post.Rating}");
+        GallerySelectedPostLabel.Text = $"{post.SourceId} · Post #{post.Id}" + (post.Rating is null ? string.Empty : $" · Rating {post.Rating}");
+        GalleryPreviewDetailsLabel.Text = $"{post.DimensionsText} · {post.FileExtension.ToUpperInvariant()} · {post.FileSizeText}\nTags: {post.TagText}";
+        GalleryPreviewErrorLabel.Text = "Loading preview…";
         _galleryPreviewCancellation?.Cancel();
         _galleryPreviewCancellation?.Dispose();
         _galleryPreviewCancellation = new CancellationTokenSource();
@@ -459,6 +481,8 @@ public sealed partial class MainWindow : Window
                 _galleryQueue.ReportProviderRequestSuccess(post.SourceId);
                 _galleryPreviewBitmap = bitmap;
                 GalleryPreviewImage.Source = bitmap;
+                GalleryPreviewErrorLabel.Text = string.Empty;
+                GalleryPreviewDetailsLabel.Text = $"{post.Width?.ToString() ?? "?"} × {post.Height?.ToString() ?? "?"} · {post.FileExtension.ToUpperInvariant()} · {FormatByteCount(bytes.LongLength)} actual response\n{post.FileSizeText} reported by source · Tags: {post.TagText}";
                 return;
             }
             catch (OperationCanceledException) { return; }
@@ -474,7 +498,12 @@ public sealed partial class MainWindow : Window
         }
 
         if (!token.IsCancellationRequested)
-            GalleryStatusLabel.Text = $"Preview failed: {lastError?.Message ?? "No usable image URL"}";
+        {
+            var reason = lastError?.Message ?? "No usable image URL";
+            GalleryPreviewErrorLabel.Text = $"Preview unavailable: {reason}";
+            GalleryPreviewDetailsLabel.Text = $"{post.SourceId} · #{post.Id} · {post.DimensionsText} · {post.FileExtension.ToUpperInvariant()} · {post.FileSizeText}\nTags: {post.TagText}";
+            GalleryStatusLabel.Text = $"Preview failed: {reason}";
+        }
     }
 
     private static bool IsTransientGalleryHttpFailure(HttpRequestException exception)
