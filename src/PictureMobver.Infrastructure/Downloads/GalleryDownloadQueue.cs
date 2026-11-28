@@ -1,7 +1,9 @@
-using System.Text.Json;
-using System.Net;
-using System.Text.Json.Serialization;
+using System.Collections.Concurrent;
 using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using Microsoft.Data.Sqlite;
 using PictureMobver.Core.Abstractions;
 using PictureMobver.Core.Models;
 
@@ -23,79 +25,196 @@ public sealed record GalleryDownloadQueueItem(
         (string.IsNullOrWhiteSpace(Error) ? string.Empty : $" · {Error}");
 }
 
-/// <summary>Small persistent queue. Each state transition is flushed to disk for crash recovery.</summary>
+/// <summary>
+/// SQLite-backed durable download queue. State transitions are committed individually,
+/// so a large queue does not require rewriting a JSON document after every file.
+/// </summary>
 public sealed class GalleryDownloadQueue
 {
-    private readonly string _storagePath;
+    private readonly string _databasePath;
+    private readonly string? _legacyJsonPath;
+    private readonly string _connectionString;
     private readonly SemaphoreSlim _gate = new(1, 1);
-    private readonly List<GalleryDownloadQueueItem> _items = [];
-    private readonly Dictionary<(string SourceId, long PostId), int> _itemIndices = [];
+    private readonly ConcurrentDictionary<(string SourceId, long PostId), GalleryDownloadQueueItem> _items = new();
     private readonly Dictionary<string, Queue<(string SourceId, long PostId)>> _pendingBySource = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, string> _contentHashPaths = new(StringComparer.OrdinalIgnoreCase);
-    private int _unsavedChanges;
-    private DateTimeOffset _lastPersistedAtUtc = DateTimeOffset.MinValue;
+    private readonly Dictionary<string, AdaptiveConcurrencyController> _controllers = new(StringComparer.OrdinalIgnoreCase);
+    private bool _initialized;
 
     public GalleryDownloadQueue(string? storagePath = null)
     {
-        _storagePath = storagePath ?? Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
-            "PictureMobver", "gallery-download-queue.json");
+        var defaultDirectory = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "PictureMobver");
+        if (string.IsNullOrWhiteSpace(storagePath))
+        {
+            _databasePath = Path.Combine(defaultDirectory, "gallery-download-queue.db");
+            _legacyJsonPath = Path.Combine(defaultDirectory, "gallery-download-queue.json");
+        }
+        else if (storagePath.EndsWith(".json", StringComparison.OrdinalIgnoreCase))
+        {
+            _legacyJsonPath = storagePath;
+            _databasePath = storagePath + ".db";
+        }
+        else
+        {
+            _databasePath = storagePath;
+            _legacyJsonPath = storagePath + ".json";
+        }
+
+        var directory = Path.GetDirectoryName(_databasePath);
+        if (!string.IsNullOrWhiteSpace(directory)) Directory.CreateDirectory(directory);
+        _connectionString = new SqliteConnectionStringBuilder
+        {
+            DataSource = _databasePath,
+            Mode = SqliteOpenMode.ReadWriteCreate,
+            Cache = SqliteCacheMode.Shared,
+            Pooling = true
+        }.ToString();
     }
 
-    public IReadOnlyList<GalleryDownloadQueueItem> Items => _items.ToArray();
-    public int PendingCount => _items.Count(x => x.Status is GalleryDownloadStatus.Pending or GalleryDownloadStatus.Downloading);
+    public IReadOnlyList<GalleryDownloadQueueItem> Items => _items.Values
+        .OrderByDescending(x => x.AddedAtUtc).ToArray();
+
+    public int PendingCount => _items.Values.Count(x =>
+        x.Status is GalleryDownloadStatus.Pending or GalleryDownloadStatus.Downloading);
 
     public async Task LoadAsync(CancellationToken cancellationToken = default)
     {
         await _gate.WaitAsync(cancellationToken);
         try
         {
-            _items.Clear();
-            _itemIndices.Clear();
-            _pendingBySource.Clear();
-            _contentHashPaths.Clear();
-            if (!File.Exists(_storagePath)) return;
-            await using var stream = File.OpenRead(_storagePath);
-            var saved = await JsonSerializer.DeserializeAsync(stream, GalleryDownloadQueueJsonContext.Default.ListGalleryDownloadQueueItem, cancellationToken);
-            if (saved is not null)
-                _items.AddRange(saved.Select(x =>
-                    x.Status == GalleryDownloadStatus.Downloading ||
-                    (x.Status == GalleryDownloadStatus.Completed &&
-                     (string.IsNullOrWhiteSpace(x.DownloadedPath) || (!File.Exists(x.DownloadedPath) && !Directory.Exists(x.DownloadedPath))))
-                        ? x with { Status = GalleryDownloadStatus.Pending, DownloadedPath = null, Error = "Recovered after interruption; file is missing." }
-                        : x));
-            RebuildItemIndexUnsafe();
-            RebuildPendingQueuesUnsafe();
-            foreach (var completed in _items.Where(x => x.Status == GalleryDownloadStatus.Completed &&
-                         !string.IsNullOrWhiteSpace(x.DownloadedPath) && File.Exists(x.DownloadedPath)))
+            if (_initialized) return;
+            await using var connection = await OpenConnectionAsync(cancellationToken);
+            await using (var command = connection.CreateCommand())
             {
+                command.CommandText = """
+                    PRAGMA journal_mode=WAL;
+                    CREATE TABLE IF NOT EXISTS gallery_download_queue (
+                        source_id TEXT NOT NULL,
+                        post_id INTEGER NOT NULL,
+                        post_json TEXT NOT NULL,
+                        destination_directory TEXT NOT NULL,
+                        status INTEGER NOT NULL,
+                        downloaded_path TEXT NULL,
+                        error TEXT NULL,
+                        added_at_utc INTEGER NOT NULL,
+                        PRIMARY KEY (source_id, post_id)
+                    );
+                    CREATE INDEX IF NOT EXISTS ix_gallery_queue_status_source
+                    ON gallery_download_queue(status, source_id);
+                    CREATE TABLE IF NOT EXISTS gallery_content_hashes (
+                        content_sha256 TEXT PRIMARY KEY,
+                        file_path TEXT NOT NULL
+                    );
+                    """;
+                await command.ExecuteNonQueryAsync(cancellationToken);
+            }
+
+            await MigrateLegacyJsonAsync(connection, cancellationToken);
+            _items.Clear();
+            var recoveredItems = new List<GalleryDownloadQueueItem>();
+            await using (var command = connection.CreateCommand())
+            {
+                command.CommandText = """
+                    SELECT source_id, post_id, post_json, destination_directory,
+                           status, downloaded_path, error, added_at_utc
+                    FROM gallery_download_queue;
+                    """;
+                await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+                while (await reader.ReadAsync(cancellationToken))
+                {
+                    var post = JsonSerializer.Deserialize(reader.GetString(2), GalleryDownloadQueueJsonContext.Default.GalleryPost);
+                    if (post is null) continue;
+                    var item = new GalleryDownloadQueueItem(
+                        reader.GetString(0), reader.GetInt64(1), post, reader.GetString(3),
+                        (GalleryDownloadStatus)reader.GetInt32(4),
+                        reader.IsDBNull(5) ? null : reader.GetString(5),
+                        reader.IsDBNull(6) ? null : reader.GetString(6),
+                        DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(7)));
+                    if (item.Status == GalleryDownloadStatus.Downloading ||
+                        (item.Status == GalleryDownloadStatus.Completed &&
+                         (string.IsNullOrWhiteSpace(item.DownloadedPath) ||
+                          (!File.Exists(item.DownloadedPath) && !Directory.Exists(item.DownloadedPath)))))
+                    {
+                        item = item with
+                        {
+                            Status = GalleryDownloadStatus.Pending,
+                            DownloadedPath = null,
+                            Error = "Recovered after interruption; file is missing."
+                        };
+                        recoveredItems.Add(item);
+                    }
+                    _items[(item.SourceId, item.PostId)] = item;
+                }
+            }
+            foreach (var recovered in recoveredItems)
+                await UpsertAsync(connection, recovered, cancellationToken);
+
+            _pendingBySource.Clear();
+            foreach (var pending in _items.Values.Where(x => x.Status == GalleryDownloadStatus.Pending).OrderBy(x => x.AddedAtUtc))
+                EnqueuePendingKey(pending.SourceId, pending.PostId);
+
+            _contentHashPaths.Clear();
+            var staleHashPaths = new List<string>();
+            await using (var hashCommand = connection.CreateCommand())
+            {
+                hashCommand.CommandText = "SELECT content_sha256, file_path FROM gallery_content_hashes;";
+                await using var hashReader = await hashCommand.ExecuteReaderAsync(cancellationToken);
+                while (await hashReader.ReadAsync(cancellationToken))
+                {
+                    var hash = hashReader.GetString(0);
+                    var path = hashReader.GetString(1);
+                    if (File.Exists(path) || Directory.Exists(path)) _contentHashPaths.TryAdd(hash, path);
+                    else staleHashPaths.Add(hash);
+                }
+            }
+            foreach (var staleHash in staleHashPaths)
+            {
+                await using var deleteHash = connection.CreateCommand();
+                deleteHash.CommandText = "DELETE FROM gallery_content_hashes WHERE content_sha256=$hash;";
+                deleteHash.Parameters.AddWithValue("$hash", staleHash);
+                await deleteHash.ExecuteNonQueryAsync(cancellationToken);
+            }
+
+            var indexedPaths = new HashSet<string>(_contentHashPaths.Values, StringComparer.OrdinalIgnoreCase);
+            foreach (var completed in _items.Values.Where(x =>
+                         x.Status == GalleryDownloadStatus.Completed &&
+                         !string.IsNullOrWhiteSpace(x.DownloadedPath) && (File.Exists(x.DownloadedPath) || Directory.Exists(x.DownloadedPath))))
+            {
+                if (indexedPaths.Contains(completed.DownloadedPath!)) continue;
                 cancellationToken.ThrowIfCancellationRequested();
                 try
                 {
                     var hash = await ComputeSha256Async(completed.DownloadedPath!, cancellationToken);
                     _contentHashPaths.TryAdd(hash, completed.DownloadedPath!);
+                    await UpsertHashAsync(connection, hash, completed.DownloadedPath!, cancellationToken);
+                    indexedPaths.Add(completed.DownloadedPath!);
                 }
                 catch (IOException) { }
                 catch (UnauthorizedAccessException) { }
             }
-            await SaveUnsafeAsync(cancellationToken);
+            _initialized = true;
         }
         finally { _gate.Release(); }
     }
 
-    public async Task<int> EnqueueAsync(IEnumerable<GalleryPost> posts, string destinationDirectory, CancellationToken cancellationToken = default)
+    public async Task<int> EnqueueAsync(
+        IEnumerable<GalleryPost> posts, string destinationDirectory,
+        CancellationToken cancellationToken = default)
     {
+        if (!_initialized) await LoadAsync(cancellationToken);
         await _gate.WaitAsync(cancellationToken);
         try
         {
+            await using var connection = await OpenConnectionAsync(cancellationToken);
+            await using var transaction = connection.BeginTransaction();
             var added = 0;
             foreach (var post in posts)
             {
-                var existingIndex = _itemIndices.TryGetValue((post.SourceId, post.Id), out var foundIndex)
-                    ? foundIndex : -1;
-                if (existingIndex >= 0)
+                cancellationToken.ThrowIfCancellationRequested();
+                var key = (post.SourceId, post.Id);
+                if (_items.TryGetValue(key, out var existing))
                 {
-                    var existing = _items[existingIndex];
                     if (existing.Status is GalleryDownloadStatus.Pending or GalleryDownloadStatus.Downloading)
                         continue;
                     if (existing.Status == GalleryDownloadStatus.Completed &&
@@ -103,7 +222,7 @@ public sealed class GalleryDownloadQueue
                         (File.Exists(existing.DownloadedPath) || Directory.Exists(existing.DownloadedPath)))
                         continue;
 
-                    _items[existingIndex] = existing with
+                    var updated = existing with
                     {
                         Post = post,
                         DestinationDirectory = destinationDirectory,
@@ -112,38 +231,51 @@ public sealed class GalleryDownloadQueue
                         Error = null,
                         AddedAtUtc = DateTimeOffset.UtcNow
                     };
-                    EnqueuePendingKeyUnsafe((post.SourceId, post.Id));
+                    await UpsertAsync(connection, transaction, updated, cancellationToken);
+                    _items[key] = updated;
+                    EnqueuePendingKey(updated.SourceId, updated.PostId);
                     added++;
                     continue;
                 }
 
-                _itemIndices[(post.SourceId, post.Id)] = _items.Count;
-                _items.Add(new GalleryDownloadQueueItem(post.SourceId, post.Id, post, destinationDirectory,
-                    GalleryDownloadStatus.Pending, null, null, DateTimeOffset.UtcNow));
-                EnqueuePendingKeyUnsafe((post.SourceId, post.Id));
+                var item = new GalleryDownloadQueueItem(post.SourceId, post.Id, post,
+                    destinationDirectory, GalleryDownloadStatus.Pending, null, null, DateTimeOffset.UtcNow);
+                await UpsertAsync(connection, transaction, item, cancellationToken);
+                _items[key] = item;
+                EnqueuePendingKey(item.SourceId, item.PostId);
                 added++;
             }
-            if (added > 0) await SaveUnsafeAsync(cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
             return added;
         }
         finally { _gate.Release(); }
     }
 
-    public async Task<int> RemoveAsync(IEnumerable<(string SourceId, long PostId)> keys, CancellationToken cancellationToken = default)
+    public async Task<int> RemoveAsync(
+        IEnumerable<(string SourceId, long PostId)> keys,
+        CancellationToken cancellationToken = default)
     {
+        if (!_initialized) await LoadAsync(cancellationToken);
         var keySet = keys.ToHashSet();
         await _gate.WaitAsync(cancellationToken);
         try
         {
-            var removed = _items.RemoveAll(x =>
-                keySet.Contains((x.SourceId, x.PostId)) &&
-                x.Status != GalleryDownloadStatus.Downloading);
-            if (removed > 0)
+            await using var connection = await OpenConnectionAsync(cancellationToken);
+            await using var transaction = connection.BeginTransaction();
+            var removed = 0;
+            foreach (var key in keySet)
             {
-                RebuildItemIndexUnsafe();
-                RebuildPendingQueuesUnsafe();
-                await SaveUnsafeAsync(cancellationToken);
+                if (!_items.TryGetValue(key, out var item) || item.Status == GalleryDownloadStatus.Downloading)
+                    continue;
+                await using var command = connection.CreateCommand();
+                command.Transaction = transaction;
+                command.CommandText = "DELETE FROM gallery_download_queue WHERE source_id=$source AND post_id=$id;";
+                command.Parameters.AddWithValue("$source", key.SourceId);
+                command.Parameters.AddWithValue("$id", key.PostId);
+                removed += await command.ExecuteNonQueryAsync(cancellationToken);
+                _items.TryRemove(key, out _);
             }
+            await transaction.CommitAsync(cancellationToken);
             return removed;
         }
         finally { _gate.Release(); }
@@ -151,41 +283,60 @@ public sealed class GalleryDownloadQueue
 
     public async Task<int> ClearAsync(CancellationToken cancellationToken = default)
     {
+        if (!_initialized) await LoadAsync(cancellationToken);
         await _gate.WaitAsync(cancellationToken);
         try
         {
-            var removed = _items.RemoveAll(x => x.Status != GalleryDownloadStatus.Downloading);
-            if (removed > 0)
-            {
-                RebuildItemIndexUnsafe();
-                RebuildPendingQueuesUnsafe();
-                await SaveUnsafeAsync(cancellationToken);
-            }
+            await using var connection = await OpenConnectionAsync(cancellationToken);
+            await using var command = connection.CreateCommand();
+            command.CommandText = "DELETE FROM gallery_download_queue WHERE status <> $downloading;";
+            command.Parameters.AddWithValue("$downloading", (int)GalleryDownloadStatus.Downloading);
+            var removed = await command.ExecuteNonQueryAsync(cancellationToken);
+            foreach (var key in _items.Where(x => x.Value.Status != GalleryDownloadStatus.Downloading)
+                         .Select(x => x.Key).ToArray())
+                _items.TryRemove(key, out _);
+            _pendingBySource.Clear();
+            await using var optimize = connection.CreateCommand();
+            optimize.CommandText = "PRAGMA optimize;";
+            await optimize.ExecuteNonQueryAsync(cancellationToken);
             return removed;
         }
         finally { _gate.Release(); }
     }
 
-    public async Task ProcessPendingAsync(IGallerySourceProvider provider, CancellationToken cancellationToken = default, IProgress<GalleryDownloadProgress>? progress = null)
+    public async Task ProcessPendingAsync(
+        IGallerySourceProvider provider,
+        CancellationToken cancellationToken = default,
+        IProgress<GalleryDownloadProgress>? progress = null)
     {
-        // A small fixed worker pool keeps the UI responsive while avoiding an aggressive
-        // burst against public booru APIs. Per-provider HTTP handlers still enforce connection limits.
-        const int workerCount = 3;
-        try
-        {
-            await Task.WhenAll(Enumerable.Range(0, workerCount)
-                .Select(_ => ProcessPendingWorkerAsync(provider, cancellationToken, progress)));
-        }
-        finally
-        {
-            await _gate.WaitAsync(CancellationToken.None);
-            try { if (_unsavedChanges > 0) await SaveUnsafeAsync(CancellationToken.None); }
-            finally { _gate.Release(); }
-        }
+        if (!_initialized) await LoadAsync(cancellationToken);
+        var controller = GetController(provider.SourceId);
+        // Workers are only the upper bound; the adaptive controller grants source-specific permits.
+        const int workerCount = 6;
+        await Task.WhenAll(Enumerable.Range(0, workerCount)
+            .Select(_ => ProcessPendingWorkerAsync(provider, controller, cancellationToken, progress)));
     }
+
+    public (int Current, int Maximum, int Active) GetConcurrencyStatus(string sourceId)
+    {
+        var controller = GetController(sourceId);
+        return (controller.CurrentLimit, controller.MaximumLimit, controller.ActiveCount);
+    }
+
+    /// <summary>Shares the provider's adaptive request budget with previews and thumbnails.</summary>
+    public ValueTask<IAsyncDisposable> AcquireProviderRequestAsync(
+        string sourceId, CancellationToken cancellationToken = default) =>
+        GetController(sourceId).AcquireAsync(cancellationToken);
+
+    public void ReportProviderRequestSuccess(string sourceId) =>
+        GetController(sourceId).ReportSuccess();
+
+    public void ReportProviderRequestFailure(string sourceId, bool rateLimited = false) =>
+        GetController(sourceId).ReportFailure(rateLimited);
 
     private async Task ProcessPendingWorkerAsync(
         IGallerySourceProvider provider,
+        AdaptiveConcurrencyController controller,
         CancellationToken cancellationToken,
         IProgress<GalleryDownloadProgress>? progress)
     {
@@ -195,29 +346,30 @@ public sealed class GalleryDownloadQueue
             await _gate.WaitAsync(cancellationToken);
             try
             {
-                var index = TakeNextPendingIndexUnsafe(provider.SourceId);
-                if (index < 0) return;
-                item = _items[index] with { Status = GalleryDownloadStatus.Downloading, Error = null };
-                _items[index] = item;
-                await SaveIfNeededUnsafeAsync(cancellationToken);
+                item = DequeuePending(provider.SourceId);
+                if (item is null) return;
+                item = item with { Status = GalleryDownloadStatus.Downloading, Error = null };
+                _items[(item.SourceId, item.PostId)] = item;
+                await PersistItemAsync(item, cancellationToken);
             }
             finally { _gate.Release(); }
 
             try
             {
                 progress?.Report(new GalleryDownloadProgress(0, item.Post.FileSize, 0, item.SourceId, item.PostId));
-                var path = await DownloadWithRetryAsync(provider, item, progress, cancellationToken);
-
+                var path = await DownloadWithRetriesAsync(provider, item, controller, progress, cancellationToken);
                 var hash = await ComputeSha256Async(path, cancellationToken);
                 string finalPath = path;
+
                 await _gate.WaitAsync(cancellationToken);
                 try
                 {
                     if (_contentHashPaths.TryGetValue(hash, out var existingPath) &&
                         !string.Equals(existingPath, path, StringComparison.OrdinalIgnoreCase) &&
-                        File.Exists(existingPath))
+                        (File.Exists(existingPath) || Directory.Exists(existingPath)))
                     {
                         if (File.Exists(path)) File.Delete(path);
+                        else if (Directory.Exists(path)) Directory.Delete(path, recursive: true);
                         finalPath = existingPath;
                     }
                     else
@@ -225,29 +377,28 @@ public sealed class GalleryDownloadQueue
                         _contentHashPaths[hash] = path;
                     }
 
-                    var index = _itemIndices.TryGetValue((item.SourceId, item.PostId), out var foundIndex) &&
-                        _items[foundIndex].Status == GalleryDownloadStatus.Downloading ? foundIndex : -1;
-                    if (index >= 0)
-                        _items[index] = _items[index] with
-                        {
-                            Status = GalleryDownloadStatus.Completed,
-                            DownloadedPath = finalPath,
-                            Error = string.Equals(finalPath, path, StringComparison.OrdinalIgnoreCase)
-                                ? null : $"Duplicate content; reused {Path.GetFileName(finalPath)}"
-                        };
-                    await SaveIfNeededUnsafeAsync(cancellationToken);
+                    var completed = item with
+                    {
+                        Status = GalleryDownloadStatus.Completed,
+                        DownloadedPath = finalPath,
+                        Error = string.Equals(finalPath, path, StringComparison.OrdinalIgnoreCase)
+                            ? null : $"Duplicate content; reused {Path.GetFileName(finalPath)}"
+                    };
+                    _items[(item.SourceId, item.PostId)] = completed;
+                    await PersistItemAsync(completed, cancellationToken);
+                    await PersistHashAsync(hash, finalPath, cancellationToken);
                 }
                 finally { _gate.Release(); }
 
-                if (provider is not IGalleryProgressSourceProvider)
-                    progress?.Report(new GalleryDownloadProgress(item.Post.FileSize ?? 0, item.Post.FileSize, 0, item.SourceId, item.PostId, true));
+                progress?.Report(new GalleryDownloadProgress(item.Post.FileSize ?? 0,
+                    item.Post.FileSize, 0, item.SourceId, item.PostId, true));
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
                 await UpdateAsync(item, x => x with { Status = GalleryDownloadStatus.Pending, Error = "Paused." }, CancellationToken.None);
                 throw;
             }
-            catch (HttpRequestException ex) when (ex.StatusCode == HttpStatusCode.NotFound)
+            catch (HttpRequestException ex) when (ex.StatusCode == System.Net.HttpStatusCode.NotFound)
             {
                 await UpdateAsync(item, x => x with
                 {
@@ -262,134 +413,384 @@ public sealed class GalleryDownloadQueue
         }
     }
 
-    private static async Task<string> DownloadWithRetryAsync(
+    private async Task<string> DownloadWithRetriesAsync(
         IGallerySourceProvider provider,
         GalleryDownloadQueueItem item,
+        AdaptiveConcurrencyController controller,
         IProgress<GalleryDownloadProgress>? progress,
         CancellationToken cancellationToken)
     {
-        const int maximumAttempts = 3;
+        const int maxAttempts = 4;
         for (var attempt = 1; ; attempt++)
         {
+            await using var lease = await controller.AcquireAsync(cancellationToken);
             try
             {
-                return provider is IGalleryProgressSourceProvider progressProvider
+                var path = provider is IGalleryProgressSourceProvider progressProvider
                     ? await progressProvider.DownloadWithProgressAsync(item.Post, item.DestinationDirectory, progress, cancellationToken)
                     : await provider.DownloadAsync(item.Post, item.DestinationDirectory, cancellationToken);
+                controller.ReportSuccess();
+                return path;
             }
-            catch (HttpRequestException ex) when (
-                attempt < maximumAttempts &&
-                (ex.StatusCode is null ||
-                 ex.StatusCode == HttpStatusCode.RequestTimeout ||
-                 ex.StatusCode == HttpStatusCode.TooManyRequests ||
-                 (ex.StatusCode.HasValue && (int)ex.StatusCode.Value >= 500)))
+            catch (HttpRequestException ex) when (IsRetryable(ex) && attempt < maxAttempts)
             {
-                await Task.Delay(TimeSpan.FromSeconds(attempt), cancellationToken);
+                controller.ReportFailure(ex.StatusCode == System.Net.HttpStatusCode.TooManyRequests);
+                await lease.DisposeAsync();
             }
-            catch (OperationCanceledException) when (
-                !cancellationToken.IsCancellationRequested && attempt < maximumAttempts)
+            catch (IOException) when (attempt < maxAttempts)
             {
-                await Task.Delay(TimeSpan.FromSeconds(attempt), cancellationToken);
+                controller.ReportFailure(rateLimited: false);
+                await lease.DisposeAsync();
+                await Task.Delay(TimeSpan.FromSeconds(Math.Min(2 << (attempt - 1), 15)), cancellationToken);
+            }
+            catch (TimeoutException) when (attempt < maxAttempts)
+            {
+                controller.ReportFailure(rateLimited: false);
+                await lease.DisposeAsync();
+                await Task.Delay(TimeSpan.FromSeconds(Math.Min(2 << (attempt - 1), 15)), cancellationToken);
+            }
+            catch (HttpRequestException ex)
+            {
+                if (IsRetryable(ex))
+                    controller.ReportFailure(ex.StatusCode == System.Net.HttpStatusCode.TooManyRequests);
+                throw;
+            }
+            catch (IOException)
+            {
+                controller.ReportFailure(rateLimited: false);
+                throw;
+            }
+            catch (TimeoutException)
+            {
+                controller.ReportFailure(rateLimited: false);
+                throw;
+            }
+            catch (TaskCanceledException) when (!cancellationToken.IsCancellationRequested && attempt < maxAttempts)
+            {
+                controller.ReportFailure(rateLimited: false);
+                await lease.DisposeAsync();
+                await Task.Delay(TimeSpan.FromSeconds(Math.Min(2 << (attempt - 1), 15)), cancellationToken);
+            }
+            catch (TaskCanceledException) when (!cancellationToken.IsCancellationRequested)
+            {
+                controller.ReportFailure(rateLimited: false);
+                throw;
             }
         }
     }
 
-    private async Task UpdateAsync(GalleryDownloadQueueItem original, Func<GalleryDownloadQueueItem, GalleryDownloadQueueItem> update, CancellationToken cancellationToken)
+    private async Task UpdateAsync(
+        GalleryDownloadQueueItem original,
+        Func<GalleryDownloadQueueItem, GalleryDownloadQueueItem> update,
+        CancellationToken cancellationToken)
     {
         await _gate.WaitAsync(cancellationToken);
         try
         {
-            var index = _itemIndices.TryGetValue((original.SourceId, original.PostId), out var foundIndex) &&
-                _items[foundIndex].Status == GalleryDownloadStatus.Downloading ? foundIndex : -1;
-            if (index >= 0)
+            var key = (original.SourceId, original.PostId);
+            if (_items.TryGetValue(key, out var current) && current.Status == GalleryDownloadStatus.Downloading)
             {
-                _items[index] = update(_items[index]);
-                if (_items[index].Status == GalleryDownloadStatus.Pending)
-                    EnqueuePendingKeyUnsafe((original.SourceId, original.PostId));
-                await SaveIfNeededUnsafeAsync(cancellationToken);
+                var updated = update(current);
+                _items[key] = updated;
+                if (updated.Status == GalleryDownloadStatus.Pending)
+                    EnqueuePendingKey(updated.SourceId, updated.PostId);
+                await PersistItemAsync(updated, cancellationToken);
             }
         }
         finally { _gate.Release(); }
     }
 
+    private void EnqueuePendingKey(string sourceId, long postId)
+    {
+        if (!_pendingBySource.TryGetValue(sourceId, out var pending))
+            _pendingBySource[sourceId] = pending = new Queue<(string SourceId, long PostId)>();
+        pending.Enqueue((sourceId, postId));
+    }
+
+    private GalleryDownloadQueueItem? DequeuePending(string sourceId)
+    {
+        if (!_pendingBySource.TryGetValue(sourceId, out var pending)) return null;
+        while (pending.TryDequeue(out var key))
+        {
+            if (_items.TryGetValue(key, out var item) && item.Status == GalleryDownloadStatus.Pending)
+                return item;
+        }
+        return null;
+    }
+
+    private static bool IsRetryable(HttpRequestException exception)
+    {
+        if (exception.StatusCode is null) return true;
+        var statusCode = (int)exception.StatusCode.Value;
+        return statusCode is 408 or 429 || statusCode >= 500;
+    }
+
+    private AdaptiveConcurrencyController GetController(string sourceId)
+    {
+        lock (_controllers)
+        {
+            if (_controllers.TryGetValue(sourceId, out var existing)) return existing;
+            var (initial, maximum) = sourceId.ToLowerInvariant() switch
+            {
+                "gelbooru" => (1, 3),
+                "danbooru" => (2, 5),
+                "e621" => (2, 5),
+                "yandere" => (2, 4),
+                "rule34" => (1, 3),
+                _ => (1, 2)
+            };
+            return _controllers[sourceId] = new AdaptiveConcurrencyController(initial, maximum);
+        }
+    }
+
+    private async Task<SqliteConnection> OpenConnectionAsync(CancellationToken cancellationToken)
+    {
+        var connection = new SqliteConnection(_connectionString);
+        await connection.OpenAsync(cancellationToken);
+        await using var pragma = connection.CreateCommand();
+        pragma.CommandText = "PRAGMA synchronous=NORMAL; PRAGMA busy_timeout=5000;";
+        await pragma.ExecuteNonQueryAsync(cancellationToken);
+        return connection;
+    }
+
+    private async Task MigrateLegacyJsonAsync(SqliteConnection connection, CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(_legacyJsonPath) || !File.Exists(_legacyJsonPath)) return;
+        // A previous migration may already have completed while leaving the legacy file for backup.
+        await using (var count = connection.CreateCommand())
+        {
+            count.CommandText = "SELECT COUNT(*) FROM gallery_download_queue;";
+            if (Convert.ToInt64(await count.ExecuteScalarAsync(cancellationToken)) > 0) return;
+        }
+
+        List<GalleryDownloadQueueItem>? saved;
+        await using (var stream = File.OpenRead(_legacyJsonPath))
+        {
+            saved = await JsonSerializer.DeserializeAsync(
+                stream, GalleryDownloadQueueJsonContext.Default.ListGalleryDownloadQueueItem, cancellationToken);
+        }
+        if (saved is null || saved.Count == 0) return;
+
+        await using var transaction = connection.BeginTransaction();
+        foreach (var item in saved)
+        {
+            var migrated = item.Status == GalleryDownloadStatus.Downloading
+                ? item with { Status = GalleryDownloadStatus.Pending, Error = "Recovered from legacy JSON queue." }
+                : item;
+            await UpsertAsync(connection, transaction, migrated, cancellationToken);
+        }
+        await transaction.CommitAsync(cancellationToken);
+        var backupPath = _legacyJsonPath + ".migrated";
+        if (!File.Exists(backupPath)) File.Move(_legacyJsonPath, backupPath);
+    }
+
+    private async Task PersistHashAsync(string hash, string path, CancellationToken cancellationToken)
+    {
+        await using var connection = await OpenConnectionAsync(cancellationToken);
+        await UpsertHashAsync(connection, hash, path, cancellationToken);
+    }
+
+    private static async Task UpsertHashAsync(
+        SqliteConnection connection, string hash, string path, CancellationToken cancellationToken)
+    {
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            INSERT INTO gallery_content_hashes(content_sha256, file_path)
+            VALUES ($hash, $path)
+            ON CONFLICT(content_sha256) DO UPDATE SET file_path=excluded.file_path;
+            """;
+        command.Parameters.AddWithValue("$hash", hash);
+        command.Parameters.AddWithValue("$path", path);
+        await command.ExecuteNonQueryAsync(cancellationToken);
+    }
+
+    private async Task PersistItemAsync(GalleryDownloadQueueItem item, CancellationToken cancellationToken)
+    {
+        await using var connection = await OpenConnectionAsync(cancellationToken);
+        await UpsertAsync(connection, item, cancellationToken);
+    }
+
+    private static async Task UpsertAsync(
+        SqliteConnection connection, GalleryDownloadQueueItem item, CancellationToken cancellationToken)
+    {
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            INSERT INTO gallery_download_queue
+                (source_id, post_id, post_json, destination_directory, status, downloaded_path, error, added_at_utc)
+            VALUES ($source, $id, $post, $destination, $status, $path, $error, $added)
+            ON CONFLICT(source_id, post_id) DO UPDATE SET
+                post_json=excluded.post_json,
+                destination_directory=excluded.destination_directory,
+                status=excluded.status,
+                downloaded_path=excluded.downloaded_path,
+                error=excluded.error,
+                added_at_utc=excluded.added_at_utc;
+            """;
+        AddParameters(command, item);
+        await command.ExecuteNonQueryAsync(cancellationToken);
+    }
+
+    private static async Task UpsertAsync(
+        SqliteConnection connection, SqliteTransaction transaction,
+        GalleryDownloadQueueItem item, CancellationToken cancellationToken)
+    {
+        await using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = """
+            INSERT INTO gallery_download_queue
+                (source_id, post_id, post_json, destination_directory, status, downloaded_path, error, added_at_utc)
+            VALUES ($source, $id, $post, $destination, $status, $path, $error, $added)
+            ON CONFLICT(source_id, post_id) DO UPDATE SET
+                post_json=excluded.post_json,
+                destination_directory=excluded.destination_directory,
+                status=excluded.status,
+                downloaded_path=excluded.downloaded_path,
+                error=excluded.error,
+                added_at_utc=excluded.added_at_utc;
+            """;
+        AddParameters(command, item);
+        await command.ExecuteNonQueryAsync(cancellationToken);
+    }
+
+    private static void AddParameters(SqliteCommand command, GalleryDownloadQueueItem item)
+    {
+        command.Parameters.AddWithValue("$source", item.SourceId);
+        command.Parameters.AddWithValue("$id", item.PostId);
+        command.Parameters.AddWithValue("$post", JsonSerializer.Serialize(item.Post, GalleryDownloadQueueJsonContext.Default.GalleryPost));
+        command.Parameters.AddWithValue("$destination", item.DestinationDirectory);
+        command.Parameters.AddWithValue("$status", (int)item.Status);
+        command.Parameters.AddWithValue("$path", (object?)item.DownloadedPath ?? DBNull.Value);
+        command.Parameters.AddWithValue("$error", (object?)item.Error ?? DBNull.Value);
+        command.Parameters.AddWithValue("$added", item.AddedAtUtc.ToUnixTimeMilliseconds());
+    }
+
     private static async Task<string> ComputeSha256Async(string path, CancellationToken cancellationToken)
     {
+        if (Directory.Exists(path))
+        {
+            using var aggregate = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+            foreach (var file in Directory.EnumerateFiles(path, "*", SearchOption.AllDirectories)
+                         .OrderBy(x => Path.GetRelativePath(path, x), StringComparer.Ordinal))
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var relativePath = Encoding.UTF8.GetBytes(Path.GetRelativePath(path, file));
+                aggregate.AppendData(relativePath);
+                aggregate.AppendData(new byte[] { 0 });
+                await using var fileStream = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read,
+                    128 * 1024, FileOptions.Asynchronous | FileOptions.SequentialScan);
+                var buffer = new byte[128 * 1024];
+                int read;
+                while ((read = await fileStream.ReadAsync(buffer, cancellationToken)) > 0)
+                    aggregate.AppendData(buffer.AsSpan(0, read));
+            }
+            return Convert.ToHexString(aggregate.GetHashAndReset());
+        }
+
         await using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read,
             128 * 1024, FileOptions.Asynchronous | FileOptions.SequentialScan);
         var hash = await SHA256.HashDataAsync(stream, cancellationToken);
         return Convert.ToHexString(hash);
     }
+}
 
-    private void RebuildItemIndexUnsafe()
+/// <summary>
+/// Per-source adaptive gate. It halves concurrency and applies cooldown after throttling,
+/// then slowly increases concurrency after a sustained run of successful downloads.
+/// </summary>
+internal sealed class AdaptiveConcurrencyController(int initialLimit, int maximumLimit)
+{
+    private readonly object _sync = new();
+    private TaskCompletionSource _changed = NewSignal();
+    private int _limit = initialLimit;
+    private int _active;
+    private int _successes;
+    private int _consecutiveFailures;
+    private DateTimeOffset _cooldownUntil = DateTimeOffset.MinValue;
+
+    public int CurrentLimit { get { lock (_sync) return _limit; } }
+    public int MaximumLimit => maximumLimit;
+    public int ActiveCount { get { lock (_sync) return _active; } }
+
+    public async ValueTask<IAsyncDisposable> AcquireAsync(CancellationToken cancellationToken)
     {
-        _itemIndices.Clear();
-        for (var i = 0; i < _items.Count; i++)
-            _itemIndices[(_items[i].SourceId, _items[i].PostId)] = i;
-    }
-
-    private void RebuildPendingQueuesUnsafe()
-    {
-        _pendingBySource.Clear();
-        foreach (var item in _items)
-            if (item.Status == GalleryDownloadStatus.Pending)
-                EnqueuePendingKeyUnsafe((item.SourceId, item.PostId));
-    }
-
-    private void EnqueuePendingKeyUnsafe((string SourceId, long PostId) key)
-    {
-        if (!_pendingBySource.TryGetValue(key.SourceId, out var pending))
-            _pendingBySource[key.SourceId] = pending = new Queue<(string SourceId, long PostId)>();
-        pending.Enqueue(key);
-    }
-
-    private int TakeNextPendingIndexUnsafe(string sourceId)
-    {
-        if (!_pendingBySource.TryGetValue(sourceId, out var pending))
-            return -1;
-
-        while (pending.Count > 0)
+        while (true)
         {
-            var key = pending.Dequeue();
-            if (_itemIndices.TryGetValue(key, out var index) &&
-                _items[index].Status == GalleryDownloadStatus.Pending)
-                return index;
-        }
-
-        return -1;
-    }
-
-    private async Task SaveIfNeededUnsafeAsync(CancellationToken cancellationToken)
-    {
-        _unsavedChanges++;
-        if (_unsavedChanges >= 32 ||
-            DateTimeOffset.UtcNow - _lastPersistedAtUtc >= TimeSpan.FromSeconds(2))
-            await SaveUnsafeAsync(cancellationToken);
-    }
-
-    private async Task SaveUnsafeAsync(CancellationToken cancellationToken)
-    {
-        var directory = Path.GetDirectoryName(_storagePath);
-        if (!string.IsNullOrEmpty(directory))
-            Directory.CreateDirectory(directory);
-
-        var tempPath = _storagePath + ".tmp";
-        try
-        {
-            await using (var stream = new FileStream(tempPath, FileMode.Create, FileAccess.Write, FileShare.None,
-                16 * 1024, FileOptions.Asynchronous | FileOptions.WriteThrough))
+            Task waitTask;
+            TimeSpan delay;
+            lock (_sync)
             {
-                await JsonSerializer.SerializeAsync(stream, _items, GalleryDownloadQueueJsonContext.Default.ListGalleryDownloadQueueItem, cancellationToken);
-                await stream.FlushAsync(cancellationToken);
+                var now = DateTimeOffset.UtcNow;
+                delay = _cooldownUntil > now ? _cooldownUntil - now : TimeSpan.Zero;
+                if (delay == TimeSpan.Zero && _active < _limit)
+                {
+                    _active++;
+                    return new Lease(this);
+                }
+                waitTask = _changed.Task;
             }
 
-            File.Move(tempPath, _storagePath, overwrite: true);
-            _unsavedChanges = 0;
-            _lastPersistedAtUtc = DateTimeOffset.UtcNow;
+            if (delay > TimeSpan.Zero)
+                await Task.Delay(delay, cancellationToken);
+            else
+                await waitTask.WaitAsync(cancellationToken);
         }
-        finally
+    }
+
+    public void ReportSuccess()
+    {
+        lock (_sync)
         {
-            if (File.Exists(tempPath))
-                File.Delete(tempPath);
+            _consecutiveFailures = 0;
+            if (++_successes >= 10 && _limit < maximumLimit)
+            {
+                _limit++;
+                _successes = 0;
+            }
+            Pulse();
+        }
+    }
+
+    public void ReportFailure(bool rateLimited)
+    {
+        lock (_sync)
+        {
+            _successes = 0;
+            _consecutiveFailures = Math.Min(_consecutiveFailures + 1, 6);
+            _limit = Math.Max(1, _limit / 2);
+            var seconds = rateLimited
+                ? Math.Min(5 * (1 << (_consecutiveFailures - 1)), 60)
+                : Math.Min(2 * (1 << (_consecutiveFailures - 1)), 30);
+            _cooldownUntil = DateTimeOffset.UtcNow.AddSeconds(seconds);
+            Pulse();
+        }
+    }
+
+    private void Release()
+    {
+        lock (_sync)
+        {
+            _active = Math.Max(0, _active - 1);
+            Pulse();
+        }
+    }
+
+    private void Pulse()
+    {
+        var previous = _changed;
+        _changed = NewSignal();
+        previous.TrySetResult();
+    }
+
+    private static TaskCompletionSource NewSignal() =>
+        new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    private sealed class Lease(AdaptiveConcurrencyController owner) : IAsyncDisposable
+    {
+        private AdaptiveConcurrencyController? _owner = owner;
+        public ValueTask DisposeAsync()
+        {
+            Interlocked.Exchange(ref _owner, null)?.Release();
+            return ValueTask.CompletedTask;
         }
     }
 }
@@ -397,7 +798,7 @@ public sealed class GalleryDownloadQueue
 
 [JsonSourceGenerationOptions(
     GenerationMode = JsonSourceGenerationMode.Metadata,
-    PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase,
-    WriteIndented = true)]
+    PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase)]
 [JsonSerializable(typeof(List<GalleryDownloadQueueItem>))]
+[JsonSerializable(typeof(GalleryPost))]
 internal partial class GalleryDownloadQueueJsonContext : JsonSerializerContext { }

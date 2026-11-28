@@ -121,6 +121,8 @@ public sealed class DanbooruGalleryProvider : IGallerySourceProvider, IDisposabl
             if (!response.IsSuccessStatusCode) return null;
             await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
             using var document = await JsonDocument.ParseAsync(stream, cancellationToken: cancellationToken);
+            if (document.RootElement.ValueKind != JsonValueKind.Object)
+                return null;
             if (document.RootElement.TryGetProperty("counts", out var counts) &&
                 counts.TryGetProperty("posts", out var posts) && posts.TryGetInt64(out var total))
                 return total;
