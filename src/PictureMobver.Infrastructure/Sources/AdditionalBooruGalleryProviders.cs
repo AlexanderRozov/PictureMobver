@@ -204,11 +204,30 @@ public sealed class GelbooruGalleryProvider(HttpClient? client = null)
 public sealed class E621GalleryProvider(HttpClient? client = null)
     : BooruGalleryProviderBase("e621", "e621", "https://e621.net", client)
 {
+    private readonly SemaphoreSlim _requestGate = new(1, 1);
+    private long _lastRequestTimestamp;
+
+    private async Task WaitForRequestSlotAsync(CancellationToken cancellationToken)
+    {
+        await _requestGate.WaitAsync(cancellationToken);
+        try
+        {
+            var elapsed = _lastRequestTimestamp == 0
+                ? TimeSpan.FromSeconds(1)
+                : System.Diagnostics.Stopwatch.GetElapsedTime(_lastRequestTimestamp);
+            var delay = TimeSpan.FromMilliseconds(550) - elapsed;
+            if (delay > TimeSpan.Zero) await Task.Delay(delay, cancellationToken);
+            _lastRequestTimestamp = System.Diagnostics.Stopwatch.GetTimestamp();
+        }
+        finally { _requestGate.Release(); }
+    }
+
     public override async Task<GallerySearchPage> SearchAsync(GallerySearchRequest request, CancellationToken cancellationToken = default)
     {
         var page = Math.Max(1, request.Page);
         var limit = Math.Clamp(request.PageSize, 1, 320);
         var url = $"posts.json?limit={limit}&page={page}&tags={Uri.EscapeDataString(request.Tags ?? string.Empty)}";
+        await WaitForRequestSlotAsync(cancellationToken);
         using var json = await GetJsonAsync(url, cancellationToken);
         if (json.RootElement.ValueKind != JsonValueKind.Object ||
             !json.RootElement.TryGetProperty("posts", out var posts) || posts.ValueKind != JsonValueKind.Array)
@@ -241,6 +260,7 @@ public sealed class E621GalleryProvider(HttpClient? client = null)
     {
         if (string.IsNullOrWhiteSpace(prefix) || prefix.Length < 2) return [];
         var url = $"tags.json?limit=12&search[name_matches]={Uri.EscapeDataString(prefix + "*")}&search[order]=post_count";
+        await WaitForRequestSlotAsync(cancellationToken);
         using var json = await GetJsonAsync(url, cancellationToken);
         if (json.RootElement.ValueKind != JsonValueKind.Array) return [];
         return json.RootElement.EnumerateArray().Select(x => String(x, "name"))
