@@ -7,6 +7,8 @@ using Avalonia.Platform;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using PictureMobver.Core;
+using PictureMobver.Application.Catalog;
+using PictureMobver.Application.Sources;
 using PictureMobver.Core.Models;
 using PictureMobver.Core.Abstractions;
 using PictureMobver.Infrastructure.Imaging;
@@ -19,6 +21,7 @@ public sealed partial class MainWindow : Window
 {
     private const int ScanBatchSize = 128;
     private readonly LocalFolderImageSourceProvider _sourceProvider = new();
+    private readonly StreamImageCatalog _catalog;
     private readonly IImagePreviewProvider _previewProvider;
     private readonly FileSortService _sorter = new();
     private readonly ObservableCollection<ImageFile> _images = [];
@@ -33,6 +36,7 @@ public sealed partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        _catalog = new StreamImageCatalog(new ImageSourceProviderRegistry([_sourceProvider]));
         _previewProvider = new CachedImagePreviewProvider(new SkiaImagePreviewProvider(_sourceProvider, maxConcurrentDecodes: 2));
         ImageList.ItemsSource = _images;
         OpenSourceButton.Click += async (_, _) => await ChooseSource();
@@ -98,7 +102,7 @@ public sealed partial class MainWindow : Window
         {
             await Task.Run(async () =>
             {
-                await foreach (var asset in _sourceProvider.EnumerateAsync(request, token).ConfigureAwait(false))
+                await foreach (var asset in _catalog.ExecuteAsync(request, token).ConfigureAwait(false))
                 {
                     pending.Add(new ImageFile(asset.LocalPath!, asset.SizeBytes ?? 0, asset.LastModified?.UtcDateTime ?? DateTime.MinValue));
                     if (pending.Count < ScanBatchSize) continue;
