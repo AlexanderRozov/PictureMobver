@@ -1103,7 +1103,6 @@ public sealed partial class MainWindow : Window
         _galleryThumbnailCache.Clear();
         _galleryTagSuggestionCancellation?.Cancel();
         _galleryTagSuggestionCancellation?.Dispose();
-        _galleryPreviewClient.Dispose();
         _danbooruProvider.Dispose();
         _gelbooruProvider.Dispose();
         _e621Provider.Dispose();
