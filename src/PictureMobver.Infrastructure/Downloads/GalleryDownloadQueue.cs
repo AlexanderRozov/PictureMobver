@@ -413,7 +413,7 @@ public sealed class GalleryDownloadQueue
                 controller.ReportSuccess();
                 return path;
             }
-            catch (HttpRequestException ex) when (attempt < maxAttempts)
+            catch (HttpRequestException ex) when (IsRetryable(ex) && attempt < maxAttempts)
             {
                 controller.ReportFailure(ex.StatusCode == System.Net.HttpStatusCode.TooManyRequests);
                 await lease.DisposeAsync();
@@ -432,7 +432,8 @@ public sealed class GalleryDownloadQueue
             }
             catch (HttpRequestException ex)
             {
-                controller.ReportFailure(ex.StatusCode == System.Net.HttpStatusCode.TooManyRequests);
+                if (IsRetryable(ex))
+                    controller.ReportFailure(ex.StatusCode == System.Net.HttpStatusCode.TooManyRequests);
                 throw;
             }
             catch (IOException)
@@ -496,6 +497,13 @@ public sealed class GalleryDownloadQueue
                 return item;
         }
         return null;
+    }
+
+    private static bool IsRetryable(HttpRequestException exception)
+    {
+        if (exception.StatusCode is null) return true;
+        var statusCode = (int)exception.StatusCode.Value;
+        return statusCode is 408 or 429 || statusCode >= 500;
     }
 
     private AdaptiveConcurrencyController GetController(string sourceId)
