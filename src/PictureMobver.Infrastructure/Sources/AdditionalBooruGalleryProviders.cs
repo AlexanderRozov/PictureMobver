@@ -264,8 +264,9 @@ public class GelbooruGalleryProvider : BooruGalleryProviderBase
             if (post is not null) results.Add(post);
         }
 
-        var limit = Math.Clamp(request.PageSize, 1, 100);
-        return new GallerySearchPage(results.Take(limit).ToArray(), page, results.Count >= Math.Min(limit, htmlPageSize));
+        // The HTML site has a fixed 42-thumbnail page; keep that page boundary so
+        // changing the UI page-size slider cannot create gaps or duplicate offsets.
+        return new GallerySearchPage(results, page, results.Count >= htmlPageSize);
     }
 
     private GallerySearchPage ParseJsonPosts(JsonElement root, int page, int requestedLimit)
