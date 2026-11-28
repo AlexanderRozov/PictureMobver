@@ -3,6 +3,15 @@
 A dark, cross-platform image triage and sorting desktop application built with C# / .NET 10, Avalonia UI and SkiaSharp. The architecture is provider-based so local folders are only the first source implementation.
 
 ## Current capabilities
+
+### Gallery Browser (initial MVP)
+- Separate Gallery Browser tab; Local Browser remains isolated.
+- Initial Danbooru API provider with tag search, page navigation and post metadata.
+- Selected-post preview, original downloads and persistent local queue.
+- Queue recovery after restart, pause/resume and retry of failed items.
+- Provider contracts are separate from UI so other gallery engines can be added independently.
+
+This is the first provider integration, not full Grabber source parity. Gelbooru, e621, yande.re, Konachan, Pixiv, E-Hentai, Twitter/X, Reddit and DeviantArt require dedicated adapters and source-specific authentication/pagination work.
 - Windows, Linux and macOS desktop target.
 - Streaming recursive folder enumeration in batches; the UI can show the first image before the entire folder has been scanned.
 - PNG, JPG/JPEG, GIF and WebP discovery and preview.
@@ -61,7 +70,7 @@ Use `osx-x64` for Intel Macs. AOT compilation must be performed with the target 
 2. Virtualized thumbnail grid backed by a bounded producer/consumer pipeline.
 3. Persistent settings, operation journal and multi-step undo.
 4. Animated GIF/WebP playback, metadata, EXIF orientation and color management.
-5. Provider adapters (Gelbooru first, then Twitter/X subject to API/authentication constraints).
+5. Add source adapters: Gelbooru/e621/yande.re/Konachan, then Pixiv/E-Hentai/Twitter/X/Reddit/DeviantArt with source-specific authentication and pagination.
 6. Performance benchmarks with 10k, 50k and 100k item synthetic catalogs.
 
 Review Avalonia, SkiaSharp and native dependency licenses before redistribution.
