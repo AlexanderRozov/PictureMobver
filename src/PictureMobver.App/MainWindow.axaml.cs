@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using System.Collections.Concurrent;
 using System.Runtime.InteropServices;
 using System.Net.Http;
 using PictureMobver.Infrastructure.Downloads;
@@ -57,6 +58,7 @@ public sealed partial class MainWindow : Window
     private bool _gallerySearchInProgress;
     private bool _galleryDownloadRunning;
     private readonly List<string> _gallerySelectedTags = [];
+    private readonly ConcurrentDictionary<string, byte[]> _galleryThumbnailCache = new(StringComparer.OrdinalIgnoreCase);
     private CancellationTokenSource? _galleryTagSuggestionCancellation;
 
     public MainWindow()
@@ -258,22 +260,30 @@ public sealed partial class MainWindow : Window
             await limiter.WaitAsync(token);
             try
             {
-                using var response = await _galleryPreviewClient.GetAsync(item.Post.PreviewUrl,
-                    HttpCompletionOption.ResponseHeadersRead, token);
-                response.EnsureSuccessStatusCode();
-                if (response.Content.Headers.ContentLength is > 4 * 1024 * 1024)
-                    return;
-                await using var stream = await response.Content.ReadAsStreamAsync(token);
-                using var memory = new MemoryStream();
-                var buffer = new byte[32 * 1024];
-                int read;
-                while ((read = await stream.ReadAsync(buffer, token)) > 0)
+                byte[]? imageBytes = null;
+                if (!_galleryThumbnailCache.TryGetValue(item.Post.PreviewUrl, out imageBytes))
                 {
-                    if (memory.Length + read > 4 * 1024 * 1024) return;
-                    await memory.WriteAsync(buffer.AsMemory(0, read), token);
+                    using var response = await _galleryPreviewClient.GetAsync(item.Post.PreviewUrl,
+                        HttpCompletionOption.ResponseHeadersRead, token);
+                    response.EnsureSuccessStatusCode();
+                    if (response.Content.Headers.ContentLength is > 4 * 1024 * 1024) return;
+                    await using var stream = await response.Content.ReadAsStreamAsync(token);
+                    using var memory = new MemoryStream();
+                    var buffer = new byte[32 * 1024];
+                    int read;
+                    while ((read = await stream.ReadAsync(buffer, token)) > 0)
+                    {
+                        if (memory.Length + read > 4 * 1024 * 1024) return;
+                        await memory.WriteAsync(buffer.AsMemory(0, read), token);
+                    }
+                    imageBytes = memory.ToArray();
+                    // Keep a bounded in-memory cache for back/forward page navigation.
+                    if (imageBytes.Length <= 1024 * 1024 && _galleryThumbnailCache.Count < 64)
+                        _galleryThumbnailCache.TryAdd(item.Post.PreviewUrl, imageBytes);
                 }
-                memory.Position = 0;
-                var bitmap = new Bitmap(memory);
+
+                using var bitmapStream = new MemoryStream(imageBytes, writable: false);
+                var bitmap = new Bitmap(bitmapStream);
                 await Dispatcher.UIThread.InvokeAsync(() =>
                 {
                     if (token.IsCancellationRequested) bitmap.Dispose();
@@ -748,6 +758,9 @@ public sealed partial class MainWindow : Window
         _galleryPreviewBitmap?.Dispose();
         _galleryDownloadCancellation?.Cancel();
         _galleryDownloadCancellation?.Dispose();
+        _galleryThumbnailCache.Clear();
+        _galleryTagSuggestionCancellation?.Cancel();
+        _galleryTagSuggestionCancellation?.Dispose();
         _galleryPreviewClient.Dispose();
         _danbooruProvider.Dispose();
         _bitmap?.Dispose();
