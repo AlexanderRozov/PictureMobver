@@ -190,7 +190,7 @@
                 <TextBox x:Name="GalleryDownloadStartPageInput" Text="1" MinHeight="32"/>
               </StackPanel>
               <StackPanel Grid.Column="1" Spacing="3">
-                <TextBlock Text="Image limit (0 = all)" FontSize="10" Foreground="#9299A6"/>
+                <TextBlock Text="Max images (0 = all sources)" FontSize="10" Foreground="#9299A6"/>
                 <TextBox x:Name="GalleryDownloadImageLimitInput" Text="0" MinHeight="32"/>
               </StackPanel>
               <Button Grid.Row="1" Grid.ColumnSpan="2" x:Name="GalleryDownloadCurrentButton" Content="Download selected" MinHeight="36" Margin="0,4,0,0"/>
