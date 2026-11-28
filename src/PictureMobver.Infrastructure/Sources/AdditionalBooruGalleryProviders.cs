@@ -211,14 +211,60 @@ public class GelbooruGalleryProvider : BooruGalleryProviderBase
         }
         catch (JsonException)
         {
-            // Some Gelbooru mirrors/proxy paths still answer the DAPI request as XML.
+            // Some older mirrors still expose the DAPI XML representation.
             return ParseXmlPosts(await GetTextAsync(BuildPostSearchUrl(request, json: false), cancellationToken), page, request.PageSize);
+        }
+        catch (HttpRequestException ex) when (ex.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
+        {
+            // Current Gelbooru may require api_key + user_id for DAPI. Match Grabber's
+            // HTML source fallback so anonymous users can still browse public search results.
+            return await SearchHtmlAsync(request, page, cancellationToken);
         }
         catch (HttpRequestException)
         {
-            // Match Grabber's source strategy: retry the same DAPI operation using XML.
-            return ParseXmlPosts(await GetTextAsync(BuildPostSearchUrl(request, json: false), cancellationToken), page, request.PageSize);
+            try
+            {
+                return ParseXmlPosts(await GetTextAsync(BuildPostSearchUrl(request, json: false), cancellationToken), page, request.PageSize);
+            }
+            catch (HttpRequestException)
+            {
+                return await SearchHtmlAsync(request, page, cancellationToken);
+            }
         }
+    }
+
+    private async Task<GallerySearchPage> SearchHtmlAsync(GallerySearchRequest request, int page, CancellationToken cancellationToken)
+    {
+        const int htmlPageSize = 42;
+        var tags = (request.Tags ?? string.Empty).Replace("order:", "sort:", StringComparison.OrdinalIgnoreCase);
+        var offset = (page - 1) * htmlPageSize;
+        var html = await GetTextAsync(
+            $"index.php?page=post&s=list&tags={Uri.EscapeDataString(tags)}&pid={offset}",
+            cancellationToken);
+        var results = new List<GalleryPost>();
+        var pattern = "<a[^>]*id=[\"']p(?<id>\\d+)[\"'][^>]*>(?<inner>.*?)</a>";
+        foreach (System.Text.RegularExpressions.Match match in System.Text.RegularExpressions.Regex.Matches(
+            html, pattern, System.Text.RegularExpressions.RegexOptions.Singleline | System.Text.RegularExpressions.RegexOptions.IgnoreCase))
+        {
+            if (!long.TryParse(match.Groups["id"].Value, out var id)) continue;
+            var image = System.Text.RegularExpressions.Regex.Match(match.Groups["inner"].Value,
+                "<img[^>]+(?:src|data-original)=[\"'](?<url>[^\"']+)[\"'][^>]*>",
+                System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+            if (!image.Success) continue;
+            var preview = System.Net.WebUtility.HtmlDecode(image.Groups["url"].Value);
+            var tagsMatch = System.Text.RegularExpressions.Regex.Match(match.Groups["inner"].Value,
+                "title=[\"'](?<tags>[^\"']*)[\"']",
+                System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+            var tagsForPost = SplitTags(System.Net.WebUtility.HtmlDecode(tagsMatch.Groups["tags"].Value));
+            // Same URL normalization as Grabber's Gelbooru 0.2 completeImage().
+            var fileUrl = preview.Replace("/thumbnails/", "/images/", StringComparison.OrdinalIgnoreCase)
+                .Replace("/thumbnail_", "/", StringComparison.OrdinalIgnoreCase);
+            var post = CreatePost(id, fileUrl, preview, tagsForPost, null, null, null, null, Path.GetExtension(fileUrl));
+            if (post is not null) results.Add(post);
+        }
+
+        var limit = Math.Clamp(request.PageSize, 1, 100);
+        return new GallerySearchPage(results.Take(limit).ToArray(), page, results.Count >= Math.Min(limit, htmlPageSize));
     }
 
     private GallerySearchPage ParseJsonPosts(JsonElement root, int page, int requestedLimit)
