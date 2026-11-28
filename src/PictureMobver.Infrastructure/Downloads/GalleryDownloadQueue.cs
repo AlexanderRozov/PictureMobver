@@ -33,6 +33,7 @@ public sealed class GalleryDownloadQueue
     private readonly string _connectionString;
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly Dictionary<(string SourceId, long PostId), GalleryDownloadQueueItem> _items = [];
+    private readonly Dictionary<string, Queue<(string SourceId, long PostId)>> _pendingBySource = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, string> _contentHashPaths = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, AdaptiveConcurrencyController> _controllers = new(StringComparer.OrdinalIgnoreCase);
 
@@ -82,6 +83,7 @@ public sealed class GalleryDownloadQueue
             await using (var command = connection.CreateCommand())
             {
                 command.CommandText = """
+                    PRAGMA journal_mode=WAL;
                     CREATE TABLE IF NOT EXISTS gallery_download_queue (
                         source_id TEXT NOT NULL,
                         post_id INTEGER NOT NULL,
@@ -136,6 +138,10 @@ public sealed class GalleryDownloadQueue
                 }
             }
 
+            _pendingBySource.Clear();
+            foreach (var pending in _items.Values.Where(x => x.Status == GalleryDownloadStatus.Pending).OrderBy(x => x.AddedAtUtc))
+                EnqueuePendingKey(pending.SourceId, pending.PostId);
+
             _contentHashPaths.Clear();
             foreach (var completed in _items.Values.Where(x =>
                          x.Status == GalleryDownloadStatus.Completed &&
@@ -188,6 +194,7 @@ public sealed class GalleryDownloadQueue
                     };
                     await UpsertAsync(connection, transaction, updated, cancellationToken);
                     _items[key] = updated;
+                    EnqueuePendingKey(updated.SourceId, updated.PostId);
                     added++;
                     continue;
                 }
@@ -196,6 +203,7 @@ public sealed class GalleryDownloadQueue
                     destinationDirectory, GalleryDownloadStatus.Pending, null, null, DateTimeOffset.UtcNow);
                 await UpsertAsync(connection, transaction, item, cancellationToken);
                 _items[key] = item;
+                EnqueuePendingKey(item.SourceId, item.PostId);
                 added++;
             }
             await transaction.CommitAsync(cancellationToken);
@@ -246,6 +254,7 @@ public sealed class GalleryDownloadQueue
             foreach (var key in _items.Where(x => x.Value.Status != GalleryDownloadStatus.Downloading)
                          .Select(x => x.Key).ToArray())
                 _items.Remove(key);
+            _pendingBySource.Clear();
             await using var optimize = connection.CreateCommand();
             optimize.CommandText = "PRAGMA optimize;";
             await optimize.ExecuteNonQueryAsync(cancellationToken);
@@ -261,7 +270,7 @@ public sealed class GalleryDownloadQueue
     {
         var controller = GetController(provider.SourceId);
         // Workers are only the upper bound; the adaptive controller grants source-specific permits.
-        const int workerCount = 4;
+        const int workerCount = 6;
         await Task.WhenAll(Enumerable.Range(0, workerCount)
             .Select(_ => ProcessPendingWorkerAsync(provider, controller, cancellationToken, progress)));
     }
@@ -284,9 +293,7 @@ public sealed class GalleryDownloadQueue
             await _gate.WaitAsync(cancellationToken);
             try
             {
-                item = _items.Values.FirstOrDefault(x =>
-                    x.Status == GalleryDownloadStatus.Pending &&
-                    string.Equals(x.SourceId, provider.SourceId, StringComparison.OrdinalIgnoreCase));
+                item = DequeuePending(provider.SourceId);
                 if (item is null) return;
                 item = item with { Status = GalleryDownloadStatus.Downloading, Error = null };
                 _items[(item.SourceId, item.PostId)] = item;
@@ -408,10 +415,30 @@ public sealed class GalleryDownloadQueue
             {
                 var updated = update(current);
                 _items[key] = updated;
+                if (updated.Status == GalleryDownloadStatus.Pending)
+                    EnqueuePendingKey(updated.SourceId, updated.PostId);
                 await PersistItemAsync(updated, cancellationToken);
             }
         }
         finally { _gate.Release(); }
+    }
+
+    private void EnqueuePendingKey(string sourceId, long postId)
+    {
+        if (!_pendingBySource.TryGetValue(sourceId, out var pending))
+            _pendingBySource[sourceId] = pending = new Queue<(string SourceId, long PostId)>();
+        pending.Enqueue((sourceId, postId));
+    }
+
+    private GalleryDownloadQueueItem? DequeuePending(string sourceId)
+    {
+        if (!_pendingBySource.TryGetValue(sourceId, out var pending)) return null;
+        while (pending.TryDequeue(out var key))
+        {
+            if (_items.TryGetValue(key, out var item) && item.Status == GalleryDownloadStatus.Pending)
+                return item;
+        }
+        return null;
     }
 
     private AdaptiveConcurrencyController GetController(string sourceId)
