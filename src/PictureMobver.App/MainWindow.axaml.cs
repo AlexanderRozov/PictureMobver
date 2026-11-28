@@ -9,6 +9,7 @@ using Avalonia.Threading;
 using PictureMobver.Core;
 using PictureMobver.Core.Models;
 using PictureMobver.Infrastructure.Imaging;
+using PictureMobver.Infrastructure.Caching;
 using PictureMobver.Infrastructure.Sources;
 
 namespace PictureMobver.App;
@@ -31,7 +32,7 @@ public sealed partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
-        _previewProvider = new SkiaImagePreviewProvider(_sourceProvider, maxConcurrentDecodes: 2);
+        _previewProvider = new CachedImagePreviewProvider(new SkiaImagePreviewProvider(_sourceProvider, maxConcurrentDecodes: 2));
         ImageList.ItemsSource = _images;
         OpenSourceButton.Click += async (_, _) => await ChooseSource();
         RescanButton.Click += async (_, _) => await Scan();
