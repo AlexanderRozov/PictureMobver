@@ -1,0 +1,14 @@
+using PictureMobver.Core.Models;
+
+namespace PictureMobver.Core.Abstractions;
+
+/// <summary>Searches a remote gallery and resolves preview/original media streams.</summary>
+public interface IGallerySourceProvider
+{
+    string SourceId { get; }
+    string DisplayName { get; }
+    Task<GallerySearchPage> SearchAsync(GallerySearchRequest request, CancellationToken cancellationToken = default);
+    Task<IReadOnlyList<string>> SuggestTagsAsync(string prefix, CancellationToken cancellationToken = default);
+    Task<Stream> OpenReadAsync(Uri mediaUri, CancellationToken cancellationToken = default);
+    Task<string> DownloadAsync(GalleryPost post, string destinationDirectory, CancellationToken cancellationToken = default);
+}

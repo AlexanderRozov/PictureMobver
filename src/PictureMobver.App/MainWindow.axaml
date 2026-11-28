@@ -4,6 +4,8 @@
         Title="PictureMobver"
         Width="1500" Height="900" MinWidth="1050" MinHeight="650"
         Background="#15171B" Foreground="#E8EAF0">
+  <TabControl>
+  <TabItem Header="Local Browser">
   <Grid RowDefinitions="Auto,*,Auto" ColumnDefinitions="260,5,*,5,310">
     <!-- Top workspace toolbar -->
     <Border Grid.Row="0" Grid.ColumnSpan="5" Background="#202329" Padding="16,12">
@@ -106,4 +108,68 @@
       </Grid>
     </Border>
   </Grid>
-</Window>
+  </TabItem>
+  <TabItem Header="Gallery Browser">
+    <Grid RowDefinitions="Auto,*,Auto" ColumnDefinitions="300,*,340" Margin="12">
+      <Border Grid.Row="0" Grid.ColumnSpan="3" Background="#202329" Padding="12" CornerRadius="6">
+        <Grid ColumnDefinitions="Auto,180,*,Auto,Auto,Auto" ColumnSpacing="8">
+          <TextBlock Text="SOURCE" VerticalAlignment="Center" Foreground="#9299A6" FontSize="10"/>
+          <ComboBox Grid.Column="1" x:Name="GallerySourceCombo" SelectedIndex="0" MinWidth="160">
+            <ComboBoxItem Content="Danbooru"/>
+          </ComboBox>
+          <TextBox Grid.Column="2" x:Name="GallerySearchBox" Watermark="Tags: blue_hair rating:safe -comic" MinHeight="36"/>
+          <Button Grid.Column="3" x:Name="GallerySearchButton" Content="Search" MinWidth="90"/>
+          <Button Grid.Column="4" x:Name="GalleryNextPageButton" Content="Next page" MinWidth="90" IsEnabled="False"/>
+          <Button Grid.Column="5" x:Name="GalleryDestinationButton" Content="Download folder…" MinWidth="130"/>
+        </Grid>
+      </Border>
+      <Border Grid.Row="1" Grid.Column="0" Background="#1C1F25" Padding="10" Margin="0,10,8,10" CornerRadius="6">
+        <Grid RowDefinitions="Auto,*,Auto">
+          <TextBlock Text="SEARCH RESULTS" Foreground="#9299A6" FontWeight="Bold" Margin="4,4,4,10"/>
+          <ListBox Grid.Row="1" x:Name="GalleryResultsList" Background="Transparent" BorderThickness="0">
+            <ListBox.ItemTemplate>
+              <DataTemplate>
+                <Border Padding="7" BorderBrush="#30343D" BorderThickness="0,0,0,1">
+                  <StackPanel Spacing="3">
+                    <TextBlock Text="{Binding DisplayTitle}" FontSize="11" TextTrimming="CharacterEllipsis"/>
+                    <TextBlock Text="{Binding TagText}" Foreground="#9299A6" FontSize="10" TextWrapping="Wrap" MaxWidth="260"/>
+                  </StackPanel>
+                </Border>
+              </DataTemplate>
+            </ListBox.ItemTemplate>
+          </ListBox>
+          <TextBlock Grid.Row="2" x:Name="GalleryStatusLabel" Text="Ready · Search a tag to begin" Foreground="#9299A6" FontSize="10" Margin="4,8"/>
+        </Grid>
+      </Border>
+      <Border Grid.Row="1" Grid.Column="1" Background="#0D0F12" Margin="0,10,8,10" CornerRadius="6" Padding="10">
+        <Grid RowDefinitions="*,Auto">
+          <Image x:Name="GalleryPreviewImage" Stretch="Uniform"/>
+          <StackPanel Grid.Row="1" Spacing="5" Margin="4,8">
+            <TextBlock x:Name="GalleryMetadataLabel" Text="Select a post to preview" Foreground="#AAB0BC" FontSize="11"/>
+            <TextBlock x:Name="GalleryTagsLabel" Text="" Foreground="#9299A6" FontSize="10" TextWrapping="Wrap"/>
+          </StackPanel>
+        </Grid>
+      </Border>
+      <Border Grid.Row="1" Grid.Column="2" Background="#1C1F25" Padding="12" Margin="0,10,0,10" CornerRadius="6">
+        <Grid RowDefinitions="Auto,Auto,Auto,Auto,*,Auto">
+          <TextBlock Text="DOWNLOAD QUEUE" Foreground="#9299A6" FontWeight="Bold" Margin="2,4,2,10"/>
+          <StackPanel Grid.Row="1" Spacing="7">
+            <Button x:Name="GalleryDownloadCurrentButton" Content="Download selected post" MinHeight="36"/>
+            <Button x:Name="GalleryDownloadAllButton" Content="Download all search results" MinHeight="36"/>
+            <StackPanel Orientation="Horizontal" Spacing="8">
+              <Button x:Name="GalleryQueuePauseButton" Content="Pause" MinWidth="76"/>
+              <Button x:Name="GalleryQueueResumeButton" Content="Resume" MinWidth="76"/>
+              <Button x:Name="GalleryQueueRetryButton" Content="Retry failed" MinWidth="90"/>
+            </StackPanel>
+          </StackPanel>
+          <TextBlock Grid.Row="2" x:Name="GalleryQueueSummaryLabel" Text="0 pending · 0 completed" Foreground="#AAB0BC" FontSize="11" Margin="2,12,2,6"/>
+          <ListBox Grid.Row="4" x:Name="GalleryQueueList" Background="Transparent" BorderThickness="0" FontSize="10"/>
+          <TextBlock Grid.Row="5" Text="Queue is saved locally and recovered after restart" Foreground="#727B8A" FontSize="10" TextWrapping="Wrap" Margin="2,8"/>
+        </Grid>
+      </Border>
+      <Border Grid.Row="2" Grid.ColumnSpan="3" Background="#202329" Padding="10">
+        <TextBlock Text="Gallery Browser · Danbooru API adapter · provider-based architecture" Foreground="#727B8A" FontSize="10"/>
+      </Border>
+    </Grid>
+  </TabItem>
+  </TabControl>

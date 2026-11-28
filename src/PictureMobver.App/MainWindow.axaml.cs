@@ -1,5 +1,7 @@
 using System.Collections.ObjectModel;
 using System.Runtime.InteropServices;
+using System.Net.Http;
+using PictureMobver.Infrastructure.Downloads;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media.Imaging;
@@ -31,19 +33,45 @@ public sealed partial class MainWindow : Window
     private SortDestination? _activeDestination;
     private readonly Stack<SortOperation> _undo = new();
     private WriteableBitmap? _bitmap;
+    private Bitmap? _galleryPreviewBitmap;
+    private readonly Task _galleryQueueInitialization;
     private CancellationTokenSource? _scanCancellation;
     private CancellationTokenSource? _previewCancellation;
     private string? _source;
     private string? _activeSourceId;
     private int _index;
     private bool _sortInProgress;
+    private readonly DanbooruGalleryProvider _danbooruProvider = new();
+    private readonly GallerySourceProviderRegistry _galleryProviders;
+    private readonly GalleryDownloadQueue _galleryQueue = new();
+    private readonly ObservableCollection<GalleryPost> _galleryPosts = [];
+    private readonly HttpClient _galleryPreviewClient = new() { Timeout = TimeSpan.FromSeconds(30) };
+    private CancellationTokenSource? _galleryPreviewCancellation;
+    private CancellationTokenSource? _galleryDownloadCancellation;
+    private string? _galleryDestination;
+    private int _galleryPage = 1;
+    private bool _galleryHasMore;
+    private bool _gallerySearchInProgress;
 
     public MainWindow()
     {
         InitializeComponent();
         _catalog = new StreamImageCatalog(new ImageSourceProviderRegistry([_sourceProvider]));
+        _galleryProviders = new GallerySourceProviderRegistry([_danbooruProvider]);
         _previewProvider = new CachedImagePreviewProvider(new SkiaImagePreviewProvider(_sourceProvider, maxConcurrentDecodes: 2));
         ImageList.ItemsSource = _images;
+        GalleryResultsList.ItemsSource = _galleryPosts;
+        GalleryResultsList.SelectionChanged += async (_, _) => await ShowGalleryPostAsync();
+        GallerySearchButton.Click += async (_, _) => await SearchGalleryAsync(true);
+        GallerySearchBox.KeyDown += async (_, e) => { if (e.Key == Key.Enter) { e.Handled = true; await SearchGalleryAsync(true); } };
+        GalleryNextPageButton.Click += async (_, _) => await SearchGalleryAsync(false);
+        GalleryDestinationButton.Click += async (_, _) => await ChooseGalleryDestinationAsync();
+        GalleryDownloadCurrentButton.Click += async (_, _) => await EnqueueSelectedGalleryPostAsync();
+        GalleryDownloadAllButton.Click += async (_, _) => await EnqueueGalleryResultsAsync();
+        GalleryQueuePauseButton.Click += (_, _) => PauseGalleryDownloads();
+        GalleryQueueResumeButton.Click += async (_, _) => await ResumeGalleryDownloadsAsync();
+        GalleryQueueRetryButton.Click += async (_, _) => await RetryFailedGalleryDownloadsAsync();
+        _galleryQueueInitialization = LoadGalleryQueueAsync();
         OpenSourceButton.Click += async (_, _) => await ChooseSource();
         RescanButton.Click += async (_, _) => await Scan();
         AddDestinationButton.Click += async (_, _) => await AddDestination();
@@ -60,6 +88,151 @@ public sealed partial class MainWindow : Window
             }
         };
         UpdateControls();
+    }
+
+    private async Task LoadGalleryQueueAsync()
+    {
+        try { await _galleryQueue.LoadAsync(); RefreshGalleryQueueView(); }
+        catch (Exception ex) { GalleryStatusLabel.Text = $"Queue restore failed: {ex.Message}"; }
+    }
+
+    private async Task SearchGalleryAsync(bool resetPage)
+    {
+        if (_gallerySearchInProgress) return;
+        if (resetPage) _galleryPage = 1;
+        _gallerySearchInProgress = true;
+        GallerySearchButton.IsEnabled = GalleryNextPageButton.IsEnabled = false;
+        GalleryStatusLabel.Text = "Searching Danbooru…";
+        try
+        {
+            var page = await _galleryProviders.GetRequired("danbooru").SearchAsync(
+                new GallerySearchRequest(GallerySearchBox.Text?.Trim() ?? string.Empty, _galleryPage, 100));
+            if (resetPage) _galleryPosts.Clear();
+            foreach (var post in page.Posts) _galleryPosts.Add(post);
+            _galleryHasMore = page.HasMore;
+            GalleryStatusLabel.Text = $"Page {_galleryPage} · {page.Posts.Count} posts · {_galleryPosts.Count} loaded";
+            if (resetPage && _galleryPosts.Count > 0) GalleryResultsList.SelectedIndex = 0;
+            _galleryPage++;
+        }
+        catch (Exception ex) { GalleryStatusLabel.Text = $"Search failed: {ex.Message}"; }
+        finally
+        {
+            _gallerySearchInProgress = false;
+            GallerySearchButton.IsEnabled = true;
+            GalleryNextPageButton.IsEnabled = _galleryHasMore;
+        }
+    }
+
+    private async Task ShowGalleryPostAsync()
+    {
+        if (GalleryResultsList.SelectedItem is not GalleryPost post) return;
+        GalleryMetadataLabel.Text = post.DisplayTitle + (post.Rating is null ? string.Empty : $" · {post.Rating}");
+        GalleryTagsLabel.Text = post.TagText;
+        _galleryPreviewCancellation?.Cancel();
+        _galleryPreviewCancellation?.Dispose();
+        _galleryPreviewCancellation = new CancellationTokenSource();
+        var token = _galleryPreviewCancellation.Token;
+        GalleryPreviewImage.Source = null;
+        _galleryPreviewBitmap?.Dispose();
+        _galleryPreviewBitmap = null;
+        try
+        {
+            var bytes = await _galleryPreviewClient.GetByteArrayAsync(post.PreviewUrl, token);
+            if (token.IsCancellationRequested) return;
+            await using var stream = new MemoryStream(bytes, writable: false);
+            _galleryPreviewBitmap = new Bitmap(stream);
+            GalleryPreviewImage.Source = _galleryPreviewBitmap;
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception ex) { GalleryStatusLabel.Text = $"Preview failed: {ex.Message}"; }
+    }
+
+    private async Task ChooseGalleryDestinationAsync()
+    {
+        var folders = await StorageProvider.OpenFolderPickerAsync(
+            new FolderPickerOpenOptions { Title = "Choose gallery download folder", AllowMultiple = false });
+        var path = folders.FirstOrDefault()?.Path.LocalPath;
+        if (string.IsNullOrWhiteSpace(path)) return;
+        _galleryDestination = path;
+        GalleryDestinationButton.Content = Path.GetFileName(path.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
+        GalleryStatusLabel.Text = $"Download folder: {path}";
+    }
+
+    private async Task<bool> EnsureGalleryDestinationAsync()
+    {
+        if (!string.IsNullOrWhiteSpace(_galleryDestination)) return true;
+        await ChooseGalleryDestinationAsync();
+        return !string.IsNullOrWhiteSpace(_galleryDestination);
+    }
+
+    private async Task EnqueueSelectedGalleryPostAsync()
+    {
+        if (GalleryResultsList.SelectedItem is not GalleryPost post) { GalleryStatusLabel.Text = "Select a gallery post first"; return; }
+        await _galleryQueueInitialization;
+        if (!await EnsureGalleryDestinationAsync()) return;
+        var added = await _galleryQueue.EnqueueAsync([post], _galleryDestination!);
+        RefreshGalleryQueueView();
+        GalleryStatusLabel.Text = added == 0 ? "This post is already in the queue" : "Post added to download queue";
+        await ResumeGalleryDownloadsAsync();
+    }
+
+    private async Task EnqueueGalleryResultsAsync()
+    {
+        if (_galleryPosts.Count == 0) { GalleryStatusLabel.Text = "Search for posts first"; return; }
+        await _galleryQueueInitialization;
+        if (!await EnsureGalleryDestinationAsync()) return;
+        var added = await _galleryQueue.EnqueueAsync(_galleryPosts, _galleryDestination!);
+        RefreshGalleryQueueView();
+        GalleryStatusLabel.Text = $"Added {added} posts to download queue";
+        await ResumeGalleryDownloadsAsync();
+    }
+
+    private async Task ResumeGalleryDownloadsAsync()
+    {
+        await _galleryQueueInitialization;
+        if (_galleryDownloadCancellation is { IsCancellationRequested: false }) return;
+        _galleryDownloadCancellation?.Dispose();
+        _galleryDownloadCancellation = new CancellationTokenSource();
+        GalleryQueuePauseButton.IsEnabled = true;
+        GalleryStatusLabel.Text = "Downloading queued posts…";
+        try
+        {
+            await _galleryQueue.ProcessPendingAsync(_galleryProviders.GetRequired("danbooru"), _galleryDownloadCancellation.Token);
+            GalleryStatusLabel.Text = "Download queue completed";
+        }
+        catch (OperationCanceledException) { GalleryStatusLabel.Text = "Download queue paused"; }
+        catch (Exception ex) { GalleryStatusLabel.Text = $"Queue failed: {ex.Message}"; }
+        finally { GalleryQueuePauseButton.IsEnabled = false; RefreshGalleryQueueView(); }
+    }
+
+    private void PauseGalleryDownloads()
+    {
+        _galleryDownloadCancellation?.Cancel();
+        GalleryStatusLabel.Text = "Pausing download queue…";
+    }
+
+    private async Task RetryFailedGalleryDownloadsAsync()
+    {
+        await _galleryQueueInitialization;
+        if (!await EnsureGalleryDestinationAsync()) return;
+        var failed = _galleryQueue.Items.Where(x => x.Status == GalleryDownloadStatus.Failed).Select(x => x.Post).ToArray();
+        if (failed.Length == 0) { GalleryStatusLabel.Text = "No failed downloads to retry"; return; }
+        var added = await _galleryQueue.EnqueueAsync(failed, _galleryDestination!);
+        RefreshGalleryQueueView();
+        GalleryStatusLabel.Text = $"Retrying {added} failed posts";
+        await ResumeGalleryDownloadsAsync();
+    }
+
+    private void RefreshGalleryQueueView()
+    {
+        GalleryQueueList.ItemsSource = _galleryQueue.Items.OrderByDescending(x => x.AddedAtUtc).Take(250)
+            .Select(x => $"{x.SourceId} #{x.PostId} · {x.Status}" +
+                (string.IsNullOrWhiteSpace(x.Error) ? string.Empty : $" · {x.Error}")).ToArray();
+        var items = _galleryQueue.Items;
+        GalleryQueueSummaryLabel.Text =
+            $"{items.Count(x => x.Status is GalleryDownloadStatus.Pending or GalleryDownloadStatus.Downloading)} pending · " +
+            $"{items.Count(x => x.Status == GalleryDownloadStatus.Completed)} completed · " +
+            $"{items.Count(x => x.Status == GalleryDownloadStatus.Failed)} failed";
     }
 
     private async Task ChooseSource()
@@ -359,6 +532,13 @@ public sealed partial class MainWindow : Window
         _scanCancellation?.Dispose();
         _previewCancellation?.Cancel();
         _previewCancellation?.Dispose();
+        _galleryPreviewCancellation?.Cancel();
+        _galleryPreviewCancellation?.Dispose();
+        _galleryPreviewBitmap?.Dispose();
+        _galleryDownloadCancellation?.Cancel();
+        _galleryDownloadCancellation?.Dispose();
+        _galleryPreviewClient.Dispose();
+        _danbooruProvider.Dispose();
         _bitmap?.Dispose();
         base.OnClosed(e);
     }
