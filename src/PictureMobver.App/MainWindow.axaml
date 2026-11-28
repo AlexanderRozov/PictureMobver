@@ -137,7 +137,8 @@
             </StackPanel>
             <Button Grid.Row="4" x:Name="GallerySearchButton" Content="Search" HorizontalAlignment="Stretch" MinHeight="38"/>
             <StackPanel Grid.Row="6" Spacing="7" Margin="2,10,2,2">
-              <TextBlock x:Name="GalleryMetadataLabel" Text="Results: 0 posts" Foreground="#AAB0BC" FontSize="11"/>
+              <TextBlock x:Name="GalleryMetadataLabel" Text="Results: 0 posts" Foreground="#AAB0BC"
+                         FontSize="11" TextWrapping="Wrap" MaxHeight="100"/>
               <StackPanel Orientation="Horizontal" Spacing="8">
                 <TextBlock Text="Per page" Foreground="#9299A6" VerticalAlignment="Center" FontSize="10"/>
                 <Slider x:Name="GalleryPageSizeSlider" Minimum="12" Maximum="200" Value="50" Width="120"/>
