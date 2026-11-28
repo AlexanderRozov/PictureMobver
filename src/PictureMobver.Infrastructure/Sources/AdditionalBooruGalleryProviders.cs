@@ -567,46 +567,75 @@ public sealed class EHentaiGalleryProvider(HttpClient? client = null)
         var currentUrl = firstUrl;
         for (var currentPage = 1; currentPage <= page; currentPage++)
         {
-            if (pageUrls.TryGetValue(currentPage, out var cachedUrl)) currentUrl = cachedUrl;
+            if (pageUrls.TryGetValue(currentPage, out var cachedUrl))
+                currentUrl = cachedUrl;
+
             html = await GetTextAsync(currentUrl, cancellationToken);
-            if (currentPage == page) break;
-            var next = System.Text.RegularExpressions.Regex.Match(html,
-                "<a[^>]+id=\\"unext\\"[^>]+href=\\"(?<url>[^\\"]+)\\"",
+            if (currentPage == page)
+                break;
+
+            var next = System.Text.RegularExpressions.Regex.Match(
+                html,
+                @"<a\b[^>]*\bid=""unext""[^>]*\bhref=""(?<url>[^""]+)""",
                 System.Text.RegularExpressions.RegexOptions.IgnoreCase);
-            if (!next.Success) return new GallerySearchPage([], page, false);
+
+            if (!next.Success)
+                return new GallerySearchPage([], page, false);
+
             currentUrl = ResolveSitePage(System.Net.WebUtility.HtmlDecode(next.Groups["url"].Value)).AbsoluteUri;
             pageUrls[currentPage + 1] = currentUrl;
         }
+
         var results = new List<GalleryPost>();
+        const string galleryLinkPattern = @"href=""(?<url>(?:(?:https?:)?//[^""]+)?/g/(?<id>\d+)/(?<token>[^/""]+)/?)[^""]*""";
 
         foreach (System.Text.RegularExpressions.Match match in System.Text.RegularExpressions.Regex.Matches(
             html,
-            "href=\"(?<url>(?:(?:https?:)?//[^\"]+)?/g/(?<id>\\d+)/(?<token>[^/\"]+)/?)[^\"]*\"",
+            galleryLinkPattern,
             System.Text.RegularExpressions.RegexOptions.IgnoreCase))
         {
-            if (!long.TryParse(match.Groups["id"].Value, out var id)) continue;
+            if (!long.TryParse(match.Groups["id"].Value, out var id))
+                continue;
+
             var rowStart = html.LastIndexOf("<tr", match.Index, StringComparison.OrdinalIgnoreCase);
             var rowEnd = html.IndexOf("</tr>", match.Index, StringComparison.OrdinalIgnoreCase);
             var row = rowStart >= 0 && rowEnd > rowStart
                 ? html.Substring(rowStart, rowEnd + 5 - rowStart)
                 : match.Value;
-            var galleryUrl = ResolveSitePage(match.Groups["url"].Value).AbsoluteUri;
-            var titleMatch = System.Text.RegularExpressions.Regex.Match(row,
-                "<[^>]*class=\"glink\"[^>]*>(?<title>.*?)</[^>]+>",
+
+            var galleryUrl = ResolveSitePage(System.Net.WebUtility.HtmlDecode(match.Groups["url"].Value)).AbsoluteUri;
+            var titleMatch = System.Text.RegularExpressions.Regex.Match(
+                row,
+                @"<[^>]*class=""[^""]*\bglink\b[^""]*""[^>]*>(?<title>.*?)</[^>]+>",
                 System.Text.RegularExpressions.RegexOptions.Singleline | System.Text.RegularExpressions.RegexOptions.IgnoreCase);
-            var title = System.Net.WebUtility.HtmlDecode(System.Text.RegularExpressions.Regex.Replace(titleMatch.Groups["title"].Value, "<.*?>", string.Empty)).Trim();
-            if (string.IsNullOrWhiteSpace(title)) title = $"Gallery {id}";
-            var imageMatch = System.Text.RegularExpressions.Regex.Match(row,
-                "<img[^>]+(?:data-src|src)=\"(?<url>[^\"]+)\"",
-                System.Text.RegularExpressions.RegexOptions.IgnoreCase);
-            var preview = imageMatch.Success ? System.Net.WebUtility.HtmlDecode(imageMatch.Groups["url"].Value) : galleryUrl;
+
+            var title = System.Net.WebUtility.HtmlDecode(
+                System.Text.RegularExpressions.Regex.Replace(titleMatch.Groups["title"].Value, @"<.*?>", string.Empty)).Trim();
+            if (string.IsNullOrWhiteSpace(title))
+                title = $"Gallery {id}";
+
+            var imageMatch = System.Text.RegularExpressions.Regex.Match(
+                row,
+                @"<img\b[^>]*\b(?:data-src|src)=""(?<url>[^""]+)""",
+                System.Text.RegularExpressions.Regex.RegexOptions.IgnoreCase);
+
+            var preview = imageMatch.Success
+                ? System.Net.WebUtility.HtmlDecode(imageMatch.Groups["url"].Value)
+                : galleryUrl;
+
             results.Add(new GalleryPost(SourceId, id, preview, galleryUrl,
                 [title], null, null, null, "gallery", ".html"));
         }
 
-        var hasNextPage = System.Text.RegularExpressions.Regex.IsMatch(html,
-            "<a[^>]+id=\\"unext\\"[^>]+href=", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
-        return new GallerySearchPage(results.Take(Math.Clamp(request.PageSize, 1, 25)).ToArray(), page, hasNextPage);
+        var hasNextPage = System.Text.RegularExpressions.Regex.IsMatch(
+            html,
+            @"<a\b[^>]*\bid=""unext""[^>]*\bhref=""",
+            System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+
+        return new GallerySearchPage(
+            results.Take(Math.Clamp(request.PageSize, 1, 100)).ToArray(),
+            page,
+            hasNextPage);
     }
 
     public override Task<IReadOnlyList<string>> SuggestTagsAsync(string prefix, CancellationToken cancellationToken = default) =>
