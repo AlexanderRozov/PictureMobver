@@ -82,7 +82,9 @@ public abstract class BooruGalleryProviderBase : IGalleryProgressSourceProvider,
     {
         if (!mediaUri.IsAbsoluteUri || mediaUri.Scheme != Uri.UriSchemeHttps)
             throw new InvalidOperationException("Only HTTPS media URLs are allowed.");
-        var response = await _client.GetAsync(mediaUri, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
+        using var request = new HttpRequestMessage(HttpMethod.Get, mediaUri);
+        ConfigureRequest(request);
+        var response = await _client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
         try
         {
             response.EnsureSuccessStatusCode();
@@ -451,12 +453,12 @@ public sealed class EHentaiGalleryProvider(HttpClient? client = null)
 
         foreach (System.Text.RegularExpressions.Match match in System.Text.RegularExpressions.Regex.Matches(
             html,
-            "<tr[^>]*>(?<row>.*?href=\"(?<url>https?://[^\"]*/g/(?<id>\\d+)/(?<token>[^/\"]+)/?)[^\"]*\".*?</tr>",
+            "<tr[^>]*>(?<row>.*?href=\"(?<url>(?:https?://[^\"]+)?/g/(?<id>\\d+)/(?<token>[^/\"]+)/?)[^\"]*\".*?</tr>",
             System.Text.RegularExpressions.RegexOptions.Singleline | System.Text.RegularExpressions.RegexOptions.IgnoreCase))
         {
             var row = match.Groups["row"].Value;
             if (!long.TryParse(match.Groups["id"].Value, out var id)) continue;
-            var galleryUrl = match.Groups["url"].Value;
+            var galleryUrl = new Uri(BaseUri, match.Groups["url"].Value).AbsoluteUri;
             var titleMatch = System.Text.RegularExpressions.Regex.Match(row,
                 "<[^>]*class=\"glink\"[^>]*>(?<title>.*?)</[^>]+>",
                 System.Text.RegularExpressions.RegexOptions.Singleline | System.Text.RegularExpressions.RegexOptions.IgnoreCase);
@@ -496,13 +498,14 @@ public sealed class EHentaiGalleryProvider(HttpClient? client = null)
         {
             cancellationToken.ThrowIfCancellationRequested();
             var pageHtml = galleryPage == 0 ? firstPage : await GetTextAsync($"{post.FileUrl.TrimEnd('/')}/?p={galleryPage}", cancellationToken);
+            var previousCount = imagePageUrls.Count;
             foreach (System.Text.RegularExpressions.Match link in System.Text.RegularExpressions.Regex.Matches(
-                pageHtml, "href=\"(?<url>https?://[^\"]+/s/[^\"]+)\"", System.Text.RegularExpressions.RegexOptions.IgnoreCase))
+                pageHtml, "href=\"(?<url>(?:https?://[^\"]+)?/s/[^\"]+)\"", System.Text.RegularExpressions.RegexOptions.IgnoreCase))
             {
-                var url = System.Net.WebUtility.HtmlDecode(link.Groups["url"].Value);
+                var url = new Uri(BaseUri, System.Net.WebUtility.HtmlDecode(link.Groups["url"].Value)).AbsoluteUri;
                 if (!imagePageUrls.Contains(url, StringComparer.OrdinalIgnoreCase)) imagePageUrls.Add(url);
             }
-            if (imagePageUrls.Count >= expectedCount || imagePageUrls.Count == 0) break;
+            if (imagePageUrls.Count >= expectedCount || imagePageUrls.Count == previousCount) break;
         }
 
         if (imagePageUrls.Count == 0)
