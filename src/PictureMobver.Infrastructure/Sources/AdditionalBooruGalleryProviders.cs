@@ -259,7 +259,7 @@ public sealed class E621GalleryProvider(HttpClient? client = null)
     public override async Task<IReadOnlyList<string>> SuggestTagsAsync(string prefix, CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(prefix) || prefix.Length < 2) return [];
-        var url = $"tags.json?limit=12&search[name_matches]={Uri.EscapeDataString(prefix + "*")}&search[order]=post_count";
+        var url = $"tags.json?limit=12&search[name_matches]={Uri.EscapeDataString(prefix + "*")}&search[order]=count";
         await WaitForRequestSlotAsync(cancellationToken);
         using var json = await GetJsonAsync(url, cancellationToken);
         if (json.RootElement.ValueKind != JsonValueKind.Array) return [];
