@@ -606,7 +606,7 @@ public sealed partial class MainWindow : Window
                 GalleryQueueProgressDetailLabel.Text = total > 0
                     ? $"{FormatByteCount(value.BytesReceived)} / {FormatByteCount(total)}"
                     : $"{FormatByteCount(value.BytesReceived)} downloaded";
-                if (value.IsCompleted && ++completedSinceQueueRefresh >= 10)
+                if (value.IsCompleted && ++completedSinceQueueRefresh >= 50)
                 {
                     completedSinceQueueRefresh = 0;
                     RefreshGalleryQueueView();
