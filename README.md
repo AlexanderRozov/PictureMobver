@@ -4,14 +4,17 @@ A dark, cross-platform image triage and sorting desktop application built with C
 
 ## Current capabilities
 
-### Gallery Browser (initial MVP)
+### Gallery Browser
 - Separate Gallery Browser tab; Local Browser remains isolated.
-- Initial Danbooru API provider with tag search, page navigation and post metadata.
-- Selected-post preview, original downloads and persistent local queue.
-- Queue recovery after restart, pause/resume and retry of failed items.
-- Provider contracts are separate from UI so other gallery engines can be added independently.
-
-This is the first provider integration, not full Grabber source parity. Gelbooru, e621, yande.re, Konachan, Pixiv, E-Hentai, Twitter/X, Reddit and DeviantArt require dedicated adapters and source-specific authentication/pagination work.
+- Gallery providers: Danbooru, Gelbooru, e621, yande.re, Rule34 and E-Hentai.
+- Multi-source search with provider selection, tag autocomplete, page navigation and per-source result counts.
+- Gelbooru supports JSON/XML DAPI with an HTML listing fallback; HTML totals are marked approximate.
+- Provider-aware thumbnail and preview requests; HTML challenge/error pages are detected instead of being decoded as images.
+- Build download list scans selected sources before enqueueing. Start page and maximum unique image count are configurable; a limit of 0 means all available results.
+- SQLite-backed download queue with WAL, indexed source/status lookups, per-item crash recovery and automatic migration from the previous JSON queue (the original file is retained as `.migrated`).
+- Persistent SHA-256 deduplication index, including directory-based gallery downloads.
+- Per-source adaptive concurrency. Gelbooru, Danbooru and other providers have separate limits; HTTP 429 and transient network/5xx failures reduce concurrency and trigger cooldown. Successful requests gradually restore the limit.
+- Preview, thumbnail and download traffic share the same per-provider concurrency budget.
 
 - Windows, Linux and macOS desktop target.
 - Streaming recursive folder enumeration in batches; the UI can show the first image before the entire folder has been scanned.
@@ -28,14 +31,14 @@ GIF preview currently displays a decoded frame; animated playback is not impleme
 ## Architecture
 - `PictureMobver.Core`: provider contracts, provider-neutral image metadata, sorting primitives and paging.
 - `PictureMobver.Application`: provider registry and image-catalog use case.
-- `PictureMobver.Infrastructure`: local-folder and remote gallery providers, persistent download queue, SkiaSharp preview decoder and byte-bounded LRU cache.
+- `PictureMobver.Infrastructure`: local-folder and remote gallery providers, SQLite download queue and content-hash index, adaptive per-source request gates, SkiaSharp preview decoder and byte-bounded LRU cache.
 - `PictureMobver.App`: Avalonia presentation layer.
 - `tests/PictureMobver.Core.Tests`: file sorting and streaming-page tests.
 - `tests/PictureMobver.Infrastructure.Tests`: local source discovery and LRU cache tests.
 - `docs/Architecture.md`: dependency rules, performance strategy and external-source extension points.
 
 ## Add a source provider
-Implement `IImageSourceProvider` in Infrastructure. A provider exposes stable IDs, streams image assets with cancellation, and opens image bytes. Future Gelbooru, Twitter/X, Pixiv, local archive, NAS or other gallery providers can implement the same contract. Authentication, rate limits, API cursors, retries and download caching stay inside the provider/infrastructure layer; the UI and Core should not know provider-specific APIs.
+Implement `IImageSourceProvider` for local/image catalogs or `IGallerySourceProvider` for remote gallery search. A gallery provider exposes a stable source ID, searches pages, suggests tags, opens preview/original streams and downloads posts. Authentication, pagination, rate limits, retries and media URL handling stay inside Infrastructure; the UI and Core should not know provider-specific APIs.
 
 ## Build
 Requires the .NET 10 SDK and native AOT toolchain for the target OS.
@@ -65,14 +68,17 @@ Use `osx-x64` for Intel Macs. AOT compilation must be performed with the target 
 - Prefetch only adjacent items and cancel stale work on selection changes.
 - Key caches by asset identity, size, modification time and preview dimensions.
 - Keep remote API concerns out of Core and Presentation.
+- Persist large download queues and deduplication hashes in SQLite; avoid rewriting a large JSON manifest on every state transition.
+- Apply source-specific adaptive request limits across preview, thumbnail and download traffic.
 
 ## Roadmap
 1. Complete MVVM + Application use-case layer; remove orchestration from MainWindow.
 2. Virtualized thumbnail grid backed by a bounded producer/consumer pipeline.
 3. Persistent settings, operation journal and multi-step undo.
-4. Animated GIF/WebP playback, metadata, EXIF orientation and color management.
-5. Add source adapters: Gelbooru/e621/yande.re/Konachan, then Pixiv/E-Hentai/Twitter/X/Reddit/DeviantArt with source-specific authentication and pagination.
-6. Performance benchmarks with 10k, 50k and 100k item synthetic catalogs.
+4. Provider-specific authentication/settings UI and richer tag metadata (category and usage count).
+5. Animated GIF/WebP playback, metadata, EXIF orientation and color management.
+6. Add further source adapters: Konachan, Pixiv, Twitter/X, Reddit and DeviantArt.
+7. Performance benchmarks with 10k, 50k and 100k item synthetic catalogs.
 
 Review Avalonia, SkiaSharp and native dependency licenses before redistribution.
 
