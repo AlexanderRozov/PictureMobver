@@ -1,5 +1,5 @@
 <Window xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
- x:Class="PictureMobver.App.MainWindow" Title="PictureMobver" Width="1360" Height="820" MinWidth="900" MinHeight="600" Background="#15171B" Foreground="#E8EAF0">
+ x:Class="PictureMobver.App.MainWindow" Title="PictureMobver" Width="1360" Height="820" MinWidth="900" MinHeight="600" Background="#15171B" Foreground="#E8EAF0" xmlns:core="using:PictureMobver.Core">
  <Grid RowDefinitions="Auto,*,Auto" ColumnDefinitions="240,*,280">
   <Border Grid.Row="0" Grid.ColumnSpan="3" Background="#202329" Padding="16">
    <Grid ColumnDefinitions="*,Auto,Auto">
@@ -12,7 +12,7 @@
    <Grid RowDefinitions="Auto,*,Auto">
     <TextBlock Text="IMAGES" FontWeight="Bold" Foreground="#9299A6" Margin="4,4,4,10"/>
     <ListBox Grid.Row="1" x:Name="ImageList" Background="Transparent" BorderThickness="0">
-     <ListBox.ItemTemplate><DataTemplate><TextBlock Text="{Binding FileName}" FontSize="12" Margin="4,5" TextTrimming="CharacterEllipsis"/></DataTemplate></ListBox.ItemTemplate>
+     <ListBox.ItemTemplate><DataTemplate DataType="core:ImageFile"><TextBlock Text="{Binding FileName}" FontSize="12" Margin="4,5" TextTrimming="CharacterEllipsis"/></DataTemplate></ListBox.ItemTemplate>
     </ListBox>
     <TextBlock Grid.Row="2" x:Name="QueueLabel" Text="0 images" Foreground="#9299A6" Margin="4,10"/>
    </Grid>
