@@ -591,6 +591,7 @@ public sealed partial class MainWindow : Window
         GalleryStatusLabel.Text = "Downloading queued posts…";
         try
         {
+            var completedSinceQueueRefresh = 0;
             var progress = new Progress<GalleryDownloadProgress>(value =>
             {
                 GalleryQueueCurrentLabel.Text = value.SourceId is null
@@ -605,7 +606,11 @@ public sealed partial class MainWindow : Window
                 GalleryQueueProgressDetailLabel.Text = total > 0
                     ? $"{FormatByteCount(value.BytesReceived)} / {FormatByteCount(total)}"
                     : $"{FormatByteCount(value.BytesReceived)} downloaded";
-                if (value.BytesReceived == 0 || value.IsCompleted) RefreshGalleryQueueView();
+                if (value.IsCompleted && ++completedSinceQueueRefresh >= 10)
+                {
+                    completedSinceQueueRefresh = 0;
+                    RefreshGalleryQueueView();
+                }
             });
 
             foreach (var provider in _galleryProviders.Providers)
@@ -682,8 +687,8 @@ public sealed partial class MainWindow : Window
 
     private void RefreshGalleryQueueView()
     {
-        GalleryQueueList.ItemsSource = _galleryQueue.Items.OrderByDescending(x => x.AddedAtUtc).ToArray();
         var items = _galleryQueue.Items;
+        GalleryQueueList.ItemsSource = items;
         var pending = items.Count(x => x.Status is global::PictureMobver.Infrastructure.Downloads.GalleryDownloadStatus.Pending or global::PictureMobver.Infrastructure.Downloads.GalleryDownloadStatus.Downloading);
         var completed = items.Count(x => x.Status == global::PictureMobver.Infrastructure.Downloads.GalleryDownloadStatus.Completed);
         var failed = items.Count(x => x.Status == global::PictureMobver.Infrastructure.Downloads.GalleryDownloadStatus.Failed);
