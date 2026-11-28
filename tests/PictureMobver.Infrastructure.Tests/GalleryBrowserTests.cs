@@ -433,6 +433,29 @@ public sealed class GalleryBrowserTests
     }
 
     [Fact]
+    public async Task DownloadQueue_RetriesTransientServerErrorsBeforeCompleting()
+    {
+        var directory = Path.Combine(Path.GetTempPath(), "PictureMobverTests", Guid.NewGuid().ToString("N"));
+        try
+        {
+            var queue = new GalleryDownloadQueue(Path.Combine(directory, "queue.json"));
+            var post = new GalleryPost("gelbooru", 503, "https://example.test/preview.jpg",
+                "https://example.test/image.jpg", [], 10, 10, 10, "s", ".jpg");
+            var provider = new TransientGalleryProvider();
+            await queue.EnqueueAsync([post], directory);
+
+            await queue.ProcessPendingAsync(provider);
+
+            Assert.Equal(3, provider.Attempts);
+            Assert.Equal(GalleryDownloadStatus.Completed, Assert.Single(queue.Items).Status);
+        }
+        finally
+        {
+            if (Directory.Exists(directory)) Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [Fact]
     public async Task DownloadQueue_MarksHttp404AsUnavailableInsteadOfRetryableFailure()
     {
         var directory = Path.Combine(Path.GetTempPath(), "PictureMobverTests", Guid.NewGuid().ToString("N"));
@@ -513,6 +536,35 @@ public sealed class GalleryBrowserTests
         finally
         {
             if (Directory.Exists(directory)) Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    private sealed class TransientGalleryProvider : IGallerySourceProvider
+    {
+        public string SourceId => "gelbooru";
+        public string DisplayName => "Transient Gelbooru";
+        public int Attempts { get; private set; }
+
+        public Task<GallerySearchPage> SearchAsync(GallerySearchRequest request, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
+        public Task<IReadOnlyList<string>> SuggestTagsAsync(string prefix, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
+        public Task<Stream> OpenReadAsync(Uri mediaUri, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
+        public Task<string> DownloadAsync(GalleryPost post, string destinationDirectory, CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            Attempts++;
+            if (Attempts < 3)
+                throw new HttpRequestException("Temporary server error", null, HttpStatusCode.ServiceUnavailable);
+
+            Directory.CreateDirectory(destinationDirectory);
+            var path = Path.Combine(destinationDirectory, $"gelbooru_{post.Id}.jpg");
+            File.WriteAllBytes(path, [1, 2, 3]);
+            return Task.FromResult(path);
         }
     }
 
