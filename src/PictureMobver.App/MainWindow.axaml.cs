@@ -437,7 +437,7 @@ public sealed partial class MainWindow : Window
                 return;
             }
             catch (OperationCanceledException) { return; }
-            catch (Exception ex) { lastError = new InvalidDataException($"{new Uri(url).Host}: {ex.Message}", ex); }
+            catch (Exception ex) { lastError = new InvalidDataException($"{post.SourceId} #{post.Id}: {ex.Message}", ex); }
         }
 
         if (!token.IsCancellationRequested)
