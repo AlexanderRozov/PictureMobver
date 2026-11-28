@@ -205,9 +205,7 @@ public sealed class GalleryDownloadQueue
             try
             {
                 progress?.Report(new GalleryDownloadProgress(0, item.Post.FileSize, 0, item.SourceId, item.PostId));
-                var path = provider is IGalleryProgressSourceProvider progressProvider
-                    ? await progressProvider.DownloadWithProgressAsync(item.Post, item.DestinationDirectory, progress, cancellationToken)
-                    : await provider.DownloadAsync(item.Post, item.DestinationDirectory, cancellationToken);
+                var path = await DownloadWithRetryAsync(provider, item, progress, cancellationToken);
 
                 var hash = await ComputeSha256Async(path, cancellationToken);
                 string finalPath = path;
@@ -258,6 +256,38 @@ public sealed class GalleryDownloadQueue
             catch (Exception ex)
             {
                 await UpdateAsync(item, x => x with { Status = GalleryDownloadStatus.Failed, Error = ex.Message }, CancellationToken.None);
+            }
+        }
+    }
+
+    private static async Task<string> DownloadWithRetryAsync(
+        IGallerySourceProvider provider,
+        GalleryDownloadQueueItem item,
+        IProgress<GalleryDownloadProgress>? progress,
+        CancellationToken cancellationToken)
+    {
+        const int maximumAttempts = 3;
+        for (var attempt = 1; ; attempt++)
+        {
+            try
+            {
+                return provider is IGalleryProgressSourceProvider progressProvider
+                    ? await progressProvider.DownloadWithProgressAsync(item.Post, item.DestinationDirectory, progress, cancellationToken)
+                    : await provider.DownloadAsync(item.Post, item.DestinationDirectory, cancellationToken);
+            }
+            catch (HttpRequestException ex) when (
+                attempt < maximumAttempts &&
+                (ex.StatusCode is null ||
+                 ex.StatusCode == HttpStatusCode.RequestTimeout ||
+                 ex.StatusCode == HttpStatusCode.TooManyRequests ||
+                 (int)ex.StatusCode >= 500))
+            {
+                await Task.Delay(TimeSpan.FromSeconds(attempt), cancellationToken);
+            }
+            catch (OperationCanceledException) when (
+                !cancellationToken.IsCancellationRequested && attempt < maximumAttempts)
+            {
+                await Task.Delay(TimeSpan.FromSeconds(attempt), cancellationToken);
             }
         }
     }
