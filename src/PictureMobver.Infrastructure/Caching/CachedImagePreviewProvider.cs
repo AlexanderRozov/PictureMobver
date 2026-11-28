@@ -17,7 +17,7 @@ public sealed class CachedImagePreviewProvider : IImagePreviewProvider
 
     public async Task<ImagePreview> LoadAsync(ImageAsset asset, int maxWidth, int maxHeight, CancellationToken cancellationToken = default)
     {
-        var key = $"{asset.Id}|{asset.SizeBytes}|{asset.LastModified?.UtcTicks}|{maxWidth}x{maxHeight}";
+        var key = $"{asset.Id}|{asset.SizeBytes}|{asset.LastModified?.UtcDateTime.Ticks}|{maxWidth}x{maxHeight}";
         if (_cache.TryGet(key, out var cached)) return cached;
         var preview = await _inner.LoadAsync(asset, maxWidth, maxHeight, cancellationToken).ConfigureAwait(false);
         _cache.Set(key, preview, preview.Pixels.LongLength);
