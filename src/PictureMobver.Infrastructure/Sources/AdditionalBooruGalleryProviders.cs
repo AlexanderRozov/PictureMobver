@@ -617,7 +617,7 @@ public sealed class EHentaiGalleryProvider(HttpClient? client = null)
             var imageMatch = System.Text.RegularExpressions.Regex.Match(
                 row,
                 @"<img\b[^>]*\b(?:data-src|src)=""(?<url>[^""]+)""",
-                System.Text.RegularExpressions.Regex.RegexOptions.IgnoreCase);
+                System.Text.RegularExpressions.RegexOptions.IgnoreCase);
 
             var preview = imageMatch.Success
                 ? System.Net.WebUtility.HtmlDecode(imageMatch.Groups["url"].Value)
