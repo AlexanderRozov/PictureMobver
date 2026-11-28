@@ -56,6 +56,8 @@ public sealed class DanbooruGalleryProvider : IGallerySourceProvider, IDisposabl
         {
             if (!_searchCache.TryGetValue(cacheKey, out var state))
             {
+                if (_searchCache.Count >= 12)
+                    _searchCache.Remove(_searchCache.Keys.First());
                 state = new SearchState(parsed.SourceQuery);
                 _searchCache[cacheKey] = state;
             }
@@ -274,15 +276,17 @@ public sealed class DanbooruGalleryProvider : IGallerySourceProvider, IDisposabl
     {
         private readonly string[] _requiredTags;
         private readonly string[] _excludedTags;
+        private readonly string[] _orTags;
         private readonly (string Field, string Operator, string Value)[] _filters;
 
         private ParsedQuery(string normalizedQuery, string sourceQuery, string[] requiredTags,
-            string[] excludedTags, (string Field, string Operator, string Value)[] filters)
+            string[] excludedTags, string[] orTags, (string Field, string Operator, string Value)[] filters)
         {
             NormalizedQuery = normalizedQuery;
             SourceQuery = sourceQuery;
             _requiredTags = requiredTags;
             _excludedTags = excludedTags;
+            _orTags = orTags;
             _filters = filters;
         }
 
@@ -295,12 +299,13 @@ public sealed class DanbooruGalleryProvider : IGallerySourceProvider, IDisposabl
                 .Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
             var required = new List<string>();
             var excluded = new List<string>();
+            var orTags = new List<string>();
             var filters = new List<(string Field, string Operator, string Value)>();
 
             foreach (var token in tokens)
             {
                 var value = token;
-                var negative = value.StartsWith('-', StringComparison.Ordinal);
+                var negative = value.StartsWith("-", StringComparison.Ordinal);
                 if (negative) value = value[1..];
                 var colon = value.IndexOf(':');
                 if (colon > 0)
@@ -317,20 +322,27 @@ public sealed class DanbooruGalleryProvider : IGallerySourceProvider, IDisposabl
                 }
 
                 if (negative) excluded.Add(value);
+                else if (value.StartsWith("~", StringComparison.Ordinal) && value.Length > 1) orTags.Add(value[1..]);
                 else required.Add(value);
             }
 
             // Danbooru's public search supports two tag terms. The rest are post-filtered locally.
             var sourceTerms = tokens.Where(token =>
             {
-                var value = token.StartsWith('-', StringComparison.Ordinal) ? token[1..] : token;
+                var value = token.StartsWith("-", StringComparison.Ordinal) ? token[1..] : token;
                 return !value.Contains(':');
             }).Take(2).ToList();
-            sourceTerms.AddRange(tokens.Where(token => token.StartsWith("order:", StringComparison.OrdinalIgnoreCase)));
+            sourceTerms.AddRange(tokens.Where(token =>
+            {
+                var colon = token.IndexOf(':');
+                if (colon <= 0) return false;
+                var field = token[..colon].ToLowerInvariant();
+                return field is "order" or not ("rating" or "id" or "width" or "height" or "filesize" or "file_size");
+            }));
             var sourceQuery = string.Join(' ', sourceTerms.Distinct(StringComparer.OrdinalIgnoreCase));
 
             return new ParsedQuery(string.Join(' ', tokens), sourceQuery,
-                required.ToArray(), excluded.ToArray(), filters.ToArray());
+                required.ToArray(), excluded.ToArray(), orTags.ToArray(), filters.ToArray());
         }
 
         public bool Matches(GalleryPost post)
@@ -340,6 +352,9 @@ public sealed class DanbooruGalleryProvider : IGallerySourceProvider, IDisposabl
 
             foreach (var tag in _excludedTags)
                 if (post.Tags.Contains(tag, StringComparer.OrdinalIgnoreCase)) return false;
+
+            if (_orTags.Length > 0 && !_orTags.Any(tag => post.Tags.Contains(tag, StringComparer.OrdinalIgnoreCase)))
+                return false;
 
             foreach (var (field, op, value) in _filters)
             {
