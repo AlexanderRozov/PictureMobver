@@ -7,6 +7,7 @@
 		Title="PictureMobver"
 		Width="1500" Height="900" MinWidth="1050" MinHeight="650"
 		Background="#15171B" Foreground="#E8EAF0">
+  <LayoutTransformControl x:Name="MainTabsScaleHost">
   <TabControl x:Name="MainTabs">
 	<!-- TAB 1: Local Browser -->
 	<TabItem Header="Local Browser">
@@ -220,4 +221,5 @@
 	  </Grid>
 	</TabItem>
   </TabControl>
+  </LayoutTransformControl>
 </Window>
