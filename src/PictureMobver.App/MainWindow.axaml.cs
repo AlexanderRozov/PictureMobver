@@ -515,51 +515,97 @@ public sealed partial class MainWindow : Window
             return;
         }
 
+        if (!int.TryParse(GalleryStartPageInput.Text, out var startPage) || startPage < 1 || startPage > 100_000)
+        {
+            GalleryStatusLabel.Text = "Start page must be between 1 and 100000";
+            return;
+        }
+
+        if (!int.TryParse(GalleryDownloadLimitInput.Text, out var maximumImages) || maximumImages < 0)
+        {
+            GalleryStatusLabel.Text = "Maximum images must be 0 (all) or a positive number";
+            return;
+        }
+
         const int pageSize = 100;
-        const int maxPages = 1000;
+        const int maxPagesPerSource = 1000;
         var allPosts = new List<GalleryPost>();
         var seen = new HashSet<(string SourceId, long Id)>();
         var query = BuildGalleryQuery();
         var scanComplete = true;
+        var reachedImageLimit = false;
 
         GalleryDownloadAllButton.IsEnabled = false;
         try
         {
             foreach (var provider in providers)
             {
-                for (var pageNumber = 1; pageNumber <= maxPages; pageNumber++)
+                var sourcePagesScanned = 0;
+                for (var pageNumber = startPage; pageNumber < startPage + maxPagesPerSource; pageNumber++)
                 {
-                    GalleryStatusLabel.Text = $"Building list · {provider.DisplayName} · page {pageNumber} · {allPosts.Count:N0} collected…";
+                    if (maximumImages > 0 && allPosts.Count >= maximumImages)
+                    {
+                        reachedImageLimit = true;
+                        break;
+                    }
+
+                    sourcePagesScanned++;
+                    GalleryStatusLabel.Text =
+                        $"Building list · {provider.DisplayName} · page {pageNumber} · {allPosts.Count:N0}" +
+                        (maximumImages > 0 ? $" / {maximumImages:N0}" : string.Empty) + " collected…";
+
                     var page = await provider.SearchAsync(
                         new GallerySearchRequest(query, pageNumber, pageSize));
+
                     foreach (var post in page.Posts)
                     {
                         if (seen.Add((post.SourceId, post.Id)))
                             allPosts.Add(post);
+
+                        if (maximumImages > 0 && allPosts.Count >= maximumImages)
+                        {
+                            reachedImageLimit = true;
+                            break;
+                        }
                     }
 
-                    if (!page.HasMore || page.Posts.Count == 0) break;
-                    if (pageNumber == maxPages)
+                    if (reachedImageLimit || !page.HasMore || page.Posts.Count == 0)
+                        break;
+
+                    if (sourcePagesScanned == maxPagesPerSource)
                     {
                         scanComplete = false;
-                        GalleryStatusLabel.Text = $"Safety limit reached for {provider.DisplayName} ({maxPages:N0} pages)";
+                        GalleryStatusLabel.Text =
+                            $"Safety limit reached for {provider.DisplayName} ({maxPagesPerSource:N0} pages)";
                     }
                 }
+
+                if (reachedImageLimit) break;
             }
 
-            // Do not enqueue or start downloads until every selected source has been scanned.
+            // The queue is changed only after the requested range has been collected.
             var added = allPosts.Count == 0
                 ? 0
                 : await _galleryQueue.EnqueueAsync(allPosts, _galleryDestination!);
             RefreshGalleryQueueView();
-            GalleryStatusLabel.Text = scanComplete
-                ? $"List ready · {allPosts.Count:N0} posts found · {added:N0} new · downloads not started"
-                : $"Partial list ready · {allPosts.Count:N0} posts found · {added:N0} new · page limit reached";
+
+            var rangeDescription = $"from page {startPage:N0}";
+            var limitDescription = maximumImages == 0
+                ? "no image limit"
+                : $"limit {maximumImages:N0} images";
+            var completionDescription = reachedImageLimit
+                ? "image limit reached"
+                : scanComplete ? "scan complete" : "page safety limit reached";
+
+            GalleryStatusLabel.Text =
+                $"List ready · {allPosts.Count:N0} posts collected ({rangeDescription}, {limitDescription}) · " +
+                $"{added:N0} new · {completionDescription} · downloads not started";
             MainTabs.SelectedIndex = 2;
         }
         catch (Exception ex)
         {
-            GalleryStatusLabel.Text = $"List building failed · {allPosts.Count:N0} collected but not queued: {ex.Message}";
+            GalleryStatusLabel.Text =
+                $"List building failed · {allPosts.Count:N0} collected but not queued: {ex.Message}";
         }
         finally
         {
@@ -589,17 +635,21 @@ public sealed partial class MainWindow : Window
                 GalleryQueueProgressBar.Value = total > 0
                     ? Math.Clamp(value.BytesReceived * 100d / total, 0d, 100d)
                     : 0;
-                GalleryQueueProgressDetailLabel.Text = total > 0
+                var concurrency = value.SourceId is null
+                    ? (Current: 0, Maximum: 0, Active: 0)
+                    : _galleryQueue.GetConcurrencyStatus(value.SourceId);
+                var concurrencyText = concurrency.Maximum > 0
+                    ? $" · {concurrency.Active}/{concurrency.Current} active (max {concurrency.Maximum})"
+                    : string.Empty;
+                GalleryQueueProgressDetailLabel.Text = (total > 0
                     ? $"{FormatByteCount(value.BytesReceived)} / {FormatByteCount(total)}"
-                    : $"{FormatByteCount(value.BytesReceived)} downloaded";
+                    : $"{FormatByteCount(value.BytesReceived)} downloaded") + concurrencyText;
                 if (value.BytesReceived == 0 || value.IsCompleted) RefreshGalleryQueueView();
             });
 
-            foreach (var provider in _galleryProviders.Providers)
-            {
-                _galleryDownloadCancellation.Token.ThrowIfCancellationRequested();
-                await _galleryQueue.ProcessPendingAsync(provider, _galleryDownloadCancellation.Token, progress);
-            }
+            // Run providers independently; each one has its own adaptive concurrency budget.
+            await Task.WhenAll(_galleryProviders.Providers.Select(provider =>
+                _galleryQueue.ProcessPendingAsync(provider, _galleryDownloadCancellation.Token, progress)));
             GalleryStatusLabel.Text = "Download queue completed";
         }
         catch (OperationCanceledException) { GalleryStatusLabel.Text = "Download queue paused"; }
