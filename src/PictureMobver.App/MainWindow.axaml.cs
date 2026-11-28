@@ -109,9 +109,20 @@ public sealed partial class MainWindow : Window
             if (e.Key == Key.Enter) { e.Handled = true; AddGalleryTag(GalleryTagInput.Text); }
         };
         GalleryTagInput.TextChanged += async (_, _) => await RefreshGalleryTagSuggestionsAsync();
-        GalleryTagSuggestions.SelectionChanged += (_, _) =>
+        // Selection can change when async suggestions are refreshed. Do not mutate
+        // the input from SelectionChanged: only an explicit user action adds a tag.
+        GalleryTagSuggestions.DoubleTapped += (_, _) =>
         {
             if (GalleryTagSuggestions.SelectedItem is string tag) AddGalleryTag(tag);
+        };
+        GalleryTagSuggestions.KeyDown += (_, e) =>
+        {
+            if (e.Key == Key.Enter && GalleryTagSuggestions.SelectedItem is string tag)
+            {
+                e.Handled = true;
+                AddGalleryTag(tag);
+                GalleryTagInput.Focus();
+            }
         };
         GalleryPreviousPageButton.Click += async (_, _) =>
         {
