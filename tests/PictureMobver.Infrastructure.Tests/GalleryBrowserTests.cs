@@ -117,6 +117,102 @@ public sealed class GalleryBrowserTests
     }
 
     [Fact]
+    public async Task GelbooruProvider_FallsBackToXmlAndNormalizesOrderModifier()
+    {
+        const string xml = """
+        <posts count="1"><post id="94" file_url="https://img.example.test/94.jpg" preview_url="https://img.example.test/94-preview.jpg" tags="cat blue_eyes" width="640" height="480" file_size="1234" rating="safe" image="94.jpg" /></posts>
+        """;
+        var requests = new List<string>();
+        using var client = new HttpClient(new StubHandler(request =>
+        {
+            requests.Add(request.RequestUri!.ToString());
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(xml, Encoding.UTF8, "application/xml")
+            };
+        }));
+        using var provider = new GelbooruGalleryProvider(client);
+
+        var page = await provider.SearchAsync(new GallerySearchRequest("cat order:score", Page: 2, PageSize: 10));
+
+        var post = Assert.Single(page.Posts);
+        Assert.Equal(94, post.Id);
+        Assert.Equal(new[] { "cat", "blue_eyes" }, post.Tags);
+        Assert.Equal(2, requests.Count);
+        Assert.Contains("pid=1", requests[0]);
+        Assert.Contains("sort%3Ascore", requests[0]);
+    }
+
+    [Fact]
+    public async Task Rule34Provider_UsesRule34DapiEndpoint()
+    {
+        const string json = """
+        {"post":[{"id":95,"file_url":"https://img.example.test/95.jpg","preview_url":"https://img.example.test/95-preview.jpg","tags":"cat","width":320,"height":240,"file_size":123,"rating":"safe","image":"95.jpg"}]}
+        """;
+        string? requestedUrl = null;
+        using var client = new HttpClient(new StubHandler(request =>
+        {
+            requestedUrl = request.RequestUri!.ToString();
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(json, Encoding.UTF8, "application/json")
+            };
+        }));
+        using var provider = new Rule34GalleryProvider(client);
+
+        var page = await provider.SearchAsync(new GallerySearchRequest("cat", PageSize: 10));
+
+        Assert.Equal("rule34", Assert.Single(page.Posts).SourceId);
+        Assert.Contains("api.rule34.xxx/index.php", requestedUrl);
+    }
+
+    [Fact]
+    public async Task EHentaiProvider_ParsesGallerySearchResults()
+    {
+        const string html = """
+        <table><tr><td><a href="/g/12345/abcdef1234/"><img src="https://ehgt.org/thumb.jpg" /></a></td>
+        <td><div class="glink">Sample <b>Gallery</b></div><div>42 pages</div></td></tr></table>
+        """;
+        using var client = new HttpClient(new StubHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent(html, Encoding.UTF8, "text/html")
+        }));
+        using var provider = new EHentaiGalleryProvider(client);
+
+        var page = await provider.SearchAsync(new GallerySearchRequest("sample", PageSize: 25));
+
+        var gallery = Assert.Single(page.Posts);
+        Assert.Equal("e-hentai", gallery.SourceId);
+        Assert.Equal(12345, gallery.Id);
+        Assert.Contains("/g/12345/abcdef1234/", gallery.FileUrl);
+        Assert.Equal("Sample Gallery", gallery.Tags[0]);
+    }
+
+    [Fact]
+    public async Task DownloadQueue_CanRemoveSelectedAndClearPendingItems()
+    {
+        var directory = Path.Combine(Path.GetTempPath(), "PictureMobverTests", Guid.NewGuid().ToString("N"));
+        try
+        {
+            var queue = new GalleryDownloadQueue(Path.Combine(directory, "queue.json"));
+            var posts = new[]
+            {
+                new GalleryPost("danbooru", 1, "https://example.test/1.jpg", "https://example.test/1.jpg", [], 10, 10, 10, "s", ".jpg"),
+                new GalleryPost("danbooru", 2, "https://example.test/2.jpg", "https://example.test/2.jpg", [], 10, 10, 10, "s", ".jpg")
+            };
+            Assert.Equal(2, await queue.EnqueueAsync(posts, directory));
+            Assert.Equal(1, await queue.RemoveAsync([("danbooru", 1L)]));
+            Assert.Equal(1, Assert.Single(queue.Items).PostId);
+            Assert.Equal(1, await queue.ClearAsync());
+            Assert.Empty(queue.Items);
+        }
+        finally
+        {
+            if (Directory.Exists(directory)) Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [Fact]
     public async Task E621Provider_MapsGroupedTagsAndNestedPreview()
     {
         const string json = """
