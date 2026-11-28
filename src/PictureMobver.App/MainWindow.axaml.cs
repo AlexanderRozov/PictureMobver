@@ -69,9 +69,22 @@ public sealed partial class MainWindow : Window
     private readonly ConcurrentDictionary<string, byte[]> _galleryThumbnailCache = new(StringComparer.OrdinalIgnoreCase);
     private CancellationTokenSource? _galleryTagSuggestionCancellation;
 
+    private bool _allowClose;
+
     public MainWindow()
     {
         InitializeComponent();
+        Closing += (_, e) =>
+        {
+            if (_allowClose) return;
+            e.Cancel = true;
+            Hide();
+        };
+        StateChanged += (_, _) =>
+        {
+            if (WindowState == WindowState.Minimized)
+                Hide();
+        };
         _catalog = new StreamImageCatalog(new ImageSourceProviderRegistry([_sourceProvider]));
         _galleryProviders = new GallerySourceProviderRegistry([
             _danbooruProvider, _gelbooruProvider, _e621Provider, _yandereProvider, _rule34Provider, _ehentaiProvider
@@ -918,6 +931,12 @@ public sealed partial class MainWindow : Window
         ImageList.IsEnabled = !_sortInProgress;
         PreviousButton.IsEnabled &= !_sortInProgress;
         SkipButton.IsEnabled &= !_sortInProgress;
+    }
+
+    public void CloseApplication()
+    {
+        _allowClose = true;
+        Close();
     }
 
     protected override void OnClosed(EventArgs e)
