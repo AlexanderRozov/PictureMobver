@@ -34,7 +34,7 @@ public sealed class GalleryBrowserTests
         var post = Assert.Single(result.Posts);
         Assert.Equal(42, post.Id);
         Assert.Equal("danbooru", post.SourceId);
-        Assert.Equal(["blue_hair", "smile"], post.Tags);
+        Assert.Equal(new[] { "blue_hair", "smile" }, post.Tags);
         Assert.Equal(1200, post.Width);
         Assert.Equal(800, post.Height);
         Assert.Equal("s", post.Rating);
