@@ -307,6 +307,48 @@ public class GelbooruGalleryProvider : BooruGalleryProviderBase
             estimatedCount, IsTotalCountExact: false, TotalPages: estimatedPages);
     }
 
+    public override async Task<string> DownloadWithProgressAsync(
+        GalleryPost post,
+        string destinationDirectory,
+        IProgress<GalleryDownloadProgress>? progress,
+        CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            return await base.DownloadWithProgressAsync(post, destinationDirectory, progress, cancellationToken);
+        }
+        catch (HttpRequestException ex) when (ex.StatusCode == HttpStatusCode.NotFound)
+        {
+            // HTML search results expose thumbnails, not a guaranteed original extension.
+            // Resolve the actual original link from the post page before marking the item unavailable.
+            var detailHtml = await GetTextAsync(
+                $"index.php?page=post&s=view&id={post.Id}", cancellationToken);
+            var imageAnchor = System.Text.RegularExpressions.Regex.Match(detailHtml,
+                "<a\\b(?=[^>]*\\bid=[\\\"']image[\\\"'])[^>]*>",
+                System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+            if (!imageAnchor.Success)
+                throw;
+
+            var href = System.Text.RegularExpressions.Regex.Match(imageAnchor.Value,
+                "href=[\\\"'](?<url>[^\\\"']+)[\\\"']",
+                System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+            if (!href.Success)
+                throw;
+
+            var originalUrl = System.Net.WebUtility.HtmlDecode(href.Groups["url"].Value);
+            if (!Uri.TryCreate(originalUrl, UriKind.Absolute, out var originalUri) ||
+                originalUri.Scheme != Uri.UriSchemeHttps)
+                throw new InvalidDataException($"Gelbooru post #{post.Id} returned an invalid original image URL.");
+
+            var correctedPost = post with
+            {
+                FileUrl = originalUri.AbsoluteUri,
+                FileExtension = Path.GetExtension(originalUri.AbsolutePath)
+            };
+            return await base.DownloadWithProgressAsync(correctedPost, destinationDirectory, progress, cancellationToken);
+        }
+    }
+
     private GallerySearchPage ParseJsonPosts(JsonElement root, int page, int requestedLimit)
     {
         if (root.ValueKind == JsonValueKind.String)
