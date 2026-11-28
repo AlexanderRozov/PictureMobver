@@ -23,6 +23,8 @@ namespace PictureMobver.App;
 public sealed partial class MainWindow : Window
 {
     private const int ScanBatchSize = 128;
+    private const int MaxGalleryPreviewItems = 100;
+    private const int GalleryThumbnailConcurrency = 4;
     private readonly LocalFolderImageSourceProvider _sourceProvider = new();
     private readonly StreamImageCatalog _catalog;
     private readonly IImagePreviewProvider _previewProvider;
@@ -44,9 +46,10 @@ public sealed partial class MainWindow : Window
     private readonly DanbooruGalleryProvider _danbooruProvider = new();
     private readonly GallerySourceProviderRegistry _galleryProviders;
     private readonly GalleryDownloadQueue _galleryQueue = new();
-    private readonly ObservableCollection<GalleryPost> _galleryPosts = [];
+    private readonly ObservableCollection<GalleryPostPreview> _galleryPosts = [];
     private readonly HttpClient _galleryPreviewClient = new() { Timeout = TimeSpan.FromSeconds(30) };
     private CancellationTokenSource? _galleryPreviewCancellation;
+    private CancellationTokenSource? _galleryThumbnailsCancellation;
     private CancellationTokenSource? _galleryDownloadCancellation;
     private string? _galleryDestination;
     private int _galleryPage = 1;
@@ -107,11 +110,21 @@ public sealed partial class MainWindow : Window
         {
             var page = await _galleryProviders.GetRequired("danbooru").SearchAsync(
                 new GallerySearchRequest(GallerySearchBox.Text?.Trim() ?? string.Empty, _galleryPage, (int)GalleryPageSizeSlider.Value));
-            if (resetPage) _galleryPosts.Clear();
-            foreach (var post in page.Posts) _galleryPosts.Add(post);
-            _galleryHasMore = page.HasMore;
-            GalleryStatusLabel.Text = $"Page {_galleryPage} · {page.Posts.Count} posts · {_galleryPosts.Count} loaded";
+            if (resetPage)
+            {
+                _galleryThumbnailsCancellation?.Cancel();
+                foreach (var item in _galleryPosts) item.Dispose();
+                _galleryPosts.Clear();
+            }
+
+            var remaining = MaxGalleryPreviewItems - _galleryPosts.Count;
+            foreach (var post in page.Posts.Take(Math.Max(0, remaining)))
+                _galleryPosts.Add(new GalleryPostPreview(post));
+
+            _galleryHasMore = page.HasMore && _galleryPosts.Count < MaxGalleryPreviewItems;
+            GalleryStatusLabel.Text = $"Page {_galleryPage} · {_galleryPosts.Count}/{MaxGalleryPreviewItems} preview slots";
             if (resetPage && _galleryPosts.Count > 0) GalleryResultsList.SelectedIndex = 0;
+            _ = LoadGalleryThumbnailsAsync(_galleryPosts.ToArray());
             _galleryPage++;
         }
         catch (Exception ex) { GalleryStatusLabel.Text = $"Search failed: {ex.Message}"; }
@@ -123,9 +136,52 @@ public sealed partial class MainWindow : Window
         }
     }
 
+    private async Task LoadGalleryThumbnailsAsync(IReadOnlyList<GalleryPostPreview> posts)
+    {
+        _galleryThumbnailsCancellation?.Cancel();
+        _galleryThumbnailsCancellation?.Dispose();
+        _galleryThumbnailsCancellation = new CancellationTokenSource();
+        var token = _galleryThumbnailsCancellation.Token;
+        using var limiter = new SemaphoreSlim(GalleryThumbnailConcurrency);
+        var tasks = posts.Where(x => x.Thumbnail is null).Select(async item =>
+        {
+            await limiter.WaitAsync(token);
+            try
+            {
+                using var response = await _galleryPreviewClient.GetAsync(item.Post.PreviewUrl,
+                    HttpCompletionOption.ResponseHeadersRead, token);
+                response.EnsureSuccessStatusCode();
+                if (response.Content.Headers.ContentLength is > 4 * 1024 * 1024)
+                    return;
+                await using var stream = await response.Content.ReadAsStreamAsync(token);
+                using var memory = new MemoryStream();
+                var buffer = new byte[32 * 1024];
+                int read;
+                while ((read = await stream.ReadAsync(buffer, token)) > 0)
+                {
+                    if (memory.Length + read > 4 * 1024 * 1024) return;
+                    await memory.WriteAsync(buffer.AsMemory(0, read), token);
+                }
+                memory.Position = 0;
+                var bitmap = new Bitmap(memory);
+                await Dispatcher.UIThread.InvokeAsync(() =>
+                {
+                    if (token.IsCancellationRequested) bitmap.Dispose();
+                    else item.Thumbnail = bitmap;
+                });
+            }
+            catch (OperationCanceledException) { }
+            catch (Exception) { /* Keep the result usable even if its thumbnail is unavailable. */ }
+            finally { limiter.Release(); }
+        }).ToArray();
+        try { await Task.WhenAll(tasks); }
+        catch (OperationCanceledException) { }
+    }
+
     private async Task ShowGalleryPostAsync()
     {
-        if (GalleryResultsList.SelectedItem is not GalleryPost post) return;
+        if (GalleryResultsList.SelectedItem is not GalleryPostPreview selected) return;
+        var post = selected.Post;
         GalleryMetadataLabel.Text = post.DisplayTitle + (post.Rating is null ? string.Empty : $" · {post.Rating}");
         _galleryPreviewCancellation?.Cancel();
         _galleryPreviewCancellation?.Dispose();
@@ -166,10 +222,12 @@ public sealed partial class MainWindow : Window
 
     private async Task EnqueueSelectedGalleryPostAsync()
     {
-        if (GalleryResultsList.SelectedItem is not GalleryPost post) { GalleryStatusLabel.Text = "Select a gallery post first"; return; }
+        var selected = GalleryResultsList.SelectedItems?.OfType<GalleryPostPreview>().Select(x => x.Post).ToArray() ?? [];
+        if (selected.Length == 0 && GalleryResultsList.SelectedItem is GalleryPostPreview current) selected = [current.Post];
+        if (selected.Length == 0) { GalleryStatusLabel.Text = "Select one or more gallery posts"; return; }
         await _galleryQueueInitialization;
         if (!await EnsureGalleryDestinationAsync()) return;
-        var added = await _galleryQueue.EnqueueAsync([post], _galleryDestination!);
+        var added = await _galleryQueue.EnqueueAsync(selected, _galleryDestination!);
         RefreshGalleryQueueView();
         GalleryStatusLabel.Text = added == 0 ? "This post is already in the queue" : "Post added to download queue";
         await ResumeGalleryDownloadsAsync();
@@ -180,9 +238,9 @@ public sealed partial class MainWindow : Window
         if (_galleryPosts.Count == 0) { GalleryStatusLabel.Text = "Search for posts first"; return; }
         await _galleryQueueInitialization;
         if (!await EnsureGalleryDestinationAsync()) return;
-        var added = await _galleryQueue.EnqueueAsync(_galleryPosts, _galleryDestination!);
+        var added = await _galleryQueue.EnqueueAsync(_galleryPosts.Select(x => x.Post), _galleryDestination!);
         RefreshGalleryQueueView();
-        GalleryStatusLabel.Text = $"Added {added} posts to download queue";
+        GalleryStatusLabel.Text = $"Added {added} posts to download queue (duplicates/already downloaded skipped)";
         await ResumeGalleryDownloadsAsync();
     }
 
@@ -533,6 +591,9 @@ public sealed partial class MainWindow : Window
         _previewCancellation?.Dispose();
         _galleryPreviewCancellation?.Cancel();
         _galleryPreviewCancellation?.Dispose();
+        _galleryThumbnailsCancellation?.Cancel();
+        _galleryThumbnailsCancellation?.Dispose();
+        foreach (var item in _galleryPosts) item.Dispose();
         _galleryPreviewBitmap?.Dispose();
         _galleryDownloadCancellation?.Cancel();
         _galleryDownloadCancellation?.Dispose();
@@ -540,5 +601,26 @@ public sealed partial class MainWindow : Window
         _danbooruProvider.Dispose();
         _bitmap?.Dispose();
         base.OnClosed(e);
+    }
+}
+
+
+namespace PictureMobver.App
+{
+    // UI-only wrapper keeps Avalonia Bitmap types out of the Core and Infrastructure layers.
+    public sealed class GalleryPostPreview : IDisposable
+    {
+        public GalleryPost Post { get; }
+        public string DisplayTitle => Post.DisplayTitle;
+        public string TagText => Post.TagText;
+        public Bitmap? Thumbnail { get; set; }
+
+        public GalleryPostPreview(GalleryPost post) => Post = post;
+
+        public void Dispose()
+        {
+            Thumbnail?.Dispose();
+            Thumbnail = null;
+        }
     }
 }
