@@ -109,20 +109,36 @@
 
 		<!-- Left: search -->
 		<Border Grid.Row="1" Grid.Column="0" Background="#1C1F25" Padding="10">
-		  <Grid RowDefinitions="Auto,Auto,Auto,*,Auto">
-			<TextBlock Text="SEARCH" FontWeight="Bold" Foreground="#9299A6" Margin="4,4,4,10"/>
-			<TextBox Grid.Row="1" x:Name="GallerySearchBox" Watermark="Search by tags, ID, etc…" MinHeight="36"/>
-			<TextBlock Grid.Row="2" Text="Multiple tags: space-separated" Foreground="#727B8A" FontSize="10" Margin="4,6,4,8"/>
-			<Button Grid.Row="3" x:Name="GallerySearchButton" Content="Search" VerticalAlignment="Top" HorizontalAlignment="Stretch" MinHeight="36" Margin="0,0,0,10"/>
-			<StackPanel Grid.Row="4" Spacing="6">
-			  <TextBlock x:Name="GalleryMetadataLabel" Text="Results: 0 posts" Foreground="#AAB0BC" FontSize="11"/>
-			  <StackPanel Orientation="Horizontal" Spacing="8">
-				<TextBlock Text="Results per page" Foreground="#9299A6" VerticalAlignment="Center" FontSize="10"/>
-				<Slider x:Name="GalleryPageSizeSlider" Minimum="12" Maximum="100" Value="30" Width="100"/>
-			  </StackPanel>
-			  <Button x:Name="GalleryNextPageButton" Content="Next page →" HorizontalAlignment="Stretch" MinHeight="36"/>
-			</StackPanel>
-		  </Grid>
+		  <Grid RowDefinitions="Auto,Auto,Auto,Auto,Auto,*,Auto">
+            <TextBlock Text="SEARCH TAGS" FontWeight="Bold" Foreground="#9299A6" Margin="4,4,4,10"/>
+            <Grid Grid.Row="1" ColumnDefinitions="*,Auto" ColumnSpacing="6">
+              <TextBox x:Name="GalleryTagInput" Watermark="Type a tag (e.g. blue_hair)" MinHeight="36"/>
+              <Button Grid.Column="1" x:Name="GalleryAddTagButton" Content="Add" MinWidth="54"/>
+            </Grid>
+            <ListBox Grid.Row="2" x:Name="GalleryTagSuggestions" MaxHeight="130" Background="#15171B"
+                     BorderThickness="0" IsVisible="False"/>
+            <StackPanel Grid.Row="3" Spacing="5" Margin="2,8,2,8">
+              <TextBlock Text="Selected tags · space = AND" Foreground="#9299A6" FontSize="10"/>
+              <WrapPanel x:Name="GallerySelectedTags" Orientation="Horizontal"/>
+              <TextBlock Text="Advanced Danbooru query (optional)" Foreground="#9299A6" FontSize="10" Margin="0,6,0,0"/>
+              <TextBox x:Name="GallerySearchBox" Watermark="e.g. -furry rating:safe ~blue_hair ~red_hair" MinHeight="34"/>
+              <TextBlock Text="Use -tag to exclude, ~tag for OR groups, rating:safe, order:score, id:123"
+                         Foreground="#727B8A" FontSize="9" TextWrapping="Wrap"/>
+            </StackPanel>
+            <Button Grid.Row="4" x:Name="GallerySearchButton" Content="Search" HorizontalAlignment="Stretch" MinHeight="38"/>
+            <StackPanel Grid.Row="6" Spacing="7" Margin="2,10,2,2">
+              <TextBlock x:Name="GalleryMetadataLabel" Text="Results: 0 posts" Foreground="#AAB0BC" FontSize="11"/>
+              <StackPanel Orientation="Horizontal" Spacing="8">
+                <TextBlock Text="Per page" Foreground="#9299A6" VerticalAlignment="Center" FontSize="10"/>
+                <Slider x:Name="GalleryPageSizeSlider" Minimum="12" Maximum="200" Value="50" Width="120"/>
+              </StackPanel>
+              <TextBlock x:Name="GalleryPageLabel" Text="Page 1" Foreground="#AAB0BC" FontSize="11"/>
+              <StackPanel Orientation="Horizontal" Spacing="8">
+                <Button x:Name="GalleryPreviousPageButton" Content="← Previous" HorizontalAlignment="Stretch" MinHeight="36" IsEnabled="False"/>
+                <Button x:Name="GalleryNextPageButton" Content="Next →" HorizontalAlignment="Stretch" MinHeight="36" IsEnabled="False"/>
+              </StackPanel>
+            </StackPanel>
+          </Grid>
 		</Border>
 
 		<!-- Center: search results -->
