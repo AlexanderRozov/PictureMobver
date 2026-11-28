@@ -30,6 +30,7 @@ public sealed class LocalFolderImageSourceProvider : IImageSourceProvider
             AttributesToSkip = FileAttributes.ReparsePoint
         };
 
+        var processed = 0;
         foreach (var path in Directory.EnumerateFiles(request.Location, "*", options))
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -54,7 +55,7 @@ public sealed class LocalFolderImageSourceProvider : IImageSourceProvider
                 LocalPath: info.FullName);
 
             // Yield control periodically so a large directory scan does not monopolize a worker.
-            if ((info.Length & 0x3F) == 0) await Task.Yield();
+            if ((++processed & 0x3F) == 0) await Task.Yield();
         }
     }
 
