@@ -13,12 +13,12 @@ public sealed class DanbooruLiveIntegrationTests
     private const string EnableVariable = "PICTUREMOBVER_RUN_LIVE_GALLERY_TESTS";
     private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(45);
 
-    [Fact]
+    [LiveGalleryFact]
     public async Task LiveApi_ConnectsAndReturnsPostsForKnownTag()
     {
-        if (!IsEnabled()) return;
 
-        using var provider = CreateProvider();
+        using var client = CreateClient();
+        using var provider = new DanbooruGalleryProvider(client);
         using var timeout = new CancellationTokenSource(Timeout);
 
         var page = await provider.SearchAsync(new GallerySearchRequest("blue_hair", Page: 1, PageSize: 5), timeout.Token);
@@ -36,10 +36,9 @@ public sealed class DanbooruLiveIntegrationTests
         });
     }
 
-    [Fact]
+    [LiveGalleryFact]
     public async Task LiveApi_TagAutocompleteReturnsMatchingTags()
     {
-        if (!IsEnabled()) return;
 
         using var provider = CreateProvider();
         using var timeout = new CancellationTokenSource(Timeout);
@@ -50,16 +49,16 @@ public sealed class DanbooruLiveIntegrationTests
         Assert.All(tags, tag => Assert.StartsWith("blue_h", tag, StringComparison.OrdinalIgnoreCase));
     }
 
-    [Fact]
+    [LiveGalleryFact]
     public async Task LiveApi_CanOpenPreviewAndDownloadOriginal()
     {
-        if (!IsEnabled()) return;
-
-        using var provider = CreateProvider();
+        using var client = CreateClient();
+        using var provider = new DanbooruGalleryProvider(client);
         using var timeout = new CancellationTokenSource(Timeout);
         var page = await provider.SearchAsync(new GallerySearchRequest("blue_hair", PageSize: 5), timeout.Token);
-        var post = Assert.First(page.Posts, x => !string.IsNullOrWhiteSpace(x.PreviewUrl) &&
-                                                !string.IsNullOrWhiteSpace(x.FileUrl));
+        var post = page.Posts.FirstOrDefault(x => !string.IsNullOrWhiteSpace(x.PreviewUrl) &&
+                                                 !string.IsNullOrWhiteSpace(x.FileUrl));
+        Assert.NotNull(post);
 
         using (var preview = await provider.OpenReadAsync(new Uri(post.PreviewUrl), timeout.Token))
         {
@@ -85,7 +84,7 @@ public sealed class DanbooruLiveIntegrationTests
         }
     }
 
-    private static DanbooruGalleryProvider CreateProvider()
+    private static HttpClient CreateClient()
     {
         var handler = new SocketsHttpHandler
         {
@@ -94,11 +93,10 @@ public sealed class DanbooruLiveIntegrationTests
         };
         var client = new HttpClient(handler) { Timeout = Timeout };
         client.DefaultRequestHeaders.UserAgent.ParseAdd("PictureMobver/0.1 (live integration tests)");
-        return new DanbooruGalleryProvider(client);
+        return client;
     }
 
-    private static bool IsEnabled() =>
-        string.Equals(Environment.GetEnvironmentVariable(EnableVariable), "1", StringComparison.Ordinal);
+
 
     private static bool IsRecognizedImage(ReadOnlySpan<byte> bytes)
     {
@@ -108,5 +106,15 @@ public sealed class DanbooruLiveIntegrationTests
         if (bytes.Length >= 12 && bytes[..4].SequenceEqual("RIFF"u8) && bytes.Slice(8, 4).SequenceEqual("WEBP"u8)) return true;
         return bytes.Length >= 12 && bytes.Slice(4, 4).SequenceEqual("ftyp"u8) &&
                (bytes.Slice(8, 4).SequenceEqual("avif"u8) || bytes.Slice(8, 4).SequenceEqual("avis"u8));
+    }
+}
+
+
+public sealed class LiveGalleryFactAttribute : FactAttribute
+{
+    public LiveGalleryFactAttribute()
+    {
+        if (!string.Equals(Environment.GetEnvironmentVariable("PICTUREMOBVER_RUN_LIVE_GALLERY_TESTS"), "1", StringComparison.Ordinal))
+            Skip = "Set PICTUREMOBVER_RUN_LIVE_GALLERY_TESTS=1 to run real network integration tests against Danbooru.";
     }
 }
