@@ -60,9 +60,24 @@ public sealed class GalleryDownloadQueue
             var added = 0;
             foreach (var post in posts)
             {
-                if (_items.Any(x => x.SourceId == post.SourceId && x.PostId == post.Id &&
-                    x.Status is GalleryDownloadStatus.Pending or GalleryDownloadStatus.Downloading or GalleryDownloadStatus.Completed))
+                var existingIndex = _items.FindIndex(x => x.SourceId == post.SourceId && x.PostId == post.Id);
+                if (existingIndex >= 0)
+                {
+                    var existing = _items[existingIndex];
+                    if (existing.Status != GalleryDownloadStatus.Failed) continue;
+                    _items[existingIndex] = existing with
+                    {
+                        Post = post,
+                        DestinationDirectory = destinationDirectory,
+                        Status = GalleryDownloadStatus.Pending,
+                        DownloadedPath = null,
+                        Error = null,
+                        AddedAtUtc = DateTimeOffset.UtcNow
+                    };
+                    added++;
                     continue;
+                }
+
                 _items.Add(new GalleryDownloadQueueItem(post.SourceId, post.Id, post, destinationDirectory,
                     GalleryDownloadStatus.Pending, null, null, DateTimeOffset.UtcNow));
                 added++;
@@ -111,7 +126,7 @@ public sealed class GalleryDownloadQueue
         await _gate.WaitAsync(cancellationToken);
         try
         {
-            var index = _items.FindIndex(x => x.SourceId == original.SourceId && x.PostId == original.PostId);
+            var index = _items.FindIndex(x => x.SourceId == original.SourceId && x.PostId == original.PostId && x.Status == GalleryDownloadStatus.Downloading);
             if (index >= 0) _items[index] = update(_items[index]);
             await SaveUnsafeAsync(cancellationToken);
         }
