@@ -219,15 +219,15 @@ public sealed partial class MainWindow : Window
     private async Task SearchGalleryAsync(bool resetPage, int? fallbackPage = null)
     {
         if (_gallerySearchInProgress) return;
-        if (resetPage) _galleryPage = 1;
-        _gallerySearchInProgress = true;
-        GallerySearchButton.IsEnabled = GalleryNextPageButton.IsEnabled = GalleryPreviousPageButton.IsEnabled = false;
         var selectedProviders = GetSelectedGalleryProviders();
         if (selectedProviders.Count == 0)
         {
             GalleryStatusLabel.Text = "Select at least one gallery source";
             return;
         }
+        if (resetPage) _galleryPage = 1;
+        _gallerySearchInProgress = true;
+        GallerySearchButton.IsEnabled = GalleryNextPageButton.IsEnabled = GalleryPreviousPageButton.IsEnabled = false;
         GalleryStatusLabel.Text = $"Searching {selectedProviders.Count} gallery source(s) · page {_galleryPage}…";
         try
         {
