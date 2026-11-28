@@ -26,6 +26,23 @@ public sealed class LocalFolderImageSourceProviderTests : IDisposable
         Assert.Contains("two.webp", found);
     }
 
+
+    [Fact]
+    public async Task EnumeratesCommonJpegAndBitmapExtensionsCaseInsensitively()
+    {
+        Directory.CreateDirectory(_root);
+        foreach (var file in new[] { "a.JPG", "b.jpeg", "c.jfif", "d.jpe", "e.bmp", "f.dib", "g.ico", "h.wbmp" })
+            File.WriteAllBytes(Path.Combine(_root, file), [0x00]);
+
+        var provider = new LocalFolderImageSourceProvider();
+        var request = new ImageSourceRequest("local:test", _root);
+        var found = new List<string>();
+        await foreach (var asset in provider.EnumerateAsync(request))
+            found.Add(asset.DisplayName);
+
+        Assert.Equal(8, found.Count);
+    }
+
     public void Dispose()
     {
         if (Directory.Exists(_root)) Directory.Delete(_root, recursive: true);
