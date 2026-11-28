@@ -101,6 +101,10 @@ public sealed class GalleryDownloadQueue
                     );
                     CREATE INDEX IF NOT EXISTS ix_gallery_queue_status_source
                     ON gallery_download_queue(status, source_id);
+                    CREATE TABLE IF NOT EXISTS gallery_content_hashes (
+                        content_sha256 TEXT PRIMARY KEY,
+                        file_path TEXT NOT NULL
+                    );
                     """;
                 await command.ExecuteNonQueryAsync(cancellationToken);
             }
@@ -150,15 +154,40 @@ public sealed class GalleryDownloadQueue
                 EnqueuePendingKey(pending.SourceId, pending.PostId);
 
             _contentHashPaths.Clear();
+            var staleHashPaths = new List<string>();
+            await using (var hashCommand = connection.CreateCommand())
+            {
+                hashCommand.CommandText = "SELECT content_sha256, file_path FROM gallery_content_hashes;";
+                await using var hashReader = await hashCommand.ExecuteReaderAsync(cancellationToken);
+                while (await hashReader.ReadAsync(cancellationToken))
+                {
+                    var hash = hashReader.GetString(0);
+                    var path = hashReader.GetString(1);
+                    if (File.Exists(path)) _contentHashPaths.TryAdd(hash, path);
+                    else staleHashPaths.Add(hash);
+                }
+            }
+            foreach (var staleHash in staleHashPaths)
+            {
+                await using var deleteHash = connection.CreateCommand();
+                deleteHash.CommandText = "DELETE FROM gallery_content_hashes WHERE content_sha256=$hash;";
+                deleteHash.Parameters.AddWithValue("$hash", staleHash);
+                await deleteHash.ExecuteNonQueryAsync(cancellationToken);
+            }
+
+            var indexedPaths = new HashSet<string>(_contentHashPaths.Values, StringComparer.OrdinalIgnoreCase);
             foreach (var completed in _items.Values.Where(x =>
                          x.Status == GalleryDownloadStatus.Completed &&
                          !string.IsNullOrWhiteSpace(x.DownloadedPath) && File.Exists(x.DownloadedPath)))
             {
+                if (indexedPaths.Contains(completed.DownloadedPath!)) continue;
                 cancellationToken.ThrowIfCancellationRequested();
                 try
                 {
                     var hash = await ComputeSha256Async(completed.DownloadedPath!, cancellationToken);
                     _contentHashPaths.TryAdd(hash, completed.DownloadedPath!);
+                    await UpsertHashAsync(connection, hash, completed.DownloadedPath!, cancellationToken);
+                    indexedPaths.Add(completed.DownloadedPath!);
                 }
                 catch (IOException) { }
                 catch (UnauthorizedAccessException) { }
@@ -344,6 +373,7 @@ public sealed class GalleryDownloadQueue
                     };
                     _items[(item.SourceId, item.PostId)] = completed;
                     await PersistItemAsync(completed, cancellationToken);
+                    await PersistHashAsync(hash, finalPath, cancellationToken);
                 }
                 finally { _gate.Release(); }
 
@@ -523,6 +553,26 @@ public sealed class GalleryDownloadQueue
         await transaction.CommitAsync(cancellationToken);
         var backupPath = _legacyJsonPath + ".migrated";
         if (!File.Exists(backupPath)) File.Move(_legacyJsonPath, backupPath);
+    }
+
+    private async Task PersistHashAsync(string hash, string path, CancellationToken cancellationToken)
+    {
+        await using var connection = await OpenConnectionAsync(cancellationToken);
+        await UpsertHashAsync(connection, hash, path, cancellationToken);
+    }
+
+    private static async Task UpsertHashAsync(
+        SqliteConnection connection, string hash, string path, CancellationToken cancellationToken)
+    {
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            INSERT INTO gallery_content_hashes(content_sha256, file_path)
+            VALUES ($hash, $path)
+            ON CONFLICT(content_sha256) DO UPDATE SET file_path=excluded.file_path;
+            """;
+        command.Parameters.AddWithValue("$hash", hash);
+        command.Parameters.AddWithValue("$path", path);
+        await command.ExecuteNonQueryAsync(cancellationToken);
     }
 
     private async Task PersistItemAsync(GalleryDownloadQueueItem item, CancellationToken cancellationToken)
