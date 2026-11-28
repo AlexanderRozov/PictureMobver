@@ -43,3 +43,27 @@ A Gelbooru provider can use tag queries, post IDs and cursor/page navigation. A 
 - Previews are capped at 2560x1600, decode concurrency is limited to two and a 128 MiB LRU cache stores preview buffers.
 - The selected image's immediate neighbors are prefetched.
 - The current window still contains some orchestration. A full MVVM split and bounded thumbnail-grid pipeline remain follow-up work.
+
+
+## Gallery Browser
+
+Remote gallery sources use a separate `IGallerySourceProvider` contract instead of overloading the local-folder provider:
+- `SearchAsync`: provider-specific tag query and page request.
+- `SuggestTagsAsync`: provider-specific tag autocomplete endpoint.
+- `OpenReadAsync`: validated HTTPS media stream.
+- `DownloadAsync`: source-specific original-file resolution and safe local write.
+
+`GallerySourceProviderRegistry` selects providers by stable source ID. The first adapter is `DanbooruGalleryProvider`. It maps post IDs, preview/original URLs, tags, dimensions, size, rating and file extension. The Avalonia Gallery Browser is a separate tab and does not replace the Local Browser.
+
+The persistent `GalleryDownloadQueue` stores post metadata and queue state under the user's application data directory. It writes state through a temporary file and recovers items interrupted in the Downloading state as Pending after restart. Downloads use a temporary `.part` file and are moved into the destination when complete.
+
+### Compatibility roadmap
+
+Do not route every website through the Danbooru adapter. Add adapters according to their actual API/auth model:
+- Danbooru-compatible JSON API family: implement a configurable adapter only after confirming endpoint and response compatibility per site.
+- Gelbooru and variants: dedicated adapter(s) for API key/user ID and response differences.
+- e621, yande.re, Konachan, Safebooru and Shimmie: verify API, rate limits, pagination and policy independently.
+- Pixiv, E-Hentai, Twitter/X, Reddit and DeviantArt: dedicated providers for authentication, post discovery and media resolution.
+- User-defined sources: importable source definition with declared capabilities and validation.
+
+The current MVP does not yet provide thumbnail-grid virtualization, tag autocomplete UI, credential management, content-hash duplicate detection, source plugins, or adapters beyond Danbooru. These are follow-up milestones, not implied capabilities.
