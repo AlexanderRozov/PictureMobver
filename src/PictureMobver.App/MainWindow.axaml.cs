@@ -24,7 +24,7 @@ public sealed partial class MainWindow : Window
 {
     private const int ScanBatchSize = 128;
     private const int MaxGalleryPreviewItems = 100;
-    private const int GalleryThumbnailConcurrency = 4;
+    private const int GalleryThumbnailConcurrency = 8;
     private readonly LocalFolderImageSourceProvider _sourceProvider = new();
     private readonly StreamImageCatalog _catalog;
     private readonly IImagePreviewProvider _previewProvider;
@@ -57,6 +57,7 @@ public sealed partial class MainWindow : Window
     private bool _gallerySearchInProgress;
     private bool _galleryDownloadRunning;
     private readonly List<string> _gallerySelectedTags = [];
+    private CancellationTokenSource? _galleryTagSuggestionCancellation;
 
     public MainWindow()
     {
@@ -87,6 +88,16 @@ public sealed partial class MainWindow : Window
             await SearchGalleryAsync(false);
         };
         GallerySearchBox.KeyDown += async (_, e) => { if (e.Key == Key.Enter) { e.Handled = true; await SearchGalleryAsync(true); } };
+        GalleryGoPageButton.Click += async (_, _) =>
+        {
+            if (!int.TryParse(GalleryPageInput.Text, out var page) || page < 1 || page > 100_000)
+            {
+                GalleryStatusLabel.Text = "Enter a page number from 1 to 100000";
+                return;
+            }
+            _galleryPage = page;
+            await SearchGalleryAsync(false);
+        };
         GalleryNextPageButton.Click += async (_, _) =>
         {
             if (!_galleryHasMore || _gallerySearchInProgress) return;
@@ -152,6 +163,7 @@ public sealed partial class MainWindow : Window
 
             _galleryHasMore = page.HasMore;
             GalleryPageLabel.Text = $"Page {_galleryPage}";
+            GalleryPageInput.Text = _galleryPage.ToString();
             GalleryMetadataLabel.Text = $"{_galleryPosts.Count} posts · query: {(string.IsNullOrWhiteSpace(query) ? "(all)" : query)}";
             GalleryStatusLabel.Text = $"Page {_galleryPage} · {_galleryPosts.Count} results";
             GalleryPreviousPageButton.IsEnabled = _galleryPage > 1;
@@ -164,6 +176,7 @@ public sealed partial class MainWindow : Window
             GalleryStatusLabel.Text = $"Search failed: {ex.Message}";
             if (!resetPage && _galleryPage > 1) _galleryPage--;
             GalleryPageLabel.Text = $"Page {_galleryPage}";
+            GalleryPageInput.Text = _galleryPage.ToString();
             GalleryPreviousPageButton.IsEnabled = _galleryPage > 1;
         }
         finally
@@ -203,6 +216,10 @@ public sealed partial class MainWindow : Window
 
     private async Task RefreshGalleryTagSuggestionsAsync()
     {
+        _galleryTagSuggestionCancellation?.Cancel();
+        _galleryTagSuggestionCancellation?.Dispose();
+        _galleryTagSuggestionCancellation = null;
+
         var prefix = GalleryTagInput.Text?.Trim() ?? string.Empty;
         if (prefix.Length < 2)
         {
@@ -210,13 +227,22 @@ public sealed partial class MainWindow : Window
             GalleryTagSuggestions.ItemsSource = null;
             return;
         }
+
+        var cancellation = new CancellationTokenSource();
+        _galleryTagSuggestionCancellation = cancellation;
+        var token = cancellation.Token;
         try
         {
-            var suggestions = await _danbooruProvider.SuggestTagsAsync(prefix);
-            if (!string.Equals(GalleryTagInput.Text?.Trim(), prefix, StringComparison.Ordinal)) return;
+            await Task.Delay(250, token);
+            var suggestions = await _danbooruProvider.SuggestTagsAsync(prefix, token);
+            if (token.IsCancellationRequested ||
+                !string.Equals(GalleryTagInput.Text?.Trim(), prefix, StringComparison.Ordinal))
+                return;
+
             GalleryTagSuggestions.ItemsSource = suggestions;
             GalleryTagSuggestions.IsVisible = suggestions.Count > 0;
         }
+        catch (OperationCanceledException) { }
         catch { GalleryTagSuggestions.IsVisible = false; }
     }
 
