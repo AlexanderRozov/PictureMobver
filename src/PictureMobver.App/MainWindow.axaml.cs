@@ -268,7 +268,7 @@ public sealed partial class MainWindow : Window
 
     private static string GetContentType(string extension) => extension.ToLowerInvariant() switch
     {
-        ".png" => "image/png", ".jpg" or ".jpeg" => "image/jpeg", ".gif" => "image/gif", ".webp" => "image/webp", _ => "application/octet-stream"
+        ".png" => "image/png", ".jpg" or ".jpeg" or ".jpe" or ".jfif" => "image/jpeg", ".gif" => "image/gif", ".webp" => "image/webp", ".bmp" or ".dib" => "image/bmp", ".ico" => "image/x-icon", ".wbmp" => "image/vnd.wap.wbmp", _ => "application/octet-stream"
     };
 
 
