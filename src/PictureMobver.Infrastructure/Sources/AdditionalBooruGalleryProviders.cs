@@ -426,3 +426,133 @@ public sealed class YandereGalleryProvider(HttpClient? client = null)
             .Where(x => !string.IsNullOrWhiteSpace(x)).Distinct(StringComparer.OrdinalIgnoreCase).Take(12).ToArray()!;
     }
 }
+
+
+/// <summary>
+/// E-Hentai HTML gallery provider. Search results represent galleries; downloading a queued
+/// gallery enumerates its image pages and stores every image in a dedicated subdirectory.
+/// Login-only ExHentai galleries are not supported by this public provider.
+/// </summary>
+public sealed class EHentaiGalleryProvider(HttpClient? client = null)
+    : BooruGalleryProviderBase("e-hentai", "E-Hentai", "https://e-hentai.org", client)
+{
+    protected override void ConfigureRequest(HttpRequestMessage request)
+    {
+        request.Headers.Referrer = BaseUri;
+        request.Headers.TryAddWithoutValidation("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8");
+    }
+
+    public override async Task<GallerySearchPage> SearchAsync(GallerySearchRequest request, CancellationToken cancellationToken = default)
+    {
+        var page = Math.Max(1, request.Page);
+        var query = Uri.EscapeDataString(request.Tags ?? string.Empty);
+        var html = await GetTextAsync($"/?page={page - 1}&f_cats=0&f_search={query}", cancellationToken);
+        var results = new List<GalleryPost>();
+
+        foreach (System.Text.RegularExpressions.Match match in System.Text.RegularExpressions.Regex.Matches(
+            html,
+            "<tr[^>]*>(?<row>.*?href=\"(?<url>https?://[^\"]*/g/(?<id>\\d+)/(?<token>[^/\"]+)/?)[^\"]*\".*?</tr>",
+            System.Text.RegularExpressions.RegexOptions.Singleline | System.Text.RegularExpressions.RegexOptions.IgnoreCase))
+        {
+            var row = match.Groups["row"].Value;
+            if (!long.TryParse(match.Groups["id"].Value, out var id)) continue;
+            var galleryUrl = match.Groups["url"].Value;
+            var titleMatch = System.Text.RegularExpressions.Regex.Match(row,
+                "<[^>]*class=\"glink\"[^>]*>(?<title>.*?)</[^>]+>",
+                System.Text.RegularExpressions.RegexOptions.Singleline | System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+            var title = System.Net.WebUtility.HtmlDecode(System.Text.RegularExpressions.Regex.Replace(titleMatch.Groups["title"].Value, "<.*?>", string.Empty)).Trim();
+            if (string.IsNullOrWhiteSpace(title)) title = $"Gallery {id}";
+            var imageMatch = System.Text.RegularExpressions.Regex.Match(row,
+                "<img[^>]+(?:data-src|src)=\"(?<url>[^\"]+)\"",
+                System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+            var preview = imageMatch.Success ? System.Net.WebUtility.HtmlDecode(imageMatch.Groups["url"].Value) : galleryUrl;
+            var countMatch = System.Text.RegularExpressions.Regex.Match(row, @">(?<count>[0-9,]+) pages?</", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+            long? count = long.TryParse(countMatch.Groups["count"].Value.Replace(",", string.Empty), out var parsedCount) ? parsedCount : null;
+            results.Add(new GalleryPost(SourceId, id, preview, galleryUrl,
+                [title], null, null, null, "gallery", ".html"));
+        }
+
+        return new GallerySearchPage(results.Take(Math.Clamp(request.PageSize, 1, 25)).ToArray(), page, results.Count >= Math.Clamp(request.PageSize, 1, 25));
+    }
+
+    public override Task<IReadOnlyList<string>> SuggestTagsAsync(string prefix, CancellationToken cancellationToken = default) =>
+        Task.FromResult<IReadOnlyList<string>>([]);
+
+    public override Task<string> DownloadAsync(GalleryPost post, string destinationDirectory, CancellationToken cancellationToken = default) =>
+        DownloadWithProgressAsync(post, destinationDirectory, null, cancellationToken);
+
+    public override async Task<string> DownloadWithProgressAsync(
+        GalleryPost post, string destinationDirectory,
+        IProgress<GalleryDownloadProgress>? progress, CancellationToken cancellationToken = default)
+    {
+        var galleryDirectory = Path.Combine(destinationDirectory, $"e-hentai_{post.Id}");
+        Directory.CreateDirectory(galleryDirectory);
+        var firstPage = await GetTextAsync(post.FileUrl, cancellationToken);
+        var countMatch = System.Text.RegularExpressions.Regex.Match(firstPage, @">(?<count>[0-9,]+) pages?</", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+        var expectedCount = int.TryParse(countMatch.Groups["count"].Value.Replace(",", string.Empty), out var count) ? count : int.MaxValue;
+
+        var imagePageUrls = new List<string>();
+        for (var galleryPage = 0; galleryPage < 1000 && imagePageUrls.Count < expectedCount; galleryPage++)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var pageHtml = galleryPage == 0 ? firstPage : await GetTextAsync($"{post.FileUrl.TrimEnd('/')}/?p={galleryPage}", cancellationToken);
+            foreach (System.Text.RegularExpressions.Match link in System.Text.RegularExpressions.Regex.Matches(
+                pageHtml, "href=\"(?<url>https?://[^\"]+/s/[^\"]+)\"", System.Text.RegularExpressions.RegexOptions.IgnoreCase))
+            {
+                var url = System.Net.WebUtility.HtmlDecode(link.Groups["url"].Value);
+                if (!imagePageUrls.Contains(url, StringComparer.OrdinalIgnoreCase)) imagePageUrls.Add(url);
+            }
+            if (imagePageUrls.Count >= expectedCount || imagePageUrls.Count == 0) break;
+        }
+
+        if (imagePageUrls.Count == 0)
+            throw new InvalidDataException("E-Hentai gallery contains no accessible image pages.");
+
+        long totalBytes = 0;
+        var started = System.Diagnostics.Stopwatch.StartNew();
+        var downloaded = 0;
+        foreach (var imagePageUrl in imagePageUrls)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var imageHtml = await GetTextAsync(imagePageUrl, cancellationToken);
+            var sourceMatch = System.Text.RegularExpressions.Regex.Match(imageHtml,
+                "<img[^>]+id=\"img\"[^>]+src=\"(?<url>[^\"]+)\"|<img[^>]+src=\"(?<url2>[^\"]+)\"[^>]+id=\"img\"",
+                System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+            var imageUrl = sourceMatch.Groups["url"].Success ? sourceMatch.Groups["url"].Value : sourceMatch.Groups["url2"].Value;
+            if (string.IsNullOrWhiteSpace(imageUrl))
+                throw new InvalidDataException($"E-Hentai image URL was not found for {imagePageUrl}");
+
+            var uri = new Uri(System.Net.WebUtility.HtmlDecode(imageUrl), UriKind.Absolute);
+            var extension = Path.GetExtension(uri.AbsolutePath);
+            if (string.IsNullOrWhiteSpace(extension) || extension.Length > 8) extension = ".jpg";
+            var destination = Path.Combine(galleryDirectory, $"{downloaded + 1:0000}{extension}");
+            if (!File.Exists(destination))
+            {
+                var temporary = destination + ".part";
+                try
+                {
+                    await using var source = await OpenReadAsync(uri, cancellationToken);
+                    await using (var target = new FileStream(temporary, FileMode.Create, FileAccess.Write, FileShare.None, 128 * 1024, FileOptions.Asynchronous))
+                    {
+                        var buffer = new byte[128 * 1024];
+                        int read;
+                        while ((read = await source.ReadAsync(buffer, cancellationToken)) > 0)
+                        {
+                            await target.WriteAsync(buffer.AsMemory(0, read), cancellationToken);
+                            totalBytes += read;
+                            progress?.Report(new GalleryDownloadProgress(totalBytes, null,
+                                totalBytes / Math.Max(started.Elapsed.TotalSeconds, 0.001), SourceId, post.Id));
+                        }
+                    }
+                    File.Move(temporary, destination, overwrite: true);
+                }
+                finally { if (File.Exists(temporary)) File.Delete(temporary); }
+            }
+            downloaded++;
+        }
+
+        progress?.Report(new GalleryDownloadProgress(totalBytes, totalBytes,
+            totalBytes / Math.Max(started.Elapsed.TotalSeconds, 0.001), SourceId, post.Id, true));
+        return galleryDirectory;
+    }
+}
