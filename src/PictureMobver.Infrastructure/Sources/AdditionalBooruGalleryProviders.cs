@@ -491,6 +491,7 @@ public sealed class YandereGalleryProvider(HttpClient? client = null)
 public sealed class EHentaiGalleryProvider(HttpClient? client = null)
     : BooruGalleryProviderBase("e-hentai", "E-Hentai", "https://e-hentai.org", client)
 {
+    private readonly Dictionary<string, Dictionary<int, string>> _searchPageUrls = new(StringComparer.Ordinal);
     protected override void ConfigureRequest(HttpRequestMessage request)
     {
         request.Headers.Referrer = BaseUri;
@@ -504,7 +505,25 @@ public sealed class EHentaiGalleryProvider(HttpClient? client = null)
         var category = searchParts.FirstOrDefault(x => x.StartsWith("cats:", StringComparison.OrdinalIgnoreCase))?[5..] ?? "0";
         var search = string.Join(' ', searchParts.Where(x => !x.StartsWith("cats:", StringComparison.OrdinalIgnoreCase)));
         var query = Uri.EscapeDataString(search);
-        var html = await GetTextAsync($"/?page={page - 1}&f_cats={Uri.EscapeDataString(category)}&f_search={query}", cancellationToken);
+        var searchKey = $"{category}|{search}";
+        var firstUrl = $"/?f_cats={Uri.EscapeDataString(category)}&f_search={query}";
+        if (!_searchPageUrls.TryGetValue(searchKey, out var pageUrls))
+            _searchPageUrls[searchKey] = pageUrls = new Dictionary<int, string> { [1] = firstUrl };
+
+        var html = string.Empty;
+        var currentUrl = firstUrl;
+        for (var currentPage = 1; currentPage <= page; currentPage++)
+        {
+            if (pageUrls.TryGetValue(currentPage, out var cachedUrl)) currentUrl = cachedUrl;
+            html = await GetTextAsync(currentUrl, cancellationToken);
+            if (currentPage == page) break;
+            var next = System.Text.RegularExpressions.Regex.Match(html,
+                "<a[^>]+id=\\"unext\\"[^>]+href=\\"(?<url>[^\\"]+)\\"",
+                System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+            if (!next.Success) return new GallerySearchPage([], page, false);
+            currentUrl = new Uri(BaseUri, System.Net.WebUtility.HtmlDecode(next.Groups["url"].Value)).AbsoluteUri;
+            pageUrls[currentPage + 1] = currentUrl;
+        }
         var results = new List<GalleryPost>();
 
         foreach (System.Text.RegularExpressions.Match match in System.Text.RegularExpressions.Regex.Matches(
@@ -528,7 +547,9 @@ public sealed class EHentaiGalleryProvider(HttpClient? client = null)
                 [title], null, null, null, "gallery", ".html"));
         }
 
-        return new GallerySearchPage(results.Take(Math.Clamp(request.PageSize, 1, 25)).ToArray(), page, results.Count >= Math.Clamp(request.PageSize, 1, 25));
+        var hasNextPage = System.Text.RegularExpressions.Regex.IsMatch(html,
+            "<a[^>]+id=\\"unext\\"[^>]+href=", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+        return new GallerySearchPage(results.Take(Math.Clamp(request.PageSize, 1, 25)).ToArray(), page, hasNextPage);
     }
 
     public override Task<IReadOnlyList<string>> SuggestTagsAsync(string prefix, CancellationToken cancellationToken = default) =>
