@@ -63,6 +63,8 @@ public sealed partial class MainWindow : Window
         InitializeComponent();
         _catalog = new StreamImageCatalog(new ImageSourceProviderRegistry([_sourceProvider]));
         _galleryProviders = new GallerySourceProviderRegistry([_danbooruProvider]);
+        _galleryPreviewClient.DefaultRequestHeaders.UserAgent.ParseAdd("Mozilla/5.0 (compatible; PictureMobver/0.1; +https://github.com/AlexanderRozov/PictureMobver)");
+        _galleryPreviewClient.DefaultRequestHeaders.Accept.ParseAdd("image/avif,image/webp,image/apng,image/*,*/*;q=0.8");
         _previewProvider = new CachedImagePreviewProvider(new SkiaImagePreviewProvider(_sourceProvider, maxConcurrentDecodes: 2));
         ImageList.ItemsSource = _images;
         GalleryResultsList.ItemsSource = _galleryPosts;
