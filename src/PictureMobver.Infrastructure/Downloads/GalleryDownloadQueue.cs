@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -33,7 +34,7 @@ public sealed class GalleryDownloadQueue
     private readonly string? _legacyJsonPath;
     private readonly string _connectionString;
     private readonly SemaphoreSlim _gate = new(1, 1);
-    private readonly Dictionary<(string SourceId, long PostId), GalleryDownloadQueueItem> _items = [];
+    private readonly ConcurrentDictionary<(string SourceId, long PostId), GalleryDownloadQueueItem> _items = new();
     private readonly Dictionary<string, Queue<(string SourceId, long PostId)>> _pendingBySource = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, string> _contentHashPaths = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, AdaptiveConcurrencyController> _controllers = new(StringComparer.OrdinalIgnoreCase);
@@ -242,7 +243,7 @@ public sealed class GalleryDownloadQueue
                 command.Parameters.AddWithValue("$source", key.SourceId);
                 command.Parameters.AddWithValue("$id", key.PostId);
                 removed += await command.ExecuteNonQueryAsync(cancellationToken);
-                _items.Remove(key);
+                _items.TryRemove(key, out _);
             }
             await transaction.CommitAsync(cancellationToken);
             return removed;
@@ -263,7 +264,7 @@ public sealed class GalleryDownloadQueue
             var removed = await command.ExecuteNonQueryAsync(cancellationToken);
             foreach (var key in _items.Where(x => x.Value.Status != GalleryDownloadStatus.Downloading)
                          .Select(x => x.Key).ToArray())
-                _items.Remove(key);
+                _items.TryRemove(key, out _);
             _pendingBySource.Clear();
             await using var optimize = connection.CreateCommand();
             optimize.CommandText = "PRAGMA optimize;";
