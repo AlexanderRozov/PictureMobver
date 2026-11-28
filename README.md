@@ -1,1 +1,67 @@
 # PictureMobver
+
+A dark, cross-platform image triage and sorting desktop application built with C# / .NET 10, Avalonia UI and SkiaSharp. The architecture is provider-based so local folders are only the first source implementation.
+
+## Current capabilities
+- Windows, Linux and macOS desktop target.
+- Streaming recursive folder enumeration in batches; the UI can show the first image before the entire folder has been scanned.
+- PNG, JPG/JPEG, GIF and WebP discovery and preview.
+- User-configured destination folders with one-click sort buttons.
+- Configurable Move / Copy operation with collision-safe destination names.
+- Previous / Skip navigation and one-step Undo.
+- Preview decode bounded to 2560x1600 instead of decoding the full original into the UI bitmap.
+- At most two concurrent decodes, byte-budgeted 128 MiB LRU preview cache and adjacent-image prefetch.
+- Core file operations covered by xUnit tests.
+
+GIF preview currently displays a decoded frame; animated playback is not implemented. The current UI is an incremental migration step: the source provider and preview services are separated, but the window still owns some orchestration. The next architecture milestone is a complete MVVM/Application-layer split and a bounded thumbnail-grid pipeline.
+
+## Architecture
+- `PictureMobver.Core`: provider contracts, provider-neutral image metadata, sorting primitives and paging.
+- `PictureMobver.Application`: provider registry and image-catalog use case.
+- `PictureMobver.Infrastructure`: local-folder provider, SkiaSharp preview decoder and byte-bounded LRU cache.
+- `PictureMobver.App`: Avalonia presentation layer.
+- `tests/PictureMobver.Core.Tests`: file sorting and streaming-page tests.
+- `tests/PictureMobver.Infrastructure.Tests`: local source discovery and LRU cache tests.
+- `docs/Architecture.md`: dependency rules, performance strategy and external-source extension points.
+
+## Add a source provider
+Implement `IImageSourceProvider` in Infrastructure. A provider exposes stable IDs, streams image assets with cancellation, and opens image bytes. Future Gelbooru, Twitter/X, Pixiv, local archive, NAS or other gallery providers can implement the same contract. Authentication, rate limits, API cursors, retries and download caching stay inside the provider/infrastructure layer; the UI and Core should not know provider-specific APIs.
+
+## Build
+Requires the .NET 10 SDK and native AOT toolchain for the target OS.
+
+```sh
+dotnet restore PictureMobver.sln
+dotnet build PictureMobver.sln -c Release
+dotnet run --project src/PictureMobver.App
+dotnet test PictureMobver.sln -c Release
+```
+
+## Native AOT publish
+Publish separately on each target OS:
+```sh
+dotnet publish src/PictureMobver.App -c Release -r win-x64
+dotnet publish src/PictureMobver.App -c Release -r linux-x64
+dotnet publish src/PictureMobver.App -c Release -r osx-arm64
+```
+Use `osx-x64` for Intel Macs. AOT compilation must be performed with the target platform's native toolchain.
+
+## Performance design
+- Stream directory enumeration; do not sort/materialize the full directory before first paint.
+- Batch UI collection updates (128 entries per batch).
+- Virtualize large lists/grids.
+- Bound decode concurrency and decoded-memory usage.
+- Decode to viewport-sized previews; never retain full-resolution originals for navigation.
+- Prefetch only adjacent items and cancel stale work on selection changes.
+- Key caches by asset identity, size, modification time and preview dimensions.
+- Keep remote API concerns out of Core and Presentation.
+
+## Roadmap
+1. Complete MVVM + Application use-case layer; remove orchestration from MainWindow.
+2. Virtualized thumbnail grid backed by a bounded producer/consumer pipeline.
+3. Persistent settings, operation journal and multi-step undo.
+4. Animated GIF/WebP playback, metadata, EXIF orientation and color management.
+5. Provider adapters (Gelbooru first, then Twitter/X subject to API/authentication constraints).
+6. Performance benchmarks with 10k, 50k and 100k item synthetic catalogs.
+
+Review Avalonia, SkiaSharp and native dependency licenses before redistribution.
