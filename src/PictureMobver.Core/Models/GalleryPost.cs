@@ -25,4 +25,6 @@ public sealed record GallerySearchPage(
     IReadOnlyList<GalleryPost> Posts,
     int Page,
     bool HasMore,
-    long? TotalCount = null);
+    long? TotalCount = null,
+    bool IsTotalCountExact = true,
+    int? TotalPages = null);
