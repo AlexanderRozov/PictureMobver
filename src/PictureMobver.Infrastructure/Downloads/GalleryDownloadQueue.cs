@@ -145,6 +145,18 @@ public sealed class GalleryDownloadQueue
 
     public async Task ProcessPendingAsync(IGallerySourceProvider provider, CancellationToken cancellationToken = default, IProgress<GalleryDownloadProgress>? progress = null)
     {
+        // A small fixed worker pool keeps the UI responsive while avoiding an aggressive
+        // burst against public booru APIs. Per-provider HTTP handlers still enforce connection limits.
+        const int workerCount = 3;
+        await Task.WhenAll(Enumerable.Range(0, workerCount)
+            .Select(_ => ProcessPendingWorkerAsync(provider, cancellationToken, progress)));
+    }
+
+    private async Task ProcessPendingWorkerAsync(
+        IGallerySourceProvider provider,
+        CancellationToken cancellationToken,
+        IProgress<GalleryDownloadProgress>? progress)
+    {
         while (true)
         {
             GalleryDownloadQueueItem? item;
@@ -165,6 +177,7 @@ public sealed class GalleryDownloadQueue
                 var path = provider is IGalleryProgressSourceProvider progressProvider
                     ? await progressProvider.DownloadWithProgressAsync(item.Post, item.DestinationDirectory, progress, cancellationToken)
                     : await provider.DownloadAsync(item.Post, item.DestinationDirectory, cancellationToken);
+
                 var hash = await ComputeSha256Async(path, cancellationToken);
                 string finalPath = path;
                 await _gate.WaitAsync(cancellationToken);
@@ -195,6 +208,7 @@ public sealed class GalleryDownloadQueue
                     await SaveUnsafeAsync(cancellationToken);
                 }
                 finally { _gate.Release(); }
+
                 progress?.Report(new GalleryDownloadProgress(item.Post.FileSize ?? 0, item.Post.FileSize, 0, item.SourceId, item.PostId, true));
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -204,7 +218,7 @@ public sealed class GalleryDownloadQueue
             }
             catch (Exception ex)
             {
-                await UpdateAsync(item, x => x with { Status = GalleryDownloadStatus.Failed, Error = ex.Message }, cancellationToken);
+                await UpdateAsync(item, x => x with { Status = GalleryDownloadStatus.Failed, Error = ex.Message }, CancellationToken.None);
             }
         }
     }
