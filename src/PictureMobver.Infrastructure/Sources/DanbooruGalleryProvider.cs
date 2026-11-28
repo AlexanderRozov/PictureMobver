@@ -337,7 +337,8 @@ public sealed class DanbooruGalleryProvider : IGallerySourceProvider, IDisposabl
                 var colon = token.IndexOf(':');
                 if (colon <= 0) return false;
                 var field = token[..colon].ToLowerInvariant();
-                return field is "order" or not ("rating" or "id" or "width" or "height" or "filesize" or "file_size");
+                return field == "order" ||
+                       field is not ("rating" or "id" or "width" or "height" or "filesize" or "file_size");
             }));
             var sourceQuery = string.Join(' ', sourceTerms.Distinct(StringComparer.OrdinalIgnoreCase));
 
