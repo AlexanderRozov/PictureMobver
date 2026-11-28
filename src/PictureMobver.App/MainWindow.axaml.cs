@@ -1,5 +1,6 @@
 using System.Collections.ObjectModel;
 using System.Runtime.InteropServices;
+using System.Text.RegularExpressions;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media.Imaging;
@@ -25,6 +26,7 @@ public sealed partial class MainWindow : Window
     private readonly IImagePreviewProvider _previewProvider;
     private readonly FileSortService _sorter = new();
     private readonly ObservableCollection<ImageFile> _images = [];
+    private readonly ObservableCollection<ImageFile> _visibleImages = [];
     private readonly List<SortDestination> _destinations = [];
     private readonly Stack<SortOperation> _undo = new();
     private WriteableBitmap? _bitmap;
@@ -40,7 +42,9 @@ public sealed partial class MainWindow : Window
         InitializeComponent();
         _catalog = new StreamImageCatalog(new ImageSourceProviderRegistry([_sourceProvider]));
         _previewProvider = new CachedImagePreviewProvider(new SkiaImagePreviewProvider(_sourceProvider, maxConcurrentDecodes: 2));
-        ImageList.ItemsSource = _images;
+        ImageList.ItemsSource = _visibleImages;
+        SearchBox.TextChanged += (_, _) => ApplySearchFilter();
+        ListSizeSlider.ValueChanged += (_, e) => ImageList.FontSize = 10 + (e.NewValue - 32) / 72 * 6;
         OpenSourceButton.Click += async (_, _) => await ChooseSource();
         RescanButton.Click += async (_, _) => await Scan();
         AddDestinationButton.Click += async (_, _) => await AddDestination();
@@ -49,10 +53,14 @@ public sealed partial class MainWindow : Window
         UndoButton.Click += async (_, _) => await Undo();
         ImageList.SelectionChanged += async (_, _) =>
         {
-            if (ImageList.SelectedIndex >= 0 && ImageList.SelectedIndex != _index)
+            if (ImageList.SelectedItem is ImageFile selected)
             {
-                _index = ImageList.SelectedIndex;
-                await ShowImage();
+                var sourceIndex = _images.IndexOf(selected);
+                if (sourceIndex >= 0 && sourceIndex != _index)
+                {
+                    _index = sourceIndex;
+                    await ShowImage();
+                }
             }
         };
         UpdateControls();
@@ -91,7 +99,9 @@ public sealed partial class MainWindow : Window
         var token = _scanCancellation.Token;
         _previewCancellation?.Cancel();
         _images.Clear();
+        _visibleImages.Clear();
         _index = 0;
+        VisibleCountLabel.Text = "0 / 0";
         ClearPreview();
         QueueLabel.Text = "Scanning…";
         StatusLabel.Text = "Enumerating images…";
@@ -140,12 +150,7 @@ public sealed partial class MainWindow : Window
         var wasEmpty = _images.Count == 0;
         foreach (var image in batch) _images.Add(image);
         QueueLabel.Text = $"{_images.Count:N0} images loaded…";
-        if (wasEmpty && _images.Count > 0)
-        {
-            _index = 0;
-            ImageList.SelectedIndex = 0;
-            _ = ShowImage();
-        }
+        ApplySearchFilter();
     }
 
     private async Task SortCurrent(SortDestination destination)
@@ -170,7 +175,7 @@ public sealed partial class MainWindow : Window
 
             QueueLabel.Text = $"{_images.Count:N0} images remaining";
             if (_images.Count == 0) ClearPreview();
-            else { ImageList.SelectedIndex = _index; _ = ShowImage(); }
+            else ApplySearchFilter();
             StatusLabel.Text = $"{mode}: {item.FileName} → {destination.Name}";
         }
         catch (Exception ex) { StatusLabel.Text = $"Sort failed: {ex.Message}"; }
@@ -201,8 +206,7 @@ public sealed partial class MainWindow : Window
                 _images.Insert(Math.Clamp(_index, 0, _images.Count), new ImageFile(operation.SourcePath, info.Length, info.LastWriteTimeUtc));
             }
             _index = Math.Clamp(_index, 0, Math.Max(0, _images.Count - 1));
-            ImageList.SelectedIndex = _index;
-            _ = ShowImage();
+            ApplySearchFilter();
             StatusLabel.Text = "Last operation undone";
         }
         catch (Exception ex) { StatusLabel.Text = $"Undo failed: {ex.Message}"; }
@@ -234,7 +238,7 @@ public sealed partial class MainWindow : Window
             _ = PrefetchAdjacentAsync(_index - 1, token);
         }
         catch (OperationCanceledException) { }
-        catch (Exception ex) { ClearPreview(); StatusLabel.Text = $"Preview failed: {ex.Message}"; }
+        catch (Exception ex) { ClearPreview(); StatusLabel.Text = $"Preview failed [{Path.GetExtension(item.FullPath)}]: {ex.Message}"; }
         UpdateControls();
     }
 
@@ -264,6 +268,87 @@ public sealed partial class MainWindow : Window
     {
         ".png" => "image/png", ".jpg" or ".jpeg" => "image/jpeg", ".gif" => "image/gif", ".webp" => "image/webp", _ => "application/octet-stream"
     };
+
+
+    private void ApplySearchFilter()
+    {
+        var previous = ImageList.SelectedItem as ImageFile;
+        var query = SearchBox.Text?.Trim() ?? string.Empty;
+        try
+        {
+            var predicates = BuildSearchPredicates(query);
+            _visibleImages.Clear();
+            foreach (var image in _images)
+                if (predicates.All(predicate => predicate(image)))
+                    _visibleImages.Add(image);
+
+            VisibleCountLabel.Text = $"{_visibleImages.Count:N0} / {_images.Count:N0}";
+            QueueLabel.Text = $"{_visibleImages.Count:N0} visible · {_images.Count:N0} total";
+
+            var current = _images.Count > 0 && _index >= 0 && _index < _images.Count ? _images[_index] : null;
+            var selected = current is not null && _visibleImages.Contains(current) ? current : _visibleImages.FirstOrDefault();
+            if (selected is null)
+            {
+                ImageList.SelectedIndex = -1;
+                ClearPreview();
+                return;
+            }
+
+            _index = _images.IndexOf(selected);
+            ImageList.SelectedItem = selected;
+            if (!ReferenceEquals(previous, selected)) _ = ShowImage();
+            if (!string.IsNullOrWhiteSpace(query)) StatusLabel.Text = $"Filter: {_visibleImages.Count:N0} matches";
+        }
+        catch (ArgumentException ex) { StatusLabel.Text = $"Invalid search expression: {ex.Message}"; }
+        catch (RegexMatchTimeoutException) { StatusLabel.Text = "Search regex timed out (100 ms limit)"; }
+        UpdateControls();
+    }
+
+    private static List<Func<ImageFile, bool>> BuildSearchPredicates(string query)
+    {
+        var predicates = new List<Func<ImageFile, bool>>();
+        if (string.IsNullOrWhiteSpace(query)) return predicates;
+
+        foreach (var rawToken in query.Split(' ', StringSplitOptions.RemoveEmptyEntries))
+        {
+            var token = rawToken.Trim('"');
+            if (token.StartsWith("re:", StringComparison.OrdinalIgnoreCase))
+            {
+                var regex = new Regex(token[3..], RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(100));
+                predicates.Add(file => regex.IsMatch(file.FileName) || regex.IsMatch(file.FullPath));
+            }
+            else if (token.Length >= 2 && token[0] == '/' && token[^1] == '/')
+            {
+                var regex = new Regex(token[1..^1], RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(100));
+                predicates.Add(file => regex.IsMatch(file.FileName) || regex.IsMatch(file.FullPath));
+            }
+            else if (token.StartsWith("ext:", StringComparison.OrdinalIgnoreCase) ||
+                     token.StartsWith("*.", StringComparison.Ordinal) ||
+                     (token.StartsWith('.') && token.Length > 1))
+            {
+                var extension = token.StartsWith("ext:", StringComparison.OrdinalIgnoreCase) ? token[4..] : token.TrimStart('*');
+                extension = extension.StartsWith('.') ? extension : "." + extension;
+                predicates.Add(file => string.Equals(file.Extension, extension, StringComparison.OrdinalIgnoreCase));
+            }
+            else if (token.StartsWith("name:", StringComparison.OrdinalIgnoreCase))
+            {
+                var value = token[5..];
+                predicates.Add(file => file.FileName.Contains(value, StringComparison.OrdinalIgnoreCase));
+            }
+            else if (token.StartsWith("path:", StringComparison.OrdinalIgnoreCase))
+            {
+                var value = token[5..];
+                predicates.Add(file => file.FullPath.Contains(value, StringComparison.OrdinalIgnoreCase));
+            }
+            else
+            {
+                predicates.Add(file => file.FileName.Contains(token, StringComparison.OrdinalIgnoreCase) ||
+                                        file.Extension.Contains(token, StringComparison.OrdinalIgnoreCase) ||
+                                        file.FullPath.Contains(token, StringComparison.OrdinalIgnoreCase));
+            }
+        }
+        return predicates;
+    }
 
     private void ClearPreview()
     {
