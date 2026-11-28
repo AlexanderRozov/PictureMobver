@@ -217,6 +217,43 @@ public sealed class GalleryBrowserTests
     }
 
     [Fact]
+    public async Task EHentaiProvider_DownloadsGalleryImagesIntoDedicatedFolder()
+    {
+        const string galleryHtml = """
+        <div class="gdtm"><a href="/s/pageToken/123-0"><img src="https://ehgt.org/thumb.jpg" /></a></div>
+        """;
+        const string imageHtml = """
+        <html><body><img id="img" src="https://images.example.test/original.jpg" /></body></html>
+        """;
+        var directory = Path.Combine(Path.GetTempPath(), "PictureMobverTests", Guid.NewGuid().ToString("N"));
+        using var client = new HttpClient(new StubHandler(request =>
+        {
+            var uri = request.RequestUri!;
+            if (uri.Host == "images.example.test")
+                return new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent([1, 2, 3, 4]) };
+            if (uri.AbsolutePath.StartsWith("/s/", StringComparison.Ordinal))
+                return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(imageHtml, Encoding.UTF8, "text/html") };
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(galleryHtml, Encoding.UTF8, "text/html") };
+        }));
+        using var provider = new EHentaiGalleryProvider(client);
+        var post = new GalleryPost("e-hentai", 123, "https://ehgt.org/thumb.jpg",
+            "https://e-hentai.org/g/123/token/", ["Sample gallery"], null, null, null, "gallery", ".html");
+
+        try
+        {
+            var path = await provider.DownloadAsync(post, directory);
+            Assert.True(Directory.Exists(path));
+            var image = Assert.Single(Directory.GetFiles(path));
+            Assert.EndsWith("0001.jpg", image);
+            Assert.Equal(new byte[] { 1, 2, 3, 4 }, await File.ReadAllBytesAsync(image));
+        }
+        finally
+        {
+            if (Directory.Exists(directory)) Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [Fact]
     public async Task DownloadQueue_CanRemoveSelectedAndClearPendingItems()
     {
         var directory = Path.Combine(Path.GetTempPath(), "PictureMobverTests", Guid.NewGuid().ToString("N"));
