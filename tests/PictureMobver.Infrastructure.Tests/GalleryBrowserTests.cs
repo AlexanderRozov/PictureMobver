@@ -180,7 +180,7 @@ public sealed class GalleryBrowserTests
                 return new HttpResponseMessage(HttpStatusCode.OK)
                 {
                     Content = new StringContent(
-                        """<a id="image" href="https://img.example.test/images/original.png"><img src="https://img.example.test/sample.png" /></a>""",
+                        """<a id="image" href="//img.example.test/images/original.png"><img src="https://img.example.test/sample.png" /></a>""",
                         Encoding.UTF8, "text/html")
                 };
             if (url.EndsWith("/original.png", StringComparison.Ordinal))
