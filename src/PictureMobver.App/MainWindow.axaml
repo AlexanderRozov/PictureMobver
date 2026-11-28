@@ -9,7 +9,7 @@
     <Border Grid.Row="0" Grid.ColumnSpan="5" Background="#202329" Padding="16,12">
       <Grid ColumnDefinitions="*,Auto,Auto,Auto">
         <StackPanel Spacing="3">
-          <TextBlock Text="PICTUREMOBVER" FontSize="17" FontWeight="Bold"/>
+          <TextBlock Text="PICTUREMOBVER · LOCAL BROWSER" FontSize="17" FontWeight="Bold"/>
           <TextBlock x:Name="SourceLabel" Text="Select source folder" Foreground="#9299A6" FontSize="11"
                      TextTrimming="CharacterEllipsis" MaxWidth="850"/>
         </StackPanel>
@@ -104,7 +104,7 @@
     <!-- Footer -->
     <Border Grid.Row="2" Grid.ColumnSpan="5" Background="#202329" Padding="14,8">
       <Grid ColumnDefinitions="*,Auto">
-        <TextBlock Text="PictureMobver · local image sorting workspace" Foreground="#727B8A" FontSize="10"/>
+        <TextBlock Text="PictureMobver · Local Browser" Foreground="#727B8A" FontSize="10"/>
         <TextBlock x:Name="FooterCountLabel" Grid.Column="1" Text="0 / 0" Foreground="#9299A6" FontSize="10"/>
       </Grid>
     </Border>
