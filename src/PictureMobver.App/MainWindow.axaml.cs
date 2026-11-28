@@ -86,8 +86,9 @@ public sealed partial class MainWindow : Window
         GalleryPreviousPageButton.Click += async (_, _) =>
         {
             if (_galleryPage <= 1 || _gallerySearchInProgress) return;
+            var previousPage = _galleryPage;
             _galleryPage--;
-            await SearchGalleryAsync(false);
+            await SearchGalleryAsync(false, previousPage);
         };
         GallerySearchBox.KeyDown += async (_, e) => { if (e.Key == Key.Enter) { e.Handled = true; await SearchGalleryAsync(true); } };
         GalleryGoPageButton.Click += async (_, _) =>
@@ -97,14 +98,16 @@ public sealed partial class MainWindow : Window
                 GalleryStatusLabel.Text = "Enter a page number from 1 to 100000";
                 return;
             }
+            var previousPage = _galleryPage;
             _galleryPage = page;
-            await SearchGalleryAsync(false);
+            await SearchGalleryAsync(false, previousPage);
         };
         GalleryNextPageButton.Click += async (_, _) =>
         {
             if (!_galleryHasMore || _gallerySearchInProgress) return;
+            var previousPage = _galleryPage;
             _galleryPage++;
-            await SearchGalleryAsync(false);
+            await SearchGalleryAsync(false, previousPage);
         };
         GalleryDestinationButton.Click += async (_, _) => await ChooseGalleryDestinationAsync();
         GalleryDownloadCurrentButton.Click += async (_, _) => await EnqueueSelectedGalleryPostAsync();
@@ -146,7 +149,7 @@ public sealed partial class MainWindow : Window
         return string.Join(' ', parts.Distinct(StringComparer.OrdinalIgnoreCase));
     }
 
-    private async Task SearchGalleryAsync(bool resetPage)
+    private async Task SearchGalleryAsync(bool resetPage, int? fallbackPage = null)
     {
         if (_gallerySearchInProgress) return;
         if (resetPage) _galleryPage = 1;
@@ -176,7 +179,7 @@ public sealed partial class MainWindow : Window
         catch (Exception ex)
         {
             GalleryStatusLabel.Text = $"Search failed: {ex.Message}";
-            if (!resetPage && _galleryPage > 1) _galleryPage--;
+            if (!resetPage && fallbackPage.HasValue) _galleryPage = fallbackPage.Value;
             GalleryPageLabel.Text = $"Page {_galleryPage}";
             GalleryPageInput.Text = _galleryPage.ToString();
             GalleryPreviousPageButton.IsEnabled = _galleryPage > 1;
