@@ -10,13 +10,11 @@ namespace PictureMobver.Infrastructure.Tests;
 /// </summary>
 public sealed class DanbooruLiveIntegrationTests
 {
-    private const string EnableVariable = "PICTUREMOBVER_RUN_LIVE_GALLERY_TESTS";
     private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(45);
 
     [LiveGalleryFact]
     public async Task LiveApi_ConnectsAndReturnsPostsForKnownTag()
     {
-
         using var client = CreateClient();
         using var provider = new DanbooruGalleryProvider(client);
         using var timeout = new CancellationTokenSource(Timeout);
@@ -39,8 +37,8 @@ public sealed class DanbooruLiveIntegrationTests
     [LiveGalleryFact]
     public async Task LiveApi_TagAutocompleteReturnsMatchingTags()
     {
-
-        using var provider = CreateProvider();
+        using var client = CreateClient();
+        using var provider = new DanbooruGalleryProvider(client);
         using var timeout = new CancellationTokenSource(Timeout);
 
         var tags = await provider.SuggestTagsAsync("blue_h", timeout.Token);
@@ -95,8 +93,6 @@ public sealed class DanbooruLiveIntegrationTests
         client.DefaultRequestHeaders.UserAgent.ParseAdd("PictureMobver/0.1 (live integration tests)");
         return client;
     }
-
-
 
     private static bool IsRecognizedImage(ReadOnlySpan<byte> bytes)
     {
