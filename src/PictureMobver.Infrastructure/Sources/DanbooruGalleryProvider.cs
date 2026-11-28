@@ -1,5 +1,6 @@
+using System.Collections.Concurrent;
+using System.Globalization;
 using System.Net;
-using System.Net.Http.Headers;
 using System.Text.Json;
 using PictureMobver.Core.Abstractions;
 using PictureMobver.Core.Models;
@@ -7,14 +8,19 @@ using PictureMobver.Core.Models;
 namespace PictureMobver.Infrastructure.Sources;
 
 /// <summary>
-/// Danbooru API adapter. Other booru engines should get dedicated adapters when their
-/// response fields, pagination or authentication differ.
+/// Danbooru API adapter. The public API search is limited to two tag terms;
+/// remaining terms are applied locally, following the post-filter approach used by Grabber.
+/// Search pages are cached so navigating forward/backward does not repeat API calls.
 /// </summary>
 public sealed class DanbooruGalleryProvider : IGallerySourceProvider, IDisposable
 {
+    private const int ApiPageSize = 200;
+    private const int MaximumCachedPostsPerQuery = 10_000;
     private readonly HttpClient _httpClient;
     private readonly bool _ownsClient;
     private readonly Uri _baseUri;
+    private readonly SemaphoreSlim _searchGate = new(1, 1);
+    private readonly Dictionary<string, SearchState> _searchCache = new(StringComparer.OrdinalIgnoreCase);
 
     public DanbooruGalleryProvider(HttpClient? httpClient = null, string baseUrl = "https://danbooru.donmai.us")
     {
@@ -23,9 +29,16 @@ public sealed class DanbooruGalleryProvider : IGallerySourceProvider, IDisposabl
             throw new ArgumentException("Gallery source must use HTTPS.", nameof(baseUrl));
 
         _ownsClient = httpClient is null;
-        _httpClient = httpClient ?? new HttpClient { Timeout = TimeSpan.FromSeconds(45) };
+        _httpClient = httpClient ?? new HttpClient(new SocketsHttpHandler
+        {
+            AutomaticDecompression = DecompressionMethods.All,
+            MaxConnectionsPerServer = 12,
+            PooledConnectionLifetime = TimeSpan.FromMinutes(10),
+            PooledConnectionIdleTimeout = TimeSpan.FromMinutes(2)
+        }) { Timeout = TimeSpan.FromSeconds(30) };
+
         if (_httpClient.DefaultRequestHeaders.UserAgent.Count == 0)
-            _httpClient.DefaultRequestHeaders.UserAgent.ParseAdd("PictureMobver/0.1 (gallery browser)");
+            _httpClient.DefaultRequestHeaders.UserAgent.ParseAdd("PictureMobver/0.2 (gallery browser)");
     }
 
     public string SourceId => "danbooru";
@@ -33,10 +46,60 @@ public sealed class DanbooruGalleryProvider : IGallerySourceProvider, IDisposabl
 
     public async Task<GallerySearchPage> SearchAsync(GallerySearchRequest request, CancellationToken cancellationToken = default)
     {
-        var page = Math.Max(1, request.Page);
-        var limit = Math.Clamp(request.PageSize, 1, 200);
-        var query = $"posts.json?limit={limit}&page={page}&tags={Uri.EscapeDataString(request.Tags ?? string.Empty)}";
-        using var response = await _httpClient.GetAsync(new Uri(_baseUri, query), HttpCompletionOption.ResponseHeadersRead, cancellationToken);
+        var requestedPage = Math.Max(1, request.Page);
+        var pageSize = Math.Clamp(request.PageSize, 1, 200);
+        var parsed = ParsedQuery.Parse(request.Tags ?? string.Empty);
+        var cacheKey = parsed.NormalizedQuery;
+
+        await _searchGate.WaitAsync(cancellationToken);
+        try
+        {
+            if (!_searchCache.TryGetValue(cacheKey, out var state))
+            {
+                state = new SearchState(parsed.SourceQuery);
+                _searchCache[cacheKey] = state;
+            }
+
+            var requiredCount = (long)requestedPage * pageSize;
+            while (!state.Exhausted && state.Posts.Count < requiredCount &&
+                   state.Posts.Count < MaximumCachedPostsPerQuery)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var rawPosts = await FetchSourcePageAsync(state.SourceQuery, state.NextSourcePage, cancellationToken);
+                state.NextSourcePage++;
+
+                foreach (var post in rawPosts)
+                {
+                    if (parsed.Matches(post))
+                        state.Posts.Add(post);
+                }
+
+                if (rawPosts.Count < ApiPageSize)
+                    state.Exhausted = true;
+
+                if (rawPosts.Count == 0)
+                    state.Exhausted = true;
+            }
+
+            var skip = checked((requestedPage - 1) * pageSize);
+            var posts = state.Posts.Skip(skip).Take(pageSize).ToArray();
+            var hasMore = state.Posts.Count > skip + posts.Length ||
+                          (!state.Exhausted && state.Posts.Count < MaximumCachedPostsPerQuery);
+
+            return new GallerySearchPage(posts, requestedPage, hasMore);
+        }
+        finally
+        {
+            _searchGate.Release();
+        }
+    }
+
+    private async Task<IReadOnlyList<GalleryPost>> FetchSourcePageAsync(
+        string sourceQuery, int sourcePage, CancellationToken cancellationToken)
+    {
+        var query = $"posts.json?limit={ApiPageSize}&page={sourcePage}&tags={Uri.EscapeDataString(sourceQuery)}";
+        using var response = await _httpClient.GetAsync(
+            new Uri(_baseUri, query), HttpCompletionOption.ResponseHeadersRead, cancellationToken);
         await EnsureSuccessAsync(response, cancellationToken);
         await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
         using var document = await JsonDocument.ParseAsync(stream, cancellationToken: cancellationToken);
@@ -51,7 +114,7 @@ public sealed class DanbooruGalleryProvider : IGallerySourceProvider, IDisposabl
             if (post is not null) posts.Add(post);
         }
 
-        return new GallerySearchPage(posts, page, posts.Count == limit);
+        return posts;
     }
 
     public async Task<IReadOnlyList<string>> SuggestTagsAsync(string prefix, CancellationToken cancellationToken = default)
@@ -143,7 +206,7 @@ public sealed class DanbooruGalleryProvider : IGallerySourceProvider, IDisposabl
         return new GalleryPost(
             SourceId,
             id.Value,
-            previewUrl?.AbsoluteUri ?? absoluteFileUrl.AbsoluteUri,
+            previewUrl.AbsoluteUri,
             absoluteFileUrl.AbsoluteUri,
             tags,
             GetInt32(element, "image_width"),
@@ -196,6 +259,145 @@ public sealed class DanbooruGalleryProvider : IGallerySourceProvider, IDisposabl
     public void Dispose()
     {
         if (_ownsClient) _httpClient.Dispose();
+        _searchGate.Dispose();
+    }
+
+    private sealed class SearchState(string sourceQuery)
+    {
+        public string SourceQuery { get; } = sourceQuery;
+        public List<GalleryPost> Posts { get; } = [];
+        public int NextSourcePage { get; set; } = 1;
+        public bool Exhausted { get; set; }
+    }
+
+    private sealed class ParsedQuery
+    {
+        private readonly string[] _requiredTags;
+        private readonly string[] _excludedTags;
+        private readonly (string Field, string Operator, string Value)[] _filters;
+
+        private ParsedQuery(string normalizedQuery, string sourceQuery, string[] requiredTags,
+            string[] excludedTags, (string Field, string Operator, string Value)[] filters)
+        {
+            NormalizedQuery = normalizedQuery;
+            SourceQuery = sourceQuery;
+            _requiredTags = requiredTags;
+            _excludedTags = excludedTags;
+            _filters = filters;
+        }
+
+        public string NormalizedQuery { get; }
+        public string SourceQuery { get; }
+
+        public static ParsedQuery Parse(string query)
+        {
+            var tokens = query.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                .Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+            var required = new List<string>();
+            var excluded = new List<string>();
+            var filters = new List<(string Field, string Operator, string Value)>();
+
+            foreach (var token in tokens)
+            {
+                var value = token;
+                var negative = value.StartsWith('-', StringComparison.Ordinal);
+                if (negative) value = value[1..];
+                var colon = value.IndexOf(':');
+                if (colon > 0)
+                {
+                    var field = value[..colon].ToLowerInvariant();
+                    var expression = value[(colon + 1)..];
+                    var op = expression.StartsWith(">=", StringComparison.Ordinal) ? ">=" :
+                             expression.StartsWith("<=", StringComparison.Ordinal) ? "<=" :
+                             expression.StartsWith('>') ? ">" :
+                             expression.StartsWith('<') ? "<" : "=";
+                    var filterValue = op == "=" ? expression : expression[op.Length..];
+                    filters.Add((field, negative ? "!" + op : op, filterValue));
+                    continue;
+                }
+
+                if (negative) excluded.Add(value);
+                else required.Add(value);
+            }
+
+            // Danbooru's public search supports two tag terms. The rest are post-filtered locally.
+            var sourceTerms = tokens.Where(token =>
+            {
+                var value = token.StartsWith('-', StringComparison.Ordinal) ? token[1..] : token;
+                return !value.Contains(':');
+            }).Take(2).ToList();
+            sourceTerms.AddRange(tokens.Where(token => token.StartsWith("order:", StringComparison.OrdinalIgnoreCase)));
+            var sourceQuery = string.Join(' ', sourceTerms.Distinct(StringComparer.OrdinalIgnoreCase));
+
+            return new ParsedQuery(string.Join(' ', tokens), sourceQuery,
+                required.ToArray(), excluded.ToArray(), filters.ToArray());
+        }
+
+        public bool Matches(GalleryPost post)
+        {
+            foreach (var tag in _requiredTags)
+                if (!post.Tags.Contains(tag, StringComparer.OrdinalIgnoreCase)) return false;
+
+            foreach (var tag in _excludedTags)
+                if (post.Tags.Contains(tag, StringComparer.OrdinalIgnoreCase)) return false;
+
+            foreach (var (field, op, value) in _filters)
+            {
+                var negate = op.StartsWith('!');
+                var actualOperator = negate ? op[1..] : op;
+                var matches = field switch
+                {
+                    "rating" => MatchRating(post.Rating, value),
+                    "id" => MatchNumber(post.Id, actualOperator, value),
+                    "width" => post.Width is { } width && MatchNumber(width, actualOperator, value),
+                    "height" => post.Height is { } height && MatchNumber(height, actualOperator, value),
+                    "filesize" or "file_size" => post.FileSize is { } size && MatchNumber(size, actualOperator, value),
+                    "order" => true,
+                    _ => true
+                };
+                if (negate) matches = !matches;
+                if (!matches) return false;
+            }
+
+            return true;
+        }
+
+        private static bool MatchRating(string? rating, string value)
+        {
+            var expected = value.ToLowerInvariant() switch
+            {
+                "safe" or "general" => "g",
+                "s" => "s",
+                "questionable" or "q" => "q",
+                "explicit" or "e" => "e",
+                _ => value
+            };
+            if (value.Equals("safe", StringComparison.OrdinalIgnoreCase)) return rating is "g" or "s";
+            return string.Equals(rating, expected, StringComparison.OrdinalIgnoreCase);
+        }
+
+        private static bool MatchNumber(long actual, string op, string value)
+        {
+            var range = value.Split("..", StringSplitOptions.None);
+            if (range.Length == 2)
+            {
+                var lowerOk = !long.TryParse(range[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out var lower) || actual >= lower;
+                var upperOk = !long.TryParse(range[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out var upper) || actual <= upper;
+                return lowerOk && upperOk;
+            }
+
+            if (!long.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var expected))
+                return false;
+            return op switch
+            {
+                ">" => actual > expected,
+                ">=" => actual >= expected,
+                "<" => actual < expected,
+                "<=" => actual <= expected,
+                "!=" => actual != expected,
+                _ => actual == expected
+            };
+        }
     }
 
     private sealed class ResponseOwnedStream(Stream inner, HttpResponseMessage response) : Stream
