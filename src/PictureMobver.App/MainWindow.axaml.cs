@@ -147,7 +147,6 @@ public sealed partial class MainWindow : Window
 
     private void AppendBatch(IReadOnlyList<ImageFile> batch)
     {
-        var wasEmpty = _images.Count == 0;
         foreach (var image in batch) _images.Add(image);
         QueueLabel.Text = $"{_images.Count:N0} images loaded…";
         ApplySearchFilter();
@@ -184,9 +183,12 @@ public sealed partial class MainWindow : Window
 
     private void Navigate(int delta)
     {
-        if (_images.Count == 0) return;
-        _index = Math.Clamp(_index + delta, 0, _images.Count - 1);
-        ImageList.SelectedIndex = _index;
+        if (_visibleImages.Count == 0) return;
+        var visibleIndex = ImageList.SelectedItem is ImageFile selected ? _visibleImages.IndexOf(selected) : 0;
+        visibleIndex = Math.Clamp(visibleIndex + delta, 0, _visibleImages.Count - 1);
+        var next = _visibleImages[visibleIndex];
+        _index = _images.IndexOf(next);
+        ImageList.SelectedItem = next;
         _ = ShowImage();
     }
 
@@ -361,8 +363,9 @@ public sealed partial class MainWindow : Window
 
     private void UpdateControls()
     {
-        PreviousButton.IsEnabled = _images.Count > 0 && _index > 0;
-        SkipButton.IsEnabled = _images.Count > 0 && _index < _images.Count - 1;
+        var visibleIndex = ImageList.SelectedItem is ImageFile selected ? _visibleImages.IndexOf(selected) : -1;
+        PreviousButton.IsEnabled = visibleIndex > 0;
+        SkipButton.IsEnabled = visibleIndex >= 0 && visibleIndex < _visibleImages.Count - 1;
         UndoButton.IsEnabled = _undo.Count > 0 && !_sortInProgress;
         DestinationButtons.IsEnabled = !_sortInProgress;
         ImageList.IsEnabled = !_sortInProgress;
