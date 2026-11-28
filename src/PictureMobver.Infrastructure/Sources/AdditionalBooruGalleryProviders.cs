@@ -537,7 +537,18 @@ public sealed class EHentaiGalleryProvider(HttpClient? client = null)
     protected override void ConfigureRequest(HttpRequestMessage request)
     {
         request.Headers.Referrer = BaseUri;
+        request.Headers.UserAgent.Clear();
+        request.Headers.UserAgent.ParseAdd("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/124.0.0.0 Safari/537.36");
         request.Headers.TryAddWithoutValidation("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8");
+    }
+
+    private Uri ResolveSitePage(string value)
+    {
+        var uri = new Uri(BaseUri, value);
+        if (uri.Scheme != Uri.UriSchemeHttps ||
+            !uri.Host.Equals(BaseUri.Host, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException("E-Hentai returned an unexpected gallery page URL.");
+        return uri;
     }
 
     public override async Task<GallerySearchPage> SearchAsync(GallerySearchRequest request, CancellationToken cancellationToken = default)
@@ -563,7 +574,7 @@ public sealed class EHentaiGalleryProvider(HttpClient? client = null)
                 "<a[^>]+id=\\"unext\\"[^>]+href=\\"(?<url>[^\\"]+)\\"",
                 System.Text.RegularExpressions.RegexOptions.IgnoreCase);
             if (!next.Success) return new GallerySearchPage([], page, false);
-            currentUrl = new Uri(BaseUri, System.Net.WebUtility.HtmlDecode(next.Groups["url"].Value)).AbsoluteUri;
+            currentUrl = ResolveSitePage(System.Net.WebUtility.HtmlDecode(next.Groups["url"].Value)).AbsoluteUri;
             pageUrls[currentPage + 1] = currentUrl;
         }
         var results = new List<GalleryPost>();
@@ -575,7 +586,7 @@ public sealed class EHentaiGalleryProvider(HttpClient? client = null)
         {
             var row = match.Groups["row"].Value;
             if (!long.TryParse(match.Groups["id"].Value, out var id)) continue;
-            var galleryUrl = new Uri(BaseUri, match.Groups["url"].Value).AbsoluteUri;
+            var galleryUrl = ResolveSitePage(match.Groups["url"].Value).AbsoluteUri;
             var titleMatch = System.Text.RegularExpressions.Regex.Match(row,
                 "<[^>]*class=\"glink\"[^>]*>(?<title>.*?)</[^>]+>",
                 System.Text.RegularExpressions.RegexOptions.Singleline | System.Text.RegularExpressions.RegexOptions.IgnoreCase);
@@ -606,7 +617,8 @@ public sealed class EHentaiGalleryProvider(HttpClient? client = null)
     {
         var galleryDirectory = Path.Combine(destinationDirectory, $"e-hentai_{post.Id}");
         Directory.CreateDirectory(galleryDirectory);
-        var firstPage = await GetTextAsync(post.FileUrl, cancellationToken);
+        var galleryUrl = ResolveSitePage(post.FileUrl).AbsoluteUri;
+        var firstPage = await GetTextAsync(galleryUrl, cancellationToken);
         var countMatch = System.Text.RegularExpressions.Regex.Match(firstPage, @">(?<count>[0-9,]+) pages?</", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
         var expectedCount = int.TryParse(countMatch.Groups["count"].Value.Replace(",", string.Empty), out var count) ? count : int.MaxValue;
 
@@ -614,12 +626,12 @@ public sealed class EHentaiGalleryProvider(HttpClient? client = null)
         for (var galleryPage = 0; galleryPage < 1000 && imagePageUrls.Count < expectedCount; galleryPage++)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var pageHtml = galleryPage == 0 ? firstPage : await GetTextAsync($"{post.FileUrl.TrimEnd('/')}/?p={galleryPage}", cancellationToken);
+            var pageHtml = galleryPage == 0 ? firstPage : await GetTextAsync($"{galleryUrl.TrimEnd('/')}/?p={galleryPage}", cancellationToken);
             var previousCount = imagePageUrls.Count;
             foreach (System.Text.RegularExpressions.Match link in System.Text.RegularExpressions.Regex.Matches(
                 pageHtml, "href=\"(?<url>(?:https?://[^\"]+)?/s/[^\"]+)\"", System.Text.RegularExpressions.RegexOptions.IgnoreCase))
             {
-                var url = new Uri(BaseUri, System.Net.WebUtility.HtmlDecode(link.Groups["url"].Value)).AbsoluteUri;
+                var url = ResolveSitePage(System.Net.WebUtility.HtmlDecode(link.Groups["url"].Value)).AbsoluteUri;
                 if (!imagePageUrls.Contains(url, StringComparer.OrdinalIgnoreCase)) imagePageUrls.Add(url);
             }
             if (imagePageUrls.Count >= expectedCount || imagePageUrls.Count == previousCount) break;
