@@ -56,7 +56,6 @@ public sealed partial class MainWindow : Window
     private readonly GallerySourceProviderRegistry _galleryProviders;
     private readonly GalleryDownloadQueue _galleryQueue = new();
     private readonly ObservableCollection<GalleryPostPreview> _galleryPosts = [];
-    private readonly HttpClient _galleryPreviewClient = new() { Timeout = TimeSpan.FromSeconds(30) };
     private CancellationTokenSource? _galleryPreviewCancellation;
     private CancellationTokenSource? _galleryThumbnailsCancellation;
     private CancellationTokenSource? _galleryDownloadCancellation;
@@ -111,8 +110,6 @@ public sealed partial class MainWindow : Window
             };
             GallerySourceSelectors.Children.Add(sourceCheckBox);
         }
-        _galleryPreviewClient.DefaultRequestHeaders.UserAgent.ParseAdd("Mozilla/5.0 (compatible; PictureMobver/0.1; +https://github.com/AlexanderRozov/PictureMobver)");
-        _galleryPreviewClient.DefaultRequestHeaders.Accept.ParseAdd("image/avif,image/webp,image/apng,image/*,*/*;q=0.8");
         _previewProvider = new CachedImagePreviewProvider(new SkiaImagePreviewProvider(_sourceProvider, maxConcurrentDecodes: 2));
         ImageList.ItemsSource = _images;
         GalleryResultsList.ItemsSource = _galleryPosts;
@@ -250,13 +247,25 @@ public sealed partial class MainWindow : Window
             foreach (var post in mergedPosts) _galleryPosts.Add(new GalleryPostPreview(post));
 
             _galleryHasMore = pages.Any(page => page.HasMore);
-            var knownTotals = pages.Where(page => page.TotalCount.HasValue).Select(page => page.TotalCount!.Value).ToArray();
-            var totalText = knownTotals.Length == pages.Count
-                ? $"{knownTotals.Sum():N0} total"
-                : "total count unavailable";
+            var sourceSummaries = pages.Select((page, index) =>
+            {
+                var provider = selectedProviders[index];
+                if (page.TotalCount is not long total)
+                    return $"{provider.DisplayName}: total unknown";
+                if (!page.IsTotalCountExact)
+                    return $"{provider.DisplayName}: about {total:N0} images";
+                var pageSize = Math.Max(1, (int)GalleryPageSizeSlider.Value);
+                var totalPages = Math.Max(1, (long)Math.Ceiling(total / (double)pageSize));
+                return $"{provider.DisplayName}: {total:N0} images · {totalPages:N0} pages";
+            }).ToArray();
+            var allCountsExact = pages.All(page => page.TotalCount.HasValue && page.IsTotalCountExact);
+            var combinedTotal = allCountsExact ? pages.Sum(page => page.TotalCount!.Value) : (long?)null;
+            var countSummary = combinedTotal.HasValue
+                ? $"{combinedTotal.Value:N0} images across selected sources"
+                : "Exact combined total unavailable";
             GalleryPageLabel.Text = $"Page {_galleryPage}";
             GalleryPageInput.Text = _galleryPage.ToString();
-            GalleryMetadataLabel.Text = $"{_galleryPosts.Count} shown · {totalText} · query: {(string.IsNullOrWhiteSpace(query) ? "(all)" : query)}";
+            GalleryMetadataLabel.Text = $"{_galleryPosts.Count} shown · {countSummary}\n{string.Join(" | ", sourceSummaries)}\nQuery: {(string.IsNullOrWhiteSpace(query) ? "(all)" : query)}";
             GalleryStatusLabel.Text = $"Page {_galleryPage} · {_galleryPosts.Count} results from {selectedProviders.Count} source(s)";
             GalleryPreviousPageButton.IsEnabled = _galleryPage > 1;
             GalleryNextPageButton.IsEnabled = _galleryHasMore;
@@ -309,8 +318,6 @@ public sealed partial class MainWindow : Window
     private async Task RefreshGalleryTagSuggestionsAsync()
     {
         _galleryTagSuggestionCancellation?.Cancel();
-        _galleryTagSuggestionCancellation?.Dispose();
-        _galleryTagSuggestionCancellation = null;
 
         var prefix = GalleryTagInput.Text?.Trim() ?? string.Empty;
         if (prefix.Length < 2)
@@ -325,8 +332,11 @@ public sealed partial class MainWindow : Window
         var token = cancellation.Token;
         try
         {
-            await Task.Delay(250, token);
-            var suggestions = await GetSelectedGalleryProvider().SuggestTagsAsync(prefix, token);
+            await Task.Delay(300, token);
+            var provider = GetSelectedGalleryProviders().FirstOrDefault();
+            if (provider is null) return;
+
+            var suggestions = await provider.SuggestTagsAsync(prefix, token);
             if (token.IsCancellationRequested ||
                 !string.Equals(GalleryTagInput.Text?.Trim(), prefix, StringComparison.Ordinal))
                 return;
@@ -335,7 +345,19 @@ public sealed partial class MainWindow : Window
             GalleryTagSuggestions.IsVisible = suggestions.Count > 0;
         }
         catch (OperationCanceledException) { }
-        catch { GalleryTagSuggestions.IsVisible = false; }
+        catch
+        {
+            if (!token.IsCancellationRequested)
+                GalleryTagSuggestions.IsVisible = false;
+        }
+        finally
+        {
+            if (ReferenceEquals(_galleryTagSuggestionCancellation, cancellation))
+            {
+                _galleryTagSuggestionCancellation = null;
+                cancellation.Dispose();
+            }
+        }
     }
 
     private async Task LoadGalleryThumbnailsAsync(IReadOnlyList<GalleryPostPreview> posts)
@@ -353,20 +375,9 @@ public sealed partial class MainWindow : Window
                 byte[]? imageBytes = null;
                 if (!_galleryThumbnailCache.TryGetValue(item.Post.PreviewUrl, out imageBytes))
                 {
-                    using var response = await _galleryPreviewClient.GetAsync(item.Post.PreviewUrl,
-                        HttpCompletionOption.ResponseHeadersRead, token);
-                    response.EnsureSuccessStatusCode();
-                    if (response.Content.Headers.ContentLength is > 4 * 1024 * 1024) return;
-                    await using var stream = await response.Content.ReadAsStreamAsync(token);
-                    using var memory = new MemoryStream();
-                    var buffer = new byte[32 * 1024];
-                    int read;
-                    while ((read = await stream.ReadAsync(buffer, token)) > 0)
-                    {
-                        if (memory.Length + read > 4 * 1024 * 1024) return;
-                        await memory.WriteAsync(buffer.AsMemory(0, read), token);
-                    }
-                    imageBytes = memory.ToArray();
+                    await using var stream = await _galleryProviders.GetRequired(item.Post.SourceId)
+                        .OpenReadAsync(new Uri(item.Post.PreviewUrl), token);
+                    imageBytes = await ReadGalleryImageBytesAsync(stream, 4 * 1024 * 1024, token);
                     // Keep a bounded in-memory cache for back/forward page navigation.
                     if (imageBytes.Length <= 1024 * 1024 && _galleryThumbnailCache.Count < 64)
                         _galleryThumbnailCache.TryAdd(item.Post.PreviewUrl, imageBytes);
@@ -408,25 +419,17 @@ public sealed partial class MainWindow : Window
         {
             try
             {
-                using var request = new HttpRequestMessage(HttpMethod.Get, url);
-                request.Headers.Accept.ParseAdd("image/avif,image/webp,image/apng,image/*,*/*;q=0.8");
-                using var response = await _galleryPreviewClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token);
-                response.EnsureSuccessStatusCode();
-                var mediaType = response.Content.Headers.ContentType?.MediaType;
-                if (mediaType is not null && !mediaType.StartsWith("image/", StringComparison.OrdinalIgnoreCase))
-                    throw new InvalidDataException($"Preview endpoint returned {mediaType}, not an image.");
+                if (!Uri.TryCreate(url, UriKind.Absolute, out var mediaUri) ||
+                    mediaUri.Scheme != Uri.UriSchemeHttps)
+                    throw new InvalidDataException("The provider returned an invalid or non-HTTPS media URL.");
 
-                await using var input = await response.Content.ReadAsStreamAsync(token);
-                using var memory = new MemoryStream();
-                var buffer = new byte[64 * 1024];
-                int read;
-                while ((read = await input.ReadAsync(buffer, token)) > 0)
-                {
-                    if (memory.Length + read > 32 * 1024 * 1024)
-                        throw new InvalidDataException("Preview image exceeds 32 MB.");
-                    await memory.WriteAsync(buffer.AsMemory(0, read), token);
-                }
-                memory.Position = 0;
+                await using var input = await _galleryProviders.GetRequired(post.SourceId)
+                    .OpenReadAsync(mediaUri, token);
+                var bytes = await ReadGalleryImageBytesAsync(input, 32 * 1024 * 1024, token);
+                if (LooksLikeHtmlResponse(bytes))
+                    throw new InvalidDataException("The server returned HTML instead of an image (possible hotlink protection or access challenge).");
+
+                using var memory = new MemoryStream(bytes, writable: false);
                 var bitmap = new Bitmap(memory);
                 if (token.IsCancellationRequested) { bitmap.Dispose(); return; }
                 _galleryPreviewBitmap = bitmap;
@@ -434,11 +437,40 @@ public sealed partial class MainWindow : Window
                 return;
             }
             catch (OperationCanceledException) { return; }
-            catch (Exception ex) { lastError = ex; }
+            catch (Exception ex) { lastError = new InvalidDataException($"{new Uri(url).Host}: {ex.Message}", ex); }
         }
 
         if (!token.IsCancellationRequested)
             GalleryStatusLabel.Text = $"Preview failed: {lastError?.Message ?? "No usable image URL"}";
+    }
+
+    private static async Task<byte[]> ReadGalleryImageBytesAsync(
+        Stream input, int maximumBytes, CancellationToken cancellationToken)
+    {
+        using var memory = new MemoryStream();
+        var buffer = new byte[64 * 1024];
+        int read;
+        while ((read = await input.ReadAsync(buffer, cancellationToken)) > 0)
+        {
+            if (memory.Length + read > maximumBytes)
+                throw new InvalidDataException($"Image response exceeds {maximumBytes / 1024 / 1024} MB.");
+            await memory.WriteAsync(buffer.AsMemory(0, read), cancellationToken);
+        }
+
+        if (memory.Length == 0)
+            throw new InvalidDataException("The image server returned an empty response.");
+        return memory.ToArray();
+    }
+
+    private static bool LooksLikeHtmlResponse(byte[] bytes)
+    {
+        var prefix = System.Text.Encoding.UTF8.GetString(bytes, 0, Math.Min(bytes.Length, 512))
+            .TrimStart('\uFEFF', ' ', '\t', '\r', '\n');
+        return prefix.StartsWith("<!doctype", StringComparison.OrdinalIgnoreCase) ||
+               prefix.StartsWith("<html", StringComparison.OrdinalIgnoreCase) ||
+               prefix.StartsWith("<", StringComparison.OrdinalIgnoreCase) ||
+               prefix.StartsWith("{", StringComparison.OrdinalIgnoreCase) ||
+               prefix.StartsWith("[", StringComparison.OrdinalIgnoreCase);
     }
 
     private async Task ChooseGalleryDestinationAsync()
@@ -824,7 +856,11 @@ public sealed partial class MainWindow : Window
     private async void HandleWindowKeyDown(object? sender, KeyEventArgs e)
     {
         // Do not steal navigation/editing keys while the user is typing in a control.
-        if (SearchBox.IsKeyboardFocusWithin || ModeComboBox.IsKeyboardFocusWithin)
+        if (SearchBox.IsKeyboardFocusWithin ||
+            ModeComboBox.IsKeyboardFocusWithin ||
+            GalleryTagInput.IsKeyboardFocusWithin ||
+            GallerySearchBox.IsKeyboardFocusWithin ||
+            GalleryPageInput.IsKeyboardFocusWithin)
             return;
 
         if (e.KeyModifiers.HasFlag(KeyModifiers.Control) && e.Key == Key.Z)
