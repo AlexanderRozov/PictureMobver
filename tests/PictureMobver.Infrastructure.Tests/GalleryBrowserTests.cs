@@ -335,7 +335,7 @@ public sealed class GalleryBrowserTests
             };
             Assert.Equal(2, await queue.EnqueueAsync(posts, directory));
             Assert.Equal(1, await queue.RemoveAsync([("danbooru", 1L)]));
-            Assert.Equal(1, Assert.Single(queue.Items).PostId);
+            Assert.Equal(2, Assert.Single(queue.Items).PostId);
             Assert.Equal(1, await queue.ClearAsync());
             Assert.Empty(queue.Items);
         }
