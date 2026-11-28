@@ -551,7 +551,7 @@ public sealed partial class MainWindow : Window
         try
         {
             scale = Math.Clamp(scale, 0.8, 1.2);
-            MainTabs.RenderTransform = new ScaleTransform(scale, scale);
+            MainTabsScaleHost.LayoutTransform = new ScaleTransform(scale, scale);
             UiScaleLocalSlider.Value = scale;
             UiScaleGallerySlider.Value = scale;
             UiScaleDownloadsSlider.Value = scale;
