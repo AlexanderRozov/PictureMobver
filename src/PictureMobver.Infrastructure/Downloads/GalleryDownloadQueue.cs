@@ -643,12 +643,12 @@ public sealed class GalleryDownloadQueue
         {
             using var aggregate = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
             foreach (var file in Directory.EnumerateFiles(path, "*", SearchOption.AllDirectories)
-                         .OrderBy(x => Path.GetRelativePath(path, x), StringComparer.OrdinalIgnoreCase))
+                         .OrderBy(x => Path.GetRelativePath(path, x), StringComparer.Ordinal))
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 var relativePath = Encoding.UTF8.GetBytes(Path.GetRelativePath(path, file));
                 aggregate.AppendData(relativePath);
-                aggregate.AppendData([0]);
+                aggregate.AppendData(new byte[] { 0 });
                 await using var fileStream = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read,
                     128 * 1024, FileOptions.Asynchronous | FileOptions.SequentialScan);
                 var buffer = new byte[128 * 1024];
