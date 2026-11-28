@@ -112,15 +112,12 @@ public sealed class GalleryDownloadQueue
         finally { _gate.Release(); }
     }
 
-    public async Task<int> ClearAsync(bool includeCompleted = true, bool includeFailed = true, CancellationToken cancellationToken = default)
+    public async Task<int> ClearAsync(CancellationToken cancellationToken = default)
     {
         await _gate.WaitAsync(cancellationToken);
         try
         {
-            var removed = _items.RemoveAll(x =>
-                x.Status != GalleryDownloadStatus.Downloading &&
-                (includeCompleted || x.Status != GalleryDownloadStatus.Completed) &&
-                (includeFailed || x.Status != GalleryDownloadStatus.Failed));
+            var removed = _items.RemoveAll(x => x.Status != GalleryDownloadStatus.Downloading);
             if (removed > 0) await SaveUnsafeAsync(cancellationToken);
             return removed;
         }
