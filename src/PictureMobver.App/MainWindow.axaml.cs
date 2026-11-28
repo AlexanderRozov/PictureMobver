@@ -552,10 +552,10 @@ public sealed partial class MainWindow : Window
                     }
 
                     if ((imageLimit > 0 && allPosts.Count >= imageLimit) || !page.HasMore || page.Posts.Count == 0) break;
-                    if (pageNumber == maxPages)
+                    if (pageNumber == startPage + maxPages - 1)
                     {
                         scanComplete = false;
-                        GalleryStatusLabel.Text = $"Safety limit reached for {provider.DisplayName} ({maxPages:N0} pages)";
+                        GalleryStatusLabel.Text = $"Safety limit reached for {provider.DisplayName} ({maxPages:N0} pages from start page)";
                     }
                 }
             }
