@@ -80,11 +80,6 @@ public sealed partial class MainWindow : Window
             e.Cancel = true;
             Hide();
         };
-        StateChanged += (_, _) =>
-        {
-            if (WindowState == WindowState.Minimized)
-                Hide();
-        };
         _catalog = new StreamImageCatalog(new ImageSourceProviderRegistry([_sourceProvider]));
         _galleryProviders = new GallerySourceProviderRegistry([
             _danbooruProvider, _gelbooruProvider, _e621Provider, _yandereProvider, _rule34Provider, _ehentaiProvider
@@ -935,6 +930,18 @@ public sealed partial class MainWindow : Window
         ImageList.IsEnabled = !_sortInProgress;
         PreviousButton.IsEnabled &= !_sortInProgress;
         SkipButton.IsEnabled &= !_sortInProgress;
+    }
+
+
+    protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
+    {
+        base.OnPropertyChanged(change);
+
+        if (change.Property == Window.WindowStateProperty &&
+            WindowState == WindowState.Minimized)
+        {
+            Hide();
+        }
     }
 
     public void CloseApplication()
