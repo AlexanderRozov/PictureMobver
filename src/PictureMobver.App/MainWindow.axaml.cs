@@ -420,13 +420,58 @@ public sealed partial class MainWindow : Window
 
     private async Task EnqueueGalleryResultsAsync()
     {
-        if (_galleryPosts.Count == 0) { GalleryStatusLabel.Text = "Search for posts first"; return; }
         await _galleryQueueInitialization;
         if (!await EnsureGalleryDestinationAsync()) return;
-        var added = await _galleryQueue.EnqueueAsync(_galleryPosts.Select(x => x.Post), _galleryDestination!);
-        RefreshGalleryQueueView();
-        GalleryStatusLabel.Text = $"Added {added} posts to download queue (duplicates/already downloaded skipped)";
-        await ResumeGalleryDownloadsAsync();
+
+        var provider = GetSelectedGalleryProvider();
+        var query = BuildGalleryQuery();
+        const int pageSize = 100;
+        const int maxPages = 1000; // Safety ceiling: up to 100,000 results in one operation.
+        var allPosts = new Dictionary<(string SourceId, long Id), GalleryPost>();
+        var hasMore = true;
+
+        GalleryDownloadAllButton.IsEnabled = false;
+        try
+        {
+            for (var pageNumber = 1; pageNumber <= maxPages && hasMore; pageNumber++)
+            {
+                GalleryStatusLabel.Text = $"Collecting {provider.DisplayName} results · page {pageNumber}…";
+                var page = await provider.SearchAsync(
+                    new GallerySearchRequest(query, pageNumber, pageSize));
+
+                foreach (var post in page.Posts)
+                    allPosts.TryAdd((post.SourceId, post.Id), post);
+
+                hasMore = page.HasMore && page.Posts.Count > 0;
+                if (allPosts.Count >= 100_000)
+                    break;
+            }
+
+            if (hasMore && allPosts.Count < 100_000)
+                GalleryStatusLabel.Text = $"Reached safety limit · {allPosts.Count:N0} results collected";
+
+            if (allPosts.Count == 0)
+            {
+                GalleryStatusLabel.Text = "No results to add to the download queue";
+                return;
+            }
+
+            var added = await _galleryQueue.EnqueueAsync(allPosts.Values, _galleryDestination!);
+            RefreshGalleryQueueView();
+            GalleryStatusLabel.Text =
+                $"Collected {allPosts.Count:N0} results · added {added:N0} to queue (duplicates/already downloaded skipped)";
+        }
+        catch (Exception ex)
+        {
+            GalleryStatusLabel.Text = $"Could not collect all search pages: {ex.Message}";
+        }
+        finally
+        {
+            GalleryDownloadAllButton.IsEnabled = true;
+        }
+
+        if (_galleryQueue.PendingCount > 0)
+            await ResumeGalleryDownloadsAsync();
     }
 
     private async Task ResumeGalleryDownloadsAsync()
