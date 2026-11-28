@@ -165,4 +165,4 @@ public sealed class GalleryDownloadQueue
     PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase,
     WriteIndented = true)]
 [JsonSerializable(typeof(List<GalleryDownloadQueueItem>))]
-internal partial class GalleryDownloadQueueJsonContext : JsonSerializerContext;
+internal partial class GalleryDownloadQueueJsonContext : JsonSerializerContext { }
