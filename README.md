@@ -20,7 +20,8 @@ GIF preview currently displays a decoded frame; animated playback is not impleme
 - `PictureMobver.Application`: provider registry and image-catalog use case.
 - `PictureMobver.Infrastructure`: local-folder provider, SkiaSharp preview decoder and byte-bounded LRU cache.
 - `PictureMobver.App`: Avalonia presentation layer.
-- `tests/PictureMobver.Core.Tests`: file sorting tests.
+- `tests/PictureMobver.Core.Tests`: file sorting and streaming-page tests.
+- `tests/PictureMobver.Infrastructure.Tests`: local source discovery and LRU cache tests.
 - `docs/Architecture.md`: dependency rules, performance strategy and external-source extension points.
 
 ## Add a source provider
