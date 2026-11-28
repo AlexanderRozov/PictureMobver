@@ -52,7 +52,7 @@ public sealed partial class MainWindow : Window
     private readonly Rule34GalleryProvider _rule34Provider = new();
     private readonly EHentaiGalleryProvider _ehentaiProvider = new();
     private bool _updatingUiScale;
-    private string _selectedGallerySourceId = "danbooru";
+    private readonly HashSet<string> _selectedGallerySourceIds = new(StringComparer.OrdinalIgnoreCase) { "danbooru" };
     private readonly GallerySourceProviderRegistry _galleryProviders;
     private readonly GalleryDownloadQueue _galleryQueue = new();
     private readonly ObservableCollection<GalleryPostPreview> _galleryPosts = [];
@@ -84,18 +84,33 @@ public sealed partial class MainWindow : Window
         _galleryProviders = new GallerySourceProviderRegistry([
             _danbooruProvider, _gelbooruProvider, _e621Provider, _yandereProvider, _rule34Provider, _ehentaiProvider
         ]);
-        GallerySourceComboBox.ItemsSource = _galleryProviders.Providers
-            .Select(provider => new GallerySourceOption(provider.SourceId, provider.DisplayName)).ToArray();
-        GallerySourceComboBox.SelectedIndex = 0;
-        GallerySourceComboBox.SelectionChanged += async (_, _) =>
+        var sourceOptions = _galleryProviders.Providers
+            .Select(provider => new GallerySourceOption(provider.SourceId, provider.DisplayName))
+            .OrderBy(option => option.Name, StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+        foreach (var option in sourceOptions)
         {
-            if (GallerySourceComboBox.SelectedItem is not GallerySourceOption option ||
-                option.Id == _selectedGallerySourceId) return;
-            _selectedGallerySourceId = option.Id;
-            _galleryPage = 1;
-            GalleryFooterLabel.Text = $"Gallery source: {option.Name}";
-            if (_galleryPosts.Count > 0) await SearchGalleryAsync(true);
-        };
+            var sourceCheckBox = new CheckBox
+            {
+                Content = option.Name,
+                Tag = option.Id,
+                IsChecked = option.Id == _selectedGallerySourceId,
+                Margin = new Thickness(5, 1),
+                FontSize = 11
+            };
+            sourceCheckBox.IsCheckedChanged += async (_, _) =>
+            {
+                if (sourceCheckBox.IsChecked == true) _selectedGallerySourceIds.Add(option.Id);
+                else _selectedGallerySourceIds.Remove(option.Id);
+                _galleryPage = 1;
+                GalleryFooterLabel.Text = _selectedGallerySourceIds.Count == 0
+                    ? "Select at least one gallery source"
+                    : $"Selected sources: {string.Join(", ", GetSelectedGalleryProviders().Select(x => x.DisplayName))}";
+                if (_galleryPosts.Count > 0 && _selectedGallerySourceIds.Count > 0)
+                    await SearchGalleryAsync(true);
+            };
+            GallerySourceSelectors.Children.Add(sourceCheckBox);
+        }
         _galleryPreviewClient.DefaultRequestHeaders.UserAgent.ParseAdd("Mozilla/5.0 (compatible; PictureMobver/0.1; +https://github.com/AlexanderRozov/PictureMobver)");
         _galleryPreviewClient.DefaultRequestHeaders.Accept.ParseAdd("image/avif,image/webp,image/apng,image/*,*/*;q=0.8");
         _previewProvider = new CachedImagePreviewProvider(new SkiaImagePreviewProvider(_sourceProvider, maxConcurrentDecodes: 2));
@@ -207,26 +222,42 @@ public sealed partial class MainWindow : Window
         if (resetPage) _galleryPage = 1;
         _gallerySearchInProgress = true;
         GallerySearchButton.IsEnabled = GalleryNextPageButton.IsEnabled = GalleryPreviousPageButton.IsEnabled = false;
-        GalleryStatusLabel.Text = $"Searching {GetSelectedGalleryProvider().DisplayName} · page {_galleryPage}…";
+        var selectedProviders = GetSelectedGalleryProviders();
+        if (selectedProviders.Count == 0)
+        {
+            GalleryStatusLabel.Text = "Select at least one gallery source";
+            return;
+        }
+        GalleryStatusLabel.Text = $"Searching {selectedProviders.Count} gallery source(s) · page {_galleryPage}…";
         try
         {
             var query = BuildGalleryQuery();
-            var page = await GetSelectedGalleryProvider().SearchAsync(
-                new GallerySearchRequest(query, _galleryPage, (int)GalleryPageSizeSlider.Value));
+            var pages = new List<GallerySearchPage>(selectedProviders.Count);
+            foreach (var provider in selectedProviders)
+            {
+                GalleryStatusLabel.Text = $"Searching {provider.DisplayName} · page {_galleryPage}…";
+                pages.Add(await provider.SearchAsync(
+                    new GallerySearchRequest(query, _galleryPage, (int)GalleryPageSizeSlider.Value)));
+            }
+
             _galleryThumbnailsCancellation?.Cancel();
             foreach (var item in _galleryPosts) item.Dispose();
             _galleryPosts.Clear();
-            foreach (var post in page.Posts) _galleryPosts.Add(new GalleryPostPreview(post));
+            var mergedPosts = pages.SelectMany(page => page.Posts)
+                .GroupBy(post => (post.SourceId, post.Id))
+                .Select(group => group.First())
+                .ToArray();
+            foreach (var post in mergedPosts) _galleryPosts.Add(new GalleryPostPreview(post));
 
-            _galleryHasMore = page.HasMore;
+            _galleryHasMore = pages.Any(page => page.HasMore);
+            var knownTotals = pages.Where(page => page.TotalCount.HasValue).Select(page => page.TotalCount!.Value).ToArray();
+            var totalText = knownTotals.Length == pages.Count
+                ? $"{knownTotals.Sum():N0} total"
+                : "total count unavailable";
             GalleryPageLabel.Text = $"Page {_galleryPage}";
             GalleryPageInput.Text = _galleryPage.ToString();
-            GalleryMetadataLabel.Text = page.TotalCount is { } total
-                ? $"{_galleryPosts.Count} shown · {total:N0} total · query: {(string.IsNullOrWhiteSpace(query) ? "(all)" : query)}"
-                : $"{_galleryPosts.Count} shown · total count unavailable · query: {(string.IsNullOrWhiteSpace(query) ? "(all)" : query)}";
-            GalleryStatusLabel.Text = page.TotalCount is { } totalCount
-                ? $"Page {_galleryPage} · {_galleryPosts.Count} results · {totalCount:N0} total"
-                : $"Page {_galleryPage} · {_galleryPosts.Count} results";
+            GalleryMetadataLabel.Text = $"{_galleryPosts.Count} shown · {totalText} · query: {(string.IsNullOrWhiteSpace(query) ? "(all)" : query)}";
+            GalleryStatusLabel.Text = $"Page {_galleryPage} · {_galleryPosts.Count} results from {selectedProviders.Count} source(s)";
             GalleryPreviousPageButton.IsEnabled = _galleryPage > 1;
             GalleryNextPageButton.IsEnabled = _galleryHasMore;
             GalleryResultsList.SelectedIndex = _galleryPosts.Count > 0 ? 0 : -1;
@@ -446,64 +477,63 @@ public sealed partial class MainWindow : Window
         await _galleryQueueInitialization;
         if (!await EnsureGalleryDestinationAsync()) return;
 
-        var provider = GetSelectedGalleryProvider();
-        var query = BuildGalleryQuery();
+        var providers = GetSelectedGalleryProviders();
+        if (providers.Count == 0)
+        {
+            GalleryStatusLabel.Text = "Select at least one gallery source";
+            return;
+        }
+
         const int pageSize = 100;
-        const int maxPages = 1000; // Safety ceiling: up to 100,000 results in one operation.
+        const int maxPages = 1000;
+        var allPosts = new List<GalleryPost>();
         var seen = new HashSet<(string SourceId, long Id)>();
-        var totalFound = 0;
-        var totalAdded = 0;
-        var hasMore = true;
-        using var scanCancellation = new CancellationTokenSource();
+        var query = BuildGalleryQuery();
+        var scanComplete = true;
 
         GalleryDownloadAllButton.IsEnabled = false;
         try
         {
-            for (var pageNumber = 1; pageNumber <= maxPages && hasMore; pageNumber++)
+            foreach (var provider in providers)
             {
-                GalleryStatusLabel.Text = $"Searching and queueing {provider.DisplayName} · page {pageNumber} · {totalAdded:N0} added…";
-                var page = await provider.SearchAsync(
-                    new GallerySearchRequest(query, pageNumber, pageSize), scanCancellation.Token);
-
-                var uniquePage = page.Posts
-                    .Where(post => seen.Add((post.SourceId, post.Id)))
-                    .ToArray();
-                totalFound += uniquePage.Length;
-
-                // Persist each page immediately: users can start downloading while later pages load.
-                if (uniquePage.Length > 0)
+                for (var pageNumber = 1; pageNumber <= maxPages; pageNumber++)
                 {
-                    totalAdded += await _galleryQueue.EnqueueAsync(uniquePage, _galleryDestination!, scanCancellation.Token);
-                    RefreshGalleryQueueView();
-                }
+                    GalleryStatusLabel.Text = $"Building list · {provider.DisplayName} · page {pageNumber} · {allPosts.Count:N0} collected…";
+                    var page = await provider.SearchAsync(
+                        new GallerySearchRequest(query, pageNumber, pageSize));
+                    foreach (var post in page.Posts)
+                    {
+                        if (seen.Add((post.SourceId, post.Id)))
+                            allPosts.Add(post);
+                    }
 
-                hasMore = page.HasMore && page.Posts.Count > 0;
-                GalleryStatusLabel.Text = $"Found {totalFound:N0} · added {totalAdded:N0} · page {pageNumber}";
-                if (totalFound >= 100_000) break;
+                    if (!page.HasMore || page.Posts.Count == 0) break;
+                    if (pageNumber == maxPages)
+                    {
+                        scanComplete = false;
+                        GalleryStatusLabel.Text = $"Safety limit reached for {provider.DisplayName} ({maxPages:N0} pages)";
+                    }
+                }
             }
 
-            if (hasMore && totalFound >= 100_000)
-                GalleryStatusLabel.Text = $"Safety limit reached · found {totalFound:N0} · added {totalAdded:N0}";
-            else if (totalFound == 0)
-                GalleryStatusLabel.Text = "No results to add to the download queue";
-            else
-                GalleryStatusLabel.Text = $"Search complete · found {totalFound:N0} · added {totalAdded:N0} · duplicates skipped";
-        }
-        catch (OperationCanceledException)
-        {
-            GalleryStatusLabel.Text = $"Search stopped · found {totalFound:N0} · added {totalAdded:N0}; queued items are preserved";
+            // Do not enqueue or start downloads until every selected source has been scanned.
+            var added = allPosts.Count == 0
+                ? 0
+                : await _galleryQueue.EnqueueAsync(allPosts, _galleryDestination!);
+            RefreshGalleryQueueView();
+            GalleryStatusLabel.Text = scanComplete
+                ? $"List ready · {allPosts.Count:N0} posts found · {added:N0} new · downloads not started"
+                : $"Partial list ready · {allPosts.Count:N0} posts found · {added:N0} new · page limit reached";
+            MainTabs.SelectedIndex = 2;
         }
         catch (Exception ex)
         {
-            GalleryStatusLabel.Text = $"Search interrupted · found {totalFound:N0} · added {totalAdded:N0}: {ex.Message}";
+            GalleryStatusLabel.Text = $"List building failed · {allPosts.Count:N0} collected but not queued: {ex.Message}";
         }
         finally
         {
             GalleryDownloadAllButton.IsEnabled = true;
         }
-
-        if (_galleryQueue.PendingCount > 0)
-            await ResumeGalleryDownloadsAsync();
     }
 
     private async Task ResumeGalleryDownloadsAsync()
@@ -618,8 +648,15 @@ public sealed partial class MainWindow : Window
         GalleryQueueFooterLabel.Text = $"{items.Count} total · {completed + failed} processed · queue is saved automatically";
     }
 
+    private IReadOnlyList<IGallerySourceProvider> GetSelectedGalleryProviders() =>
+        _galleryProviders.Providers
+            .Where(provider => _selectedGallerySourceIds.Contains(provider.SourceId))
+            .OrderBy(provider => provider.DisplayName, StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+
     private IGallerySourceProvider GetSelectedGalleryProvider() =>
-        _galleryProviders.GetRequired(_selectedGallerySourceId);
+        GetSelectedGalleryProviders().FirstOrDefault()
+        ?? throw new InvalidOperationException("Select at least one gallery source.");
 
     private void ApplyUiScale(double scale)
     {
