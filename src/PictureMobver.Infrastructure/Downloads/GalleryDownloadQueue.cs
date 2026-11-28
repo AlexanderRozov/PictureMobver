@@ -372,6 +372,7 @@ public sealed class GalleryDownloadQueue
             catch (HttpRequestException ex) when (attempt < maxAttempts)
             {
                 controller.ReportFailure(ex.StatusCode == System.Net.HttpStatusCode.TooManyRequests);
+                await lease.DisposeAsync();
                 await Task.Delay(TimeSpan.FromSeconds(Math.Min(2 << (attempt - 1), 15)), cancellationToken);
             }
             catch (IOException) when (attempt < maxAttempts)
@@ -382,6 +383,7 @@ public sealed class GalleryDownloadQueue
             catch (TimeoutException) when (attempt < maxAttempts)
             {
                 controller.ReportFailure(rateLimited: false);
+                await lease.DisposeAsync();
                 await Task.Delay(TimeSpan.FromSeconds(Math.Min(2 << (attempt - 1), 15)), cancellationToken);
             }
             catch (HttpRequestException ex)
@@ -395,6 +397,17 @@ public sealed class GalleryDownloadQueue
                 throw;
             }
             catch (TimeoutException)
+            {
+                controller.ReportFailure(rateLimited: false);
+                throw;
+            }
+            catch (TaskCanceledException) when (!cancellationToken.IsCancellationRequested && attempt < maxAttempts)
+            {
+                controller.ReportFailure(rateLimited: false);
+                await lease.DisposeAsync();
+                await Task.Delay(TimeSpan.FromSeconds(Math.Min(2 << (attempt - 1), 15)), cancellationToken);
+            }
+            catch (TaskCanceledException) when (!cancellationToken.IsCancellationRequested)
             {
                 controller.ReportFailure(rateLimited: false);
                 throw;
@@ -483,7 +496,7 @@ public sealed class GalleryDownloadQueue
         var saved = await JsonSerializer.DeserializeAsync<List<GalleryDownloadQueueItem>>(stream, cancellationToken: cancellationToken);
         if (saved is null || saved.Count == 0) return;
 
-        await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
+        await using var transaction = connection.BeginTransaction();
         foreach (var item in saved)
         {
             var migrated = item.Status == GalleryDownloadStatus.Downloading
