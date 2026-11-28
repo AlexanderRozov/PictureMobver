@@ -106,7 +106,7 @@ public sealed partial class MainWindow : Window
         try
         {
             var page = await _galleryProviders.GetRequired("danbooru").SearchAsync(
-                new GallerySearchRequest(GallerySearchBox.Text?.Trim() ?? string.Empty, _galleryPage, 100));
+                new GallerySearchRequest(GallerySearchBox.Text?.Trim() ?? string.Empty, _galleryPage, (int)GalleryPageSizeSlider.Value));
             if (resetPage) _galleryPosts.Clear();
             foreach (var post in page.Posts) _galleryPosts.Add(post);
             _galleryHasMore = page.HasMore;
@@ -127,7 +127,6 @@ public sealed partial class MainWindow : Window
     {
         if (GalleryResultsList.SelectedItem is not GalleryPost post) return;
         GalleryMetadataLabel.Text = post.DisplayTitle + (post.Rating is null ? string.Empty : $" · {post.Rating}");
-        GalleryTagsLabel.Text = post.TagText;
         _galleryPreviewCancellation?.Cancel();
         _galleryPreviewCancellation?.Dispose();
         _galleryPreviewCancellation = new CancellationTokenSource();
@@ -215,7 +214,7 @@ public sealed partial class MainWindow : Window
     {
         await _galleryQueueInitialization;
         if (!await EnsureGalleryDestinationAsync()) return;
-        var failed = _galleryQueue.Items.Where(x => x.Status == GalleryDownloadStatus.Failed).Select(x => x.Post).ToArray();
+        var failed = _galleryQueue.Items.Where(x => x.Status == global::PictureMobver.Infrastructure.Downloads.GalleryDownloadStatus.Failed).Select(x => x.Post).ToArray();
         if (failed.Length == 0) { GalleryStatusLabel.Text = "No failed downloads to retry"; return; }
         var added = await _galleryQueue.EnqueueAsync(failed, _galleryDestination!);
         RefreshGalleryQueueView();
@@ -230,9 +229,9 @@ public sealed partial class MainWindow : Window
                 (string.IsNullOrWhiteSpace(x.Error) ? string.Empty : $" · {x.Error}")).ToArray();
         var items = _galleryQueue.Items;
         GalleryQueueSummaryLabel.Text =
-            $"{items.Count(x => x.Status is GalleryDownloadStatus.Pending or GalleryDownloadStatus.Downloading)} pending · " +
-            $"{items.Count(x => x.Status == GalleryDownloadStatus.Completed)} completed · " +
-            $"{items.Count(x => x.Status == GalleryDownloadStatus.Failed)} failed";
+            $"{items.Count(x => x.Status is global::PictureMobver.Infrastructure.Downloads.GalleryDownloadStatus.Pending or global::PictureMobver.Infrastructure.Downloads.GalleryDownloadStatus.Downloading)} pending · " +
+            $"{items.Count(x => x.Status == global::PictureMobver.Infrastructure.Downloads.GalleryDownloadStatus.Completed)} completed · " +
+            $"{items.Count(x => x.Status == global::PictureMobver.Infrastructure.Downloads.GalleryDownloadStatus.Failed)} failed";
     }
 
     private async Task ChooseSource()
