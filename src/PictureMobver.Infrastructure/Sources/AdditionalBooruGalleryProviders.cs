@@ -581,11 +581,15 @@ public sealed class EHentaiGalleryProvider(HttpClient? client = null)
 
         foreach (System.Text.RegularExpressions.Match match in System.Text.RegularExpressions.Regex.Matches(
             html,
-            "<tr[^>]*>(?<row>.*?href=\"(?<url>(?:https?://[^\"]+)?/g/(?<id>\\d+)/(?<token>[^/\"]+)/?)[^\"]*\".*?</tr>",
-            System.Text.RegularExpressions.RegexOptions.Singleline | System.Text.RegularExpressions.RegexOptions.IgnoreCase))
+            "href=\"(?<url>(?:https?://[^\"]+)?/g/(?<id>\\d+)/(?<token>[^/\"]+)/?)[^\"]*\"",
+            System.Text.RegularExpressions.RegexOptions.IgnoreCase))
         {
-            var row = match.Groups["row"].Value;
             if (!long.TryParse(match.Groups["id"].Value, out var id)) continue;
+            var rowStart = html.LastIndexOf("<tr", match.Index, StringComparison.OrdinalIgnoreCase);
+            var rowEnd = html.IndexOf("</tr>", match.Index, StringComparison.OrdinalIgnoreCase);
+            var row = rowStart >= 0 && rowEnd > rowStart
+                ? html.Substring(rowStart, rowEnd + 5 - rowStart)
+                : match.Value;
             var galleryUrl = ResolveSitePage(match.Groups["url"].Value).AbsoluteUri;
             var titleMatch = System.Text.RegularExpressions.Regex.Match(row,
                 "<[^>]*class=\"glink\"[^>]*>(?<title>.*?)</[^>]+>",
