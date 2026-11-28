@@ -269,7 +269,7 @@ public class GelbooruGalleryProvider : BooruGalleryProviderBase
         var tags = (request.Tags ?? string.Empty).Replace("order:", "sort:", StringComparison.OrdinalIgnoreCase);
         var offset = (page - 1) * htmlPageSize;
         var htmlUrl = new Uri(new Uri(HtmlSearchBaseUrl), $"index.php?page=post&s=list&tags={Uri.EscapeDataString(tags)}&pid={offset}").AbsoluteUri;
-        var html = await GetTextAsync(htmlUrl, cancellationToken);
+        var html = System.Net.WebUtility.HtmlDecode(await GetTextAsync(htmlUrl, cancellationToken));
         var results = new List<GalleryPost>();
         // Gelbooru themes and CDN responses vary: the post id may be on the anchor
         // while the image URL may be in src, data-src, data-original, or lazy-load attributes.
