@@ -188,6 +188,8 @@ public class GelbooruGalleryProvider : BooruGalleryProviderBase
         request.Headers.TryAddWithoutValidation("Cookie", "fringeBenefits=yup");
     }
 
+    protected virtual string HtmlSearchBaseUrl => BaseUri.AbsoluteUri;
+
     protected string BuildPostSearchUrl(GallerySearchRequest request, bool json)
     {
         var page = Math.Max(1, request.Page);
@@ -238,9 +240,8 @@ public class GelbooruGalleryProvider : BooruGalleryProviderBase
         const int htmlPageSize = 42;
         var tags = (request.Tags ?? string.Empty).Replace("order:", "sort:", StringComparison.OrdinalIgnoreCase);
         var offset = (page - 1) * htmlPageSize;
-        var html = await GetTextAsync(
-            $"index.php?page=post&s=list&tags={Uri.EscapeDataString(tags)}&pid={offset}",
-            cancellationToken);
+        var htmlUrl = new Uri(new Uri(HtmlSearchBaseUrl), $"index.php?page=post&s=list&tags={Uri.EscapeDataString(tags)}&pid={offset}").AbsoluteUri;
+        var html = await GetTextAsync(htmlUrl, cancellationToken);
         var results = new List<GalleryPost>();
         var pattern = "<a[^>]*id=[\"']p(?<id>\\d+)[\"'][^>]*>(?<inner>.*?)</a>";
         foreach (System.Text.RegularExpressions.Match match in System.Text.RegularExpressions.Regex.Matches(
@@ -367,7 +368,13 @@ public class GelbooruGalleryProvider : BooruGalleryProviderBase
 
 /// <summary>Rule34.xxx uses the same Gelbooru 0.2 DAPI contract.</summary>
 public sealed class Rule34GalleryProvider(HttpClient? client = null)
-    : GelbooruGalleryProvider("rule34", "Rule34.xxx", "https://api.rule34.xxx", client);
+    : GelbooruGalleryProvider("rule34", "Rule34.xxx", "https://api.rule34.xxx", client)
+{
+    protected override string HtmlSearchBaseUrl => "https://rule34.xxx/";
+
+    protected override void ConfigureRequest(HttpRequestMessage request) =>
+        request.Headers.Referrer = new Uri("https://rule34.xxx/");
+}
 
 /// <summary>e621 API provider. e621 requires a descriptive User-Agent and has stricter request limits.</summary>
 public sealed class E621GalleryProvider(HttpClient? client = null)
