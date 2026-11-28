@@ -12,6 +12,7 @@ A dark, cross-platform image triage and sorting desktop application built with C
 - Provider contracts are separate from UI so other gallery engines can be added independently.
 
 This is the first provider integration, not full Grabber source parity. Gelbooru, e621, yande.re, Konachan, Pixiv, E-Hentai, Twitter/X, Reddit and DeviantArt require dedicated adapters and source-specific authentication/pagination work.
+
 - Windows, Linux and macOS desktop target.
 - Streaming recursive folder enumeration in batches; the UI can show the first image before the entire folder has been scanned.
 - PNG, JPG/JPEG, GIF and WebP discovery and preview.
@@ -27,7 +28,7 @@ GIF preview currently displays a decoded frame; animated playback is not impleme
 ## Architecture
 - `PictureMobver.Core`: provider contracts, provider-neutral image metadata, sorting primitives and paging.
 - `PictureMobver.Application`: provider registry and image-catalog use case.
-- `PictureMobver.Infrastructure`: local-folder provider, SkiaSharp preview decoder and byte-bounded LRU cache.
+- `PictureMobver.Infrastructure`: local-folder and remote gallery providers, persistent download queue, SkiaSharp preview decoder and byte-bounded LRU cache.
 - `PictureMobver.App`: Avalonia presentation layer.
 - `tests/PictureMobver.Core.Tests`: file sorting and streaming-page tests.
 - `tests/PictureMobver.Infrastructure.Tests`: local source discovery and LRU cache tests.
