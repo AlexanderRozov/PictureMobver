@@ -44,9 +44,12 @@ public sealed class GalleryDownloadQueue
             await using var stream = File.OpenRead(_storagePath);
             var saved = await JsonSerializer.DeserializeAsync(stream, GalleryDownloadQueueJsonContext.Default.ListGalleryDownloadQueueItem, cancellationToken);
             if (saved is not null)
-                _items.AddRange(saved.Select(x => x.Status == GalleryDownloadStatus.Downloading
-                    ? x with { Status = GalleryDownloadStatus.Pending, Error = "Recovered after application restart." }
-                    : x));
+                _items.AddRange(saved.Select(x =>
+                    x.Status == GalleryDownloadStatus.Downloading ||
+                    (x.Status == GalleryDownloadStatus.Completed &&
+                     (string.IsNullOrWhiteSpace(x.DownloadedPath) || !File.Exists(x.DownloadedPath)))
+                        ? x with { Status = GalleryDownloadStatus.Pending, DownloadedPath = null, Error = "Recovered after interruption; file is missing." }
+                        : x));
             await SaveUnsafeAsync(cancellationToken);
         }
         finally { _gate.Release(); }
@@ -64,7 +67,13 @@ public sealed class GalleryDownloadQueue
                 if (existingIndex >= 0)
                 {
                     var existing = _items[existingIndex];
-                    if (existing.Status != GalleryDownloadStatus.Failed) continue;
+                    if (existing.Status is GalleryDownloadStatus.Pending or GalleryDownloadStatus.Downloading)
+                        continue;
+                    if (existing.Status == GalleryDownloadStatus.Completed &&
+                        !string.IsNullOrWhiteSpace(existing.DownloadedPath) &&
+                        File.Exists(existing.DownloadedPath))
+                        continue;
+
                     _items[existingIndex] = existing with
                     {
                         Post = post,
