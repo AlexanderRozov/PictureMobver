@@ -162,7 +162,7 @@ public sealed class GalleryDownloadQueue
         try
         {
             await using var connection = await OpenConnectionAsync(cancellationToken);
-            await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
+            await using var transaction = connection.BeginTransaction();
             var added = 0;
             foreach (var post in posts)
             {
@@ -213,7 +213,7 @@ public sealed class GalleryDownloadQueue
         try
         {
             await using var connection = await OpenConnectionAsync(cancellationToken);
-            await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
+            await using var transaction = connection.BeginTransaction();
             var removed = 0;
             foreach (var key in keySet)
             {
@@ -437,7 +437,7 @@ public sealed class GalleryDownloadQueue
         var connection = new SqliteConnection(_connectionString);
         await connection.OpenAsync(cancellationToken);
         await using var pragma = connection.CreateCommand();
-        pragma.CommandText = "PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA busy_timeout=5000;";
+        pragma.CommandText = "PRAGMA synchronous=NORMAL; PRAGMA busy_timeout=5000;";
         await pragma.ExecuteNonQueryAsync(cancellationToken);
         return connection;
     }
