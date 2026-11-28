@@ -137,14 +137,14 @@ public sealed class DanbooruGalleryProvider : IGallerySourceProvider, IDisposabl
         var previewUrl = ResolveMediaUrl(preview) ?? absoluteFileUrl;
         var tags = GetString(element, "tag_string")?
             .Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries) ?? [];
-        var extension = Path.GetExtension(new Uri(absoluteFileUrl).AbsolutePath);
+        var extension = Path.GetExtension(absoluteFileUrl.AbsolutePath);
         if (string.IsNullOrWhiteSpace(extension)) extension = ".jpg";
 
         return new GalleryPost(
             SourceId,
             id.Value,
-            previewUrl,
-            absoluteFileUrl,
+            previewUrl?.AbsoluteUri ?? absoluteFileUrl.AbsoluteUri,
+            absoluteFileUrl.AbsoluteUri,
             tags,
             GetInt32(element, "image_width"),
             GetInt32(element, "image_height"),

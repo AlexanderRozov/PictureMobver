@@ -1,8 +1,8 @@
 using System.Net;
 using System.Text;
 using PictureMobver.Core.Models;
-using PictureMobver.Infrastructure.Downloads;
 using PictureMobver.Infrastructure.Sources;
+using PictureMobver.Infrastructure.Downloads;
 
 namespace PictureMobver.Infrastructure.Tests;
 
