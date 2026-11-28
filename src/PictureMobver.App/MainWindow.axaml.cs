@@ -6,6 +6,7 @@ using PictureMobver.Infrastructure.Downloads;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media.Imaging;
+using Avalonia.Media;
 using Avalonia.Input;
 using Avalonia.Platform;
 using Avalonia.Platform.Storage;
@@ -48,6 +49,9 @@ public sealed partial class MainWindow : Window
     private readonly GelbooruGalleryProvider _gelbooruProvider = new();
     private readonly E621GalleryProvider _e621Provider = new();
     private readonly YandereGalleryProvider _yandereProvider = new();
+    private readonly Rule34GalleryProvider _rule34Provider = new();
+    private readonly EHentaiGalleryProvider _ehentaiProvider = new();
+    private bool _updatingUiScale;
     private string _selectedGallerySourceId = "danbooru";
     private readonly GallerySourceProviderRegistry _galleryProviders;
     private readonly GalleryDownloadQueue _galleryQueue = new();
@@ -70,7 +74,7 @@ public sealed partial class MainWindow : Window
         InitializeComponent();
         _catalog = new StreamImageCatalog(new ImageSourceProviderRegistry([_sourceProvider]));
         _galleryProviders = new GallerySourceProviderRegistry([
-            _danbooruProvider, _gelbooruProvider, _e621Provider, _yandereProvider
+            _danbooruProvider, _gelbooruProvider, _e621Provider, _yandereProvider, _rule34Provider, _ehentaiProvider
         ]);
         GallerySourceComboBox.ItemsSource = _galleryProviders.Providers
             .Select(provider => new GallerySourceOption(provider.SourceId, provider.DisplayName)).ToArray();
@@ -133,6 +137,12 @@ public sealed partial class MainWindow : Window
         GalleryQueuePauseButton.Click += (_, _) => PauseGalleryDownloads();
         GalleryQueueResumeButton.Click += async (_, _) => await ResumeGalleryDownloadsAsync();
         GalleryQueueRetryButton.Click += async (_, _) => await RetryFailedGalleryDownloadsAsync();
+        GalleryQueueRemoveSelectedButton.Click += async (_, _) => await RemoveSelectedGalleryQueueItemsAsync();
+        GalleryQueueClearCompletedButton.Click += async (_, _) => await ClearCompletedGalleryQueueItemsAsync();
+        GalleryQueueClearAllButton.Click += async (_, _) => await ClearAllGalleryQueueItemsAsync();
+        UiScaleLocalSlider.ValueChanged += (_, e) => ApplyUiScale(e.NewValue);
+        UiScaleGallerySlider.ValueChanged += (_, e) => ApplyUiScale(e.NewValue);
+        UiScaleDownloadsSlider.ValueChanged += (_, e) => ApplyUiScale(e.NewValue);
         _galleryQueueInitialization = LoadGalleryQueueAsync();
         OpenSourceButton.Click += async (_, _) => await ChooseSource();
         RescanButton.Click += async (_, _) => await Scan();
@@ -472,6 +482,41 @@ public sealed partial class MainWindow : Window
         GalleryStatusLabel.Text = "Pausing download queue…";
     }
 
+    private async Task RemoveSelectedGalleryQueueItemsAsync()
+    {
+        await _galleryQueueInitialization;
+        var selected = GalleryQueueList.SelectedItems?.OfType<GalleryDownloadQueueItem>().ToArray() ?? [];
+        if (selected.Length == 0) { GalleryStatusLabel.Text = "Select queue items to remove"; return; }
+        var removed = await _galleryQueue.RemoveAsync(selected.Select(x => (x.SourceId, x.PostId)));
+        RefreshGalleryQueueView();
+        GalleryStatusLabel.Text = $"Removed {removed} queue item(s)";
+    }
+
+    private async Task ClearCompletedGalleryQueueItemsAsync()
+    {
+        await _galleryQueueInitialization;
+        var completed = _galleryQueue.Items
+            .Where(x => x.Status == GalleryDownloadStatus.Completed)
+            .Select(x => (x.SourceId, x.PostId)).ToArray();
+        var removed = await _galleryQueue.RemoveAsync(completed);
+        RefreshGalleryQueueView();
+        GalleryStatusLabel.Text = $"Removed {removed} completed item(s)";
+    }
+
+    private async Task ClearAllGalleryQueueItemsAsync()
+    {
+        await _galleryQueueInitialization;
+        _galleryDownloadCancellation?.Cancel();
+        while (_galleryDownloadRunning) await Task.Delay(50);
+        var removed = await _galleryQueue.ClearAsync();
+        RefreshGalleryQueueView();
+        GalleryStatusLabel.Text = $"Queue cleared · removed {removed} item(s)";
+        GalleryQueueCurrentLabel.Text = "Waiting for downloads";
+        GalleryQueueSpeedLabel.Text = "0 B/s";
+        GalleryQueueProgressBar.Value = 0;
+        GalleryQueueProgressDetailLabel.Text = "No active file";
+    }
+
     private async Task RetryFailedGalleryDownloadsAsync()
     {
         await _galleryQueueInitialization;
@@ -486,9 +531,7 @@ public sealed partial class MainWindow : Window
 
     private void RefreshGalleryQueueView()
     {
-        GalleryQueueList.ItemsSource = _galleryQueue.Items.OrderByDescending(x => x.AddedAtUtc).Take(250)
-            .Select(x => $"{x.SourceId} #{x.PostId} · {x.Status}" +
-                (string.IsNullOrWhiteSpace(x.Error) ? string.Empty : $" · {x.Error}")).ToArray();
+        GalleryQueueList.ItemsSource = _galleryQueue.Items.OrderByDescending(x => x.AddedAtUtc).ToArray();
         var items = _galleryQueue.Items;
         var pending = items.Count(x => x.Status is global::PictureMobver.Infrastructure.Downloads.GalleryDownloadStatus.Pending or global::PictureMobver.Infrastructure.Downloads.GalleryDownloadStatus.Downloading);
         var completed = items.Count(x => x.Status == global::PictureMobver.Infrastructure.Downloads.GalleryDownloadStatus.Completed);
@@ -500,6 +543,21 @@ public sealed partial class MainWindow : Window
 
     private IGallerySourceProvider GetSelectedGalleryProvider() =>
         _galleryProviders.GetRequired(_selectedGallerySourceId);
+
+    private void ApplyUiScale(double scale)
+    {
+        if (_updatingUiScale) return;
+        _updatingUiScale = true;
+        try
+        {
+            scale = Math.Clamp(scale, 0.8, 1.2);
+            MainTabs.RenderTransform = new ScaleTransform(scale, scale);
+            UiScaleLocalSlider.Value = scale;
+            UiScaleGallerySlider.Value = scale;
+            UiScaleDownloadsSlider.Value = scale;
+        }
+        finally { _updatingUiScale = false; }
+    }
 
     private static string FormatByteCount(long bytes)
     {
@@ -830,7 +888,8 @@ public sealed partial class MainWindow : Window
         _gelbooruProvider.Dispose();
         _e621Provider.Dispose();
         _yandereProvider.Dispose();
-        _danbooruProvider.Dispose();
+        _rule34Provider.Dispose();
+        _ehentaiProvider.Dispose();
         _bitmap?.Dispose();
         base.OnClosed(e);
     }
