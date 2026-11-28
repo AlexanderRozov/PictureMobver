@@ -157,6 +157,7 @@ public sealed class GalleryDownloadQueue
             if (removed > 0)
             {
                 RebuildItemIndexUnsafe();
+                RebuildPendingQueuesUnsafe();
                 await SaveUnsafeAsync(cancellationToken);
             }
             return removed;
