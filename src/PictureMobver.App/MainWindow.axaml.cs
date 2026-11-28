@@ -223,7 +223,7 @@ public sealed partial class MainWindow : Window
         try
         {
             var asset = new ImageAsset(item.FullPath, _activeSourceId ?? "local-folder:unknown", item.FileName,
-                GetContentType(Path.GetExtension(item.FullPath)), item.SizeBytes, item.LastModifiedUtc);
+                GetContentType(Path.GetExtension(item.FullPath)), item.SizeBytes, item.LastModifiedUtc, LocalPath: item.FullPath);
             var preview = await _previewProvider.LoadAsync(asset, 2560, 1600, token);
             if (token.IsCancellationRequested) return;
             var bitmap = CreateBitmap(preview);
@@ -243,7 +243,7 @@ public sealed partial class MainWindow : Window
         if (index < 0 || index >= _images.Count) return;
         var item = _images[index];
         var asset = new ImageAsset(item.FullPath, _activeSourceId ?? "local-folder:unknown", item.FileName,
-            GetContentType(Path.GetExtension(item.FullPath)), item.SizeBytes, item.LastModifiedUtc);
+            GetContentType(Path.GetExtension(item.FullPath)), item.SizeBytes, item.LastModifiedUtc, LocalPath: item.FullPath);
         try { await _previewProvider.LoadAsync(asset, 2560, 1600, cancellationToken); }
         catch (OperationCanceledException) { }
         catch (IOException) { }
