@@ -216,10 +216,24 @@ public sealed partial class MainWindow : Window
             _bitmap?.Dispose();
             _bitmap = bitmap;
             PreviewImage.Source = bitmap;
+            _ = PrefetchAdjacentAsync(_index + 1, token);
+            _ = PrefetchAdjacentAsync(_index - 1, token);
         }
         catch (OperationCanceledException) { }
         catch (Exception ex) { ClearPreview(); StatusLabel.Text = $"Preview failed: {ex.Message}"; }
         UpdateControls();
+    }
+
+    private async Task PrefetchAdjacentAsync(int index, CancellationToken cancellationToken)
+    {
+        if (index < 0 || index >= _images.Count) return;
+        var item = _images[index];
+        var asset = new ImageAsset(item.FullPath, $"local:{Path.GetDirectoryName(item.FullPath)}", item.FileName,
+            GetContentType(Path.GetExtension(item.FullPath)), item.SizeBytes, item.LastModifiedUtc);
+        try { await _previewProvider.LoadAsync(asset, 2560, 1600, cancellationToken); }
+        catch (OperationCanceledException) { }
+        catch (IOException) { }
+        catch (InvalidDataException) { }
     }
 
     private static WriteableBitmap CreateBitmap(ImagePreview preview)
