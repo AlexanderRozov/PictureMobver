@@ -602,14 +602,11 @@ public sealed partial class MainWindow : Window
         _bitmap?.Dispose();
         base.OnClosed(e);
     }
-}
 
 
-namespace PictureMobver.App
+// UI-only wrapper keeps Avalonia Bitmap types out of the Core and Infrastructure layers.
+public sealed class GalleryPostPreview : IDisposable
 {
-    // UI-only wrapper keeps Avalonia Bitmap types out of the Core and Infrastructure layers.
-    public sealed class GalleryPostPreview : IDisposable
-    {
         public GalleryPost Post { get; }
         public string DisplayTitle => Post.DisplayTitle;
         public string TagText => Post.TagText;
@@ -623,4 +620,3 @@ namespace PictureMobver.App
             Thumbnail = null;
         }
     }
-}
