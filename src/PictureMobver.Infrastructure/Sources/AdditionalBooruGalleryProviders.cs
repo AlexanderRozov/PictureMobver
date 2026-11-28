@@ -6,7 +6,7 @@ using PictureMobver.Core.Models;
 namespace PictureMobver.Infrastructure.Sources;
 
 /// <summary>Common HTTP and media handling for booru APIs with provider-specific JSON contracts.</summary>
-public abstract class BooruGalleryProviderBase : IGallerySourceProvider, IDisposable
+public abstract class BooruGalleryProviderBase : IGalleryProgressSourceProvider, IDisposable
 {
     private readonly HttpClient _client;
     private readonly bool _ownsClient;
@@ -80,25 +80,43 @@ public abstract class BooruGalleryProviderBase : IGallerySourceProvider, IDispos
         catch { response.Dispose(); throw; }
     }
 
-    public async Task<string> DownloadAsync(GalleryPost post, string destinationDirectory, CancellationToken cancellationToken = default)
+    public Task<string> DownloadAsync(GalleryPost post, string destinationDirectory, CancellationToken cancellationToken = default) =>
+        DownloadWithProgressAsync(post, destinationDirectory, null, cancellationToken);
+
+    public async Task<string> DownloadWithProgressAsync(
+        GalleryPost post,
+        string destinationDirectory,
+        IProgress<GalleryDownloadProgress>? progress,
+        CancellationToken cancellationToken = default)
     {
         Directory.CreateDirectory(destinationDirectory);
         var extension = post.FileExtension is { Length: > 1 and <= 8 } ? post.FileExtension : ".jpg";
         var destination = Path.Combine(destinationDirectory, $"{SourceId}_{post.Id}{extension}");
         if (File.Exists(destination)) return destination;
         var temp = destination + "." + Guid.NewGuid().ToString("N") + ".part";
+        var started = System.Diagnostics.Stopwatch.StartNew();
+        long received = 0;
         try
         {
             await using var source = await OpenReadAsync(new Uri(post.FileUrl), cancellationToken);
             await using (var target = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None,
                 128 * 1024, FileOptions.Asynchronous | FileOptions.SequentialScan))
             {
-                await source.CopyToAsync(target, 128 * 1024, cancellationToken);
+                var buffer = new byte[128 * 1024];
+                int read;
+                while ((read = await source.ReadAsync(buffer, cancellationToken)) > 0)
+                {
+                    await target.WriteAsync(buffer.AsMemory(0, read), cancellationToken);
+                    received += read;
+                    var seconds = Math.Max(started.Elapsed.TotalSeconds, 0.001);
+                    progress?.Report(new GalleryDownloadProgress(received, null, received / seconds));
+                }
                 await target.FlushAsync(cancellationToken);
             }
             cancellationToken.ThrowIfCancellationRequested();
             if (File.Exists(destination)) File.Delete(temp);
             else File.Move(temp, destination);
+            progress?.Report(new GalleryDownloadProgress(received, received, received / Math.Max(started.Elapsed.TotalSeconds, 0.001)));
             return destination;
         }
         finally { if (File.Exists(temp)) File.Delete(temp); }
