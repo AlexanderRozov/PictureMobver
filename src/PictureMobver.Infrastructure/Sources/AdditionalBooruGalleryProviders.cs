@@ -231,7 +231,7 @@ public sealed class E621GalleryProvider(HttpClient? client = null)
             var post = CreatePost(Number(item, "id"), String(file, "url"),
                 previewUrl ?? sampleUrl,
                 (int?)Number(file, "width"), (int?)Number(file, "height"),
-                Number(file, "size"), String(item, "rating"), String(file, "ext")) with { };
+                Number(file, "size"), String(item, "rating"), String(file, "ext"));
             if (post is not null) results.Add(post);
         }
         return new GallerySearchPage(results, page, results.Count == limit);
