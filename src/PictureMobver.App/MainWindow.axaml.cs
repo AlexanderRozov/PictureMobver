@@ -8,6 +8,7 @@ using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using PictureMobver.Core;
 using PictureMobver.Core.Models;
+using PictureMobver.Core.Abstractions;
 using PictureMobver.Infrastructure.Imaging;
 using PictureMobver.Infrastructure.Caching;
 using PictureMobver.Infrastructure.Sources;
@@ -18,7 +19,7 @@ public sealed partial class MainWindow : Window
 {
     private const int ScanBatchSize = 128;
     private readonly LocalFolderImageSourceProvider _sourceProvider = new();
-    private readonly SkiaImagePreviewProvider _previewProvider;
+    private readonly IImagePreviewProvider _previewProvider;
     private readonly FileSortService _sorter = new();
     private readonly ObservableCollection<ImageFile> _images = [];
     private readonly List<SortDestination> _destinations = [];
