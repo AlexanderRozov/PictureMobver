@@ -98,7 +98,9 @@ public sealed class DanbooruGalleryProvider : IGallerySourceProvider, IDisposabl
                 catch (JsonException) { }
             }
 
-            return new GallerySearchPage(posts, requestedPage, hasMore, totalCount);
+            var totalCountIsExact = string.Equals(
+                parsed.SourceQuery, parsed.NormalizedQuery, StringComparison.OrdinalIgnoreCase);
+            return new GallerySearchPage(posts, requestedPage, hasMore, totalCount, totalCountIsExact);
         }
         finally
         {
