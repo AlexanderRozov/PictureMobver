@@ -1,6 +1,7 @@
 using System.Net;
 using System.Text;
 using PictureMobver.Core.Models;
+using PictureMobver.Core.Abstractions;
 using PictureMobver.Infrastructure.Sources;
 using PictureMobver.Infrastructure.Downloads;
 
@@ -71,6 +72,66 @@ public sealed class GalleryBrowserTests
         finally
         {
             if (Directory.Exists(directory)) Directory.Delete(directory, recursive: true);
+        }
+    }
+
+
+    [Fact]
+    public async Task DownloadQueue_SkipsQueuedDuplicates_AndRequeuesCompletedFilesThatWentMissing()
+    {
+        var directory = Path.Combine(Path.GetTempPath(), "PictureMobverTests", Guid.NewGuid().ToString("N"));
+        var queuePath = Path.Combine(directory, "queue.json");
+        var destination = Path.Combine(directory, "downloads");
+        var post = new GalleryPost("danbooru", 456, "https://example.test/p.jpg",
+            "https://example.test/f.jpg", ["tag"], 100, 100, 2048, "s", ".jpg");
+
+        try
+        {
+            var queue = new GalleryDownloadQueue(queuePath);
+            Assert.Equal(1, await queue.EnqueueAsync([post], destination));
+            Assert.Equal(0, await queue.EnqueueAsync([post], destination));
+
+            var provider = new FakeGalleryProvider();
+            await queue.ProcessPendingAsync(provider);
+            Assert.Equal(GalleryDownloadStatus.Completed, Assert.Single(queue.Items).Status);
+            Assert.Equal(1, provider.DownloadCount);
+
+            File.Delete(Assert.Single(queue.Items).DownloadedPath!);
+            var restored = new GalleryDownloadQueue(queuePath);
+            await restored.LoadAsync();
+
+            Assert.Equal(GalleryDownloadStatus.Pending, Assert.Single(restored.Items).Status);
+            Assert.Equal(1, await restored.EnqueueAsync([post], destination));
+        }
+        finally
+        {
+            if (Directory.Exists(directory)) Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    private sealed class FakeGalleryProvider : IGallerySourceProvider
+    {
+        public string SourceId => "danbooru";
+        public string DisplayName => "Fake Danbooru";
+        public int DownloadCount { get; private set; }
+
+        public Task<GallerySearchPage> SearchAsync(GallerySearchRequest request, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
+        public Task<IReadOnlyList<string>> SuggestTagsAsync(string prefix, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
+        public Task<Stream> OpenReadAsync(Uri mediaUri, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
+        public Task<string> DownloadAsync(GalleryPost post, string destinationDirectory, CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            Directory.CreateDirectory(destinationDirectory);
+            var path = Path.Combine(destinationDirectory, $"danbooru_{post.Id}.jpg");
+            File.WriteAllBytes(path, [1, 2, 3]);
+            DownloadCount++;
+            return Task.FromResult(path);
         }
     }
 
