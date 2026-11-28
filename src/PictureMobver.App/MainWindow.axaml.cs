@@ -390,6 +390,11 @@ public sealed partial class MainWindow : Window
                                 ex.StatusCode == System.Net.HttpStatusCode.TooManyRequests);
                         throw;
                     }
+                    catch (InvalidDataException)
+                    {
+                        _galleryQueue.ReportProviderRequestFailure(sourceId);
+                        throw;
+                    }
                     catch (IOException)
                     {
                         _galleryQueue.ReportProviderRequestFailure(sourceId);
@@ -462,7 +467,7 @@ public sealed partial class MainWindow : Window
                 if (ex is HttpRequestException httpError && IsTransientGalleryHttpFailure(httpError))
                     _galleryQueue.ReportProviderRequestFailure(post.SourceId,
                         httpError.StatusCode == System.Net.HttpStatusCode.TooManyRequests);
-                else if (ex is IOException)
+                else if (ex is IOException || ex is InvalidDataException)
                     _galleryQueue.ReportProviderRequestFailure(post.SourceId);
                 lastError = new InvalidDataException($"{post.SourceId} #{post.Id}: {ex.Message}", ex);
             }
