@@ -104,7 +104,8 @@ public sealed class GalleryBrowserTests
         var requests = new List<string>();
         using var client = new HttpClient(new StubHandler(request =>
         {
-            requests.Add(request.RequestUri!.Query);
+            if (request.RequestUri!.AbsolutePath.EndsWith("posts.json", StringComparison.Ordinal))
+                requests.Add(request.RequestUri.Query);
             return new HttpResponseMessage(HttpStatusCode.OK)
             {
                 Content = new StringContent(json, Encoding.UTF8, "application/json")
@@ -127,7 +128,7 @@ public sealed class GalleryBrowserTests
         const string json = """
         [
           { "id": 10, "file_url": "https://cdn.example.test/10.jpg", "tag_string": "blue_hair", "rating": "g" },
-          { "id": 11, "file_url": "https://cdn.example.test/11.jpg", "tag_string": "red_hair", "rating": "s" },
+          { "id": 11, "file_url": "https://cdn.example.test/11.jpg", "tag_string": "red_hair", "rating": "g" },
           { "id": 12, "file_url": "https://cdn.example.test/12.jpg", "tag_string": "red_hair", "rating": "e" },
           { "id": 13, "file_url": "https://cdn.example.test/13.jpg", "tag_string": "green_hair", "rating": "g" }
         ]
