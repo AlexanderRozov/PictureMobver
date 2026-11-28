@@ -402,7 +402,7 @@ public sealed partial class MainWindow : Window
     {
         if (GalleryResultsList.SelectedItem is not GalleryPostPreview selected) return;
         var post = selected.Post;
-        GalleryMetadataLabel.Text = post.DisplayTitle + (post.Rating is null ? string.Empty : $" · {post.Rating}");
+        GallerySelectedPostLabel.Text = post.DisplayTitle + (post.Rating is null ? string.Empty : $" · {post.Rating}");
         _galleryPreviewCancellation?.Cancel();
         _galleryPreviewCancellation?.Dispose();
         _galleryPreviewCancellation = new CancellationTokenSource();
