@@ -51,7 +51,7 @@ public sealed class GalleryDownloadQueue
                 _items.AddRange(saved.Select(x =>
                     x.Status == GalleryDownloadStatus.Downloading ||
                     (x.Status == GalleryDownloadStatus.Completed &&
-                     (string.IsNullOrWhiteSpace(x.DownloadedPath) || !File.Exists(x.DownloadedPath)))
+                     (string.IsNullOrWhiteSpace(x.DownloadedPath) || (!File.Exists(x.DownloadedPath) && !Directory.Exists(x.DownloadedPath))))
                         ? x with { Status = GalleryDownloadStatus.Pending, DownloadedPath = null, Error = "Recovered after interruption; file is missing." }
                         : x));
             await SaveUnsafeAsync(cancellationToken);
@@ -75,7 +75,7 @@ public sealed class GalleryDownloadQueue
                         continue;
                     if (existing.Status == GalleryDownloadStatus.Completed &&
                         !string.IsNullOrWhiteSpace(existing.DownloadedPath) &&
-                        File.Exists(existing.DownloadedPath))
+                        (File.Exists(existing.DownloadedPath) || Directory.Exists(existing.DownloadedPath)))
                         continue;
 
                     _items[existingIndex] = existing with
