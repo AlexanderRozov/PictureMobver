@@ -327,11 +327,15 @@ public sealed class DanbooruGalleryProvider : IGallerySourceProvider, IDisposabl
             }
 
             // Danbooru's public search supports two tag terms. The rest are post-filtered locally.
+            // Keep the source-side query broad enough for local OR post-filtering:
+            // if normal AND/NOT tags exist, do not narrow the API request with only one OR alternative.
             var sourceTerms = tokens.Where(token =>
             {
                 var value = token.StartsWith("-", StringComparison.Ordinal) ? token[1..] : token;
-                return !value.Contains(':');
+                return !value.Contains(':') && !value.StartsWith("~", StringComparison.Ordinal);
             }).Take(2).ToList();
+            if (sourceTerms.Count == 0)
+                sourceTerms.AddRange(tokens.Where(token => token.StartsWith("~", StringComparison.Ordinal)).Take(2));
             sourceTerms.AddRange(tokens.Where(token =>
             {
                 var colon = token.IndexOf(':');
