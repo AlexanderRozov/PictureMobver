@@ -242,7 +242,7 @@ public sealed partial class MainWindow : Window
     {
         if (index < 0 || index >= _images.Count) return;
         var item = _images[index];
-        var asset = new ImageAsset(item.FullPath, $"local:{Path.GetDirectoryName(item.FullPath)}", item.FileName,
+        var asset = new ImageAsset(item.FullPath, _activeSourceId ?? "local-folder:unknown", item.FileName,
             GetContentType(Path.GetExtension(item.FullPath)), item.SizeBytes, item.LastModifiedUtc);
         try { await _previewProvider.LoadAsync(asset, 2560, 1600, cancellationToken); }
         catch (OperationCanceledException) { }
