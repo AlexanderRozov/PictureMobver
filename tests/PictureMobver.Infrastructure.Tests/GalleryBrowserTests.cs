@@ -166,6 +166,46 @@ public sealed class GalleryBrowserTests
     }
 
     [Fact]
+    public async Task GelbooruProvider_ResolvesOriginalExtensionAfterHtmlFallbackUrlReturns404()
+    {
+        var requests = new List<string>();
+        var directory = Path.Combine(Path.GetTempPath(), "PictureMobverTests", Guid.NewGuid().ToString("N"));
+        using var client = new HttpClient(new StubHandler(request =>
+        {
+            var url = request.RequestUri!.ToString();
+            requests.Add(url);
+            if (url.EndsWith("/guessed.jpg", StringComparison.Ordinal))
+                return new HttpResponseMessage(HttpStatusCode.NotFound);
+            if (url.Contains("page=post&s=view&id=77", StringComparison.Ordinal))
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent(
+                        """<a id="image" href="https://img.example.test/images/original.png"><img src="https://img.example.test/sample.png" /></a>""",
+                        Encoding.UTF8, "text/html")
+                };
+            if (url.EndsWith("/original.png", StringComparison.Ordinal))
+                return new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent([1, 2, 3, 4]) };
+            return new HttpResponseMessage(HttpStatusCode.NotFound);
+        }));
+        using var provider = new GelbooruGalleryProvider(client);
+        var post = new GalleryPost("gelbooru", 77, "https://img.example.test/preview.jpg",
+            "https://img.example.test/guessed.jpg", ["cat"], 100, 100, 4, "safe", ".jpg");
+
+        try
+        {
+            var path = await provider.DownloadWithProgressAsync(post, directory, null);
+            Assert.EndsWith(".png", path);
+            Assert.Contains(requests, x => x.Contains("page=post&s=view&id=77", StringComparison.Ordinal));
+            Assert.Contains(requests, x => x.EndsWith("/original.png", StringComparison.Ordinal));
+            Assert.Equal(new byte[] { 1, 2, 3, 4 }, await File.ReadAllBytesAsync(path));
+        }
+        finally
+        {
+            if (Directory.Exists(directory)) Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [Fact]
     public async Task GelbooruProvider_ReadsTotalCountFromXmlResponse()
     {
         const string xml = """
