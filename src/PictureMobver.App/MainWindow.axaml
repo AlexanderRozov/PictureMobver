@@ -1,38 +1,103 @@
-<Window xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
- x:Class="PictureMobver.App.MainWindow" Title="PictureMobver" Width="1360" Height="820" MinWidth="900" MinHeight="600" Background="#15171B" Foreground="#E8EAF0" xmlns:core="using:PictureMobver.Core">
- <Grid RowDefinitions="Auto,*,Auto" ColumnDefinitions="240,*,280">
-  <Border Grid.Row="0" Grid.ColumnSpan="3" Background="#202329" Padding="16">
-   <Grid ColumnDefinitions="*,Auto,Auto">
-    <StackPanel><TextBlock Text="PICTUREMOBVER" FontSize="17" FontWeight="Bold"/><TextBlock x:Name="SourceLabel" Text="Select source folder" Foreground="#9299A6" FontSize="11"/></StackPanel>
-    <Button Grid.Column="1" x:Name="OpenSourceButton" Content="Open source" Margin="0,0,8,0"/>
-    <Button Grid.Column="2" x:Name="RescanButton" Content="Rescan"/>
-   </Grid>
-  </Border>
-  <Border Grid.Row="1" Background="#1C1F25" Padding="10">
-   <Grid RowDefinitions="Auto,*,Auto">
-    <TextBlock Text="IMAGES" FontWeight="Bold" Foreground="#9299A6" Margin="4,4,4,10"/>
-    <ListBox Grid.Row="1" x:Name="ImageList" Background="Transparent" BorderThickness="0">
-     <ListBox.ItemTemplate><DataTemplate DataType="core:ImageFile"><TextBlock Text="{Binding FileName}" FontSize="12" Margin="4,5" TextTrimming="CharacterEllipsis"/></DataTemplate></ListBox.ItemTemplate>
-    </ListBox>
-    <TextBlock Grid.Row="2" x:Name="QueueLabel" Text="0 images" Foreground="#9299A6" Margin="4,10"/>
-   </Grid>
-  </Border>
-  <Grid Grid.Column="1" Grid.Row="1" RowDefinitions="*,Auto" Margin="14">
-   <Border Background="#0D0F12" CornerRadius="8" Padding="10"><Image x:Name="PreviewImage" Stretch="Uniform"/></Border>
-   <StackPanel Grid.Row="1" Orientation="Horizontal" HorizontalAlignment="Center" Spacing="10" Margin="0,12">
-    <Button x:Name="PreviousButton" Content="← Previous"/><Button x:Name="SkipButton" Content="Skip →"/><Button x:Name="UndoButton" Content="↶ Undo"/>
-   </StackPanel>
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:core="using:PictureMobver.Core"
+        x:Class="PictureMobver.App.MainWindow"
+        Title="PictureMobver"
+        Width="1500" Height="900"
+        MinWidth="1000" MinHeight="650"
+        Background="#111318"
+        Foreground="#E8EAF0">
+  <Grid RowDefinitions="Auto,*,Auto">
+    <!-- Top toolbar -->
+    <Border Grid.Row="0" Background="#20242B" Padding="16,10">
+      <Grid ColumnDefinitions="*,Auto,Auto,Auto" ColumnSpacing="10">
+        <StackPanel Spacing="3">
+          <TextBlock Text="PICTUREMOBVER" FontSize="17" FontWeight="Bold" />
+          <TextBlock x:Name="SourceLabel" Text="Select source folder" Foreground="#929BAA" FontSize="11" TextTrimming="CharacterEllipsis" />
+        </StackPanel>
+        <Button Grid.Column="1" x:Name="OpenSourceButton" Content="Open source" VerticalAlignment="Center" />
+        <Button Grid.Column="2" x:Name="RescanButton" Content="Rescan" VerticalAlignment="Center" />
+        <StackPanel Grid.Column="3" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+          <TextBlock Text="List size" VerticalAlignment="Center" Foreground="#929BAA" FontSize="11" />
+          <Slider x:Name="ListSizeSlider" Minimum="32" Maximum="104" Value="54" Width="110" />
+        </StackPanel>
+      </Grid>
+    </Border>
+
+    <!-- Resizable work area -->
+    <Grid Grid.Row="1" ColumnDefinitions="300,5,*,5,300">
+      <!-- File browser -->
+      <Border Grid.Column="0" Background="#1B1F26" Padding="12">
+        <Grid RowDefinitions="Auto,Auto,*,Auto" RowSpacing="9">
+          <Grid ColumnDefinitions="*,Auto">
+            <TextBlock Text="LIBRARY" FontWeight="Bold" Foreground="#AAB3C1" VerticalAlignment="Center" />
+            <TextBlock x:Name="VisibleCountLabel" Grid.Column="1" Text="0 / 0" Foreground="#778293" FontSize="11" VerticalAlignment="Center" />
+          </Grid>
+          <StackPanel Grid.Row="1" Spacing="5">
+            <TextBox x:Name="SearchBox" Watermark="Search: name, .jpg, ext:png, re:..." />
+            <TextBlock Text="Examples: .jpg  ext:png  name:hero  re:.*_01" Foreground="#778293" FontSize="10" TextWrapping="Wrap" />
+          </StackPanel>
+          <ListBox Grid.Row="2" x:Name="ImageList" Background="Transparent" BorderThickness="0">
+            <ListBox.ItemTemplate>
+              <DataTemplate DataType="core:ImageFile">
+                <Border Padding="7,5" CornerRadius="4" Background="#222731" Margin="0,2">
+                  <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto">
+                    <TextBlock Text="{Binding FileName}" FontSize="12" TextTrimming="CharacterEllipsis" MaxLines="1" ToolTip.Tip="{Binding FullPath}" />
+                    <TextBlock Grid.Column="1" Text="{Binding Extension}" Foreground="#8EA0B8" FontSize="10" VerticalAlignment="Center" />
+                    <TextBlock Grid.Row="1" Grid.ColumnSpan="2" Text="{Binding SizeLabel}" Foreground="#778293" FontSize="10" />
+                  </Grid>
+                </Border>
+              </DataTemplate>
+            </ListBox.ItemTemplate>
+          </ListBox>
+          <TextBlock Grid.Row="3" x:Name="QueueLabel" Text="0 images" Foreground="#929BAA" FontSize="11" />
+        </Grid>
+      </Border>
+
+      <GridSplitter Grid.Column="1" Width="5" Background="#303641" ResizeDirection="Columns" ResizeBehavior="PreviousAndNext" />
+
+      <!-- Main preview -->
+      <Grid Grid.Column="2" RowDefinitions="*,Auto" Margin="14,12">
+        <Border Background="#090B0E" CornerRadius="9" Padding="10" BorderBrush="#292F39" BorderThickness="1">
+          <Image x:Name="PreviewImage" Stretch="Uniform" />
+        </Border>
+        <StackPanel Grid.Row="1" Orientation="Horizontal" HorizontalAlignment="Center" Spacing="10" Margin="0,12,0,0">
+          <Button x:Name="PreviousButton" Content="← Previous" MinWidth="100" />
+          <Button x:Name="SkipButton" Content="Skip →" MinWidth="100" />
+          <Button x:Name="UndoButton" Content="↶ Undo" MinWidth="90" />
+        </StackPanel>
+      </Grid>
+
+      <GridSplitter Grid.Column="3" Width="5" Background="#303641" ResizeDirection="Columns" ResizeBehavior="PreviousAndNext" />
+
+      <!-- Sorting destinations -->
+      <Border Grid.Column="4" Background="#1B1F26" Padding="14">
+        <Grid RowDefinitions="Auto,Auto,*,Auto" RowSpacing="10">
+          <StackPanel Spacing="3">
+            <TextBlock Text="SORT TO" FontWeight="Bold" Foreground="#AAB3C1" />
+            <TextBlock Text="Choose a destination category" FontSize="10" Foreground="#778293" />
+          </StackPanel>
+          <Button Grid.Row="1" x:Name="AddDestinationButton" Content="+ Add destination" HorizontalAlignment="Stretch" />
+          <ScrollViewer Grid.Row="2" Margin="0,4">
+            <StackPanel x:Name="DestinationButtons" Spacing="8" />
+          </ScrollViewer>
+          <StackPanel Grid.Row="3" Spacing="6">
+            <TextBlock Text="FILE OPERATION" FontSize="10" Foreground="#929BAA" />
+            <ComboBox x:Name="ModeComboBox" SelectedIndex="0">
+              <ComboBoxItem Content="Move file" />
+              <ComboBoxItem Content="Copy file" />
+            </ComboBox>
+          </StackPanel>
+        </Grid>
+      </Border>
+    </Grid>
+
+    <!-- Status / selected file details -->
+    <Border Grid.Row="2" Background="#20242B" Padding="14,9">
+      <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16">
+        <TextBlock x:Name="StatusLabel" Text="Ready" Foreground="#AAB3C1" FontSize="11" TextTrimming="CharacterEllipsis" />
+        <TextBlock x:Name="FileInfoLabel" Grid.Column="1" Foreground="#929BAA" FontSize="11" TextTrimming="CharacterEllipsis" MaxWidth="560" />
+      </Grid>
+    </Border>
   </Grid>
-  <Border Grid.Column="2" Grid.Row="1" Background="#1C1F25" Padding="14">
-   <Grid RowDefinitions="Auto,Auto,*,Auto">
-    <TextBlock Text="SORT TO" FontWeight="Bold" Foreground="#9299A6" Margin="2,4,2,12"/>
-    <Button Grid.Row="1" x:Name="AddDestinationButton" Content="+ Add destination"/>
-    <ScrollViewer Grid.Row="2" Margin="0,12"><StackPanel x:Name="DestinationButtons" Spacing="8"/></ScrollViewer>
-    <StackPanel Grid.Row="3" Spacing="6"><TextBlock Text="FILE OPERATION" FontSize="10" Foreground="#9299A6"/><ComboBox x:Name="ModeComboBox" SelectedIndex="0"><ComboBoxItem Content="Move file"/><ComboBoxItem Content="Copy file"/></ComboBox></StackPanel>
-   </Grid>
-  </Border>
-  <Border Grid.Row="2" Grid.ColumnSpan="3" Background="#202329" Padding="14,9">
-   <Grid ColumnDefinitions="*,Auto"><TextBlock x:Name="StatusLabel" Text="Ready" Foreground="#AAB0BC" FontSize="11"/><TextBlock x:Name="FileInfoLabel" Grid.Column="1" Foreground="#9299A6" FontSize="11"/></Grid>
-  </Border>
- </Grid>
 </Window>
