@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Net;
 using System.Text.Json;
 using PictureMobver.Core.Abstractions;
@@ -514,6 +515,7 @@ public sealed class E621GalleryProvider(HttpClient? client = null)
     : BooruGalleryProviderBase("e621", "e621", "https://e621.net", client)
 {
     private readonly SemaphoreSlim _requestGate = new(1, 1);
+    private readonly ConcurrentDictionary<string, (DateTimeOffset ExpiresAt, long Count)> _postCountCache = new(StringComparer.Ordinal);
     private long _lastRequestTimestamp;
 
     private async Task WaitForRequestSlotAsync(CancellationToken cancellationToken)
@@ -563,7 +565,51 @@ public sealed class E621GalleryProvider(HttpClient? client = null)
                 Number(file, "size"), String(item, "rating"), String(file, "ext"));
             if (post is not null) results.Add(post);
         }
-        return new GallerySearchPage(results, page, results.Count == limit);
+        long? totalCount = null;
+        var countKey = request.Tags ?? string.Empty;
+        if (_postCountCache.TryGetValue(countKey, out var cached) && cached.ExpiresAt > DateTimeOffset.UtcNow)
+        {
+            totalCount = cached.Count;
+        }
+        else
+        {
+            try
+            {
+                await WaitForRequestSlotAsync(cancellationToken);
+                using var countJson = await GetJsonAsync($"posts/count.json?tags={Uri.EscapeDataString(countKey)}", cancellationToken);
+                totalCount = ReadPostCount(countJson.RootElement);
+                if (totalCount.HasValue)
+                    _postCountCache[countKey] = (DateTimeOffset.UtcNow.AddMinutes(2), totalCount.Value);
+            }
+            catch (OperationCanceledException) { throw; }
+            catch (Exception ex) when (ex is HttpRequestException or JsonException or InvalidDataException)
+            {
+                // Keep search results usable when the optional count endpoint is unavailable.
+            }
+        }
+
+        var totalPages = totalCount.HasValue
+            ? Math.Max(1, (int)Math.Ceiling(totalCount.Value / (double)limit))
+            : (int?)null;
+        return new GallerySearchPage(results, page, results.Count == limit, totalCount,
+            IsTotalCountExact: totalCount.HasValue, TotalPages: totalPages);
+    }
+
+    private static long? ReadPostCount(JsonElement root)
+    {
+        if (root.ValueKind == JsonValueKind.Number && root.TryGetInt64(out var direct))
+            return Math.Max(0, direct);
+        if (root.ValueKind != JsonValueKind.Object)
+            return null;
+
+        if (root.TryGetProperty("counts", out var counts) && counts.ValueKind == JsonValueKind.Object &&
+            counts.TryGetProperty("posts", out var posts) && posts.TryGetInt64(out var nested))
+            return Math.Max(0, nested);
+        if (root.TryGetProperty("count", out var count) && count.TryGetInt64(out var value))
+            return Math.Max(0, value);
+        if (root.TryGetProperty("posts", out var postCount) && postCount.TryGetInt64(out var postsValue))
+            return Math.Max(0, postsValue);
+        return null;
     }
 
     public override async Task<IReadOnlyList<string>> SuggestTagsAsync(string prefix, CancellationToken cancellationToken = default)
