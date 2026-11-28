@@ -504,8 +504,12 @@ public sealed class GalleryDownloadQueue
             if (Convert.ToInt64(await count.ExecuteScalarAsync(cancellationToken)) > 0) return;
         }
 
-        await using var stream = File.OpenRead(_legacyJsonPath);
-        var saved = await JsonSerializer.DeserializeAsync(stream, GalleryDownloadQueueJsonContext.Default.ListGalleryDownloadQueueItem, cancellationToken);
+        List<GalleryDownloadQueueItem>? saved;
+        await using (var stream = File.OpenRead(_legacyJsonPath))
+        {
+            saved = await JsonSerializer.DeserializeAsync(
+                stream, GalleryDownloadQueueJsonContext.Default.ListGalleryDownloadQueueItem, cancellationToken);
+        }
         if (saved is null || saved.Count == 0) return;
 
         await using var transaction = connection.BeginTransaction();
