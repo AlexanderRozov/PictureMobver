@@ -66,7 +66,6 @@ public sealed class GalleryDownloadQueue
                         : x));
             RebuildItemIndexUnsafe();
             RebuildPendingQueuesUnsafe();
-            _contentHashPaths.Clear();
             foreach (var completed in _items.Where(x => x.Status == GalleryDownloadStatus.Completed &&
                          !string.IsNullOrWhiteSpace(x.DownloadedPath) && File.Exists(x.DownloadedPath)))
             {
