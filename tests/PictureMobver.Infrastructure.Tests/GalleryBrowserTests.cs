@@ -455,6 +455,24 @@ public sealed class GalleryBrowserTests
     }
 
     [Fact]
+    public async Task GelbooruProvider_DoesNotFanOutAcrossFallbackEndpointsAfterRateLimit()
+    {
+        var requestCount = 0;
+        using var client = new HttpClient(new StubHandler(_ =>
+        {
+            requestCount++;
+            return new HttpResponseMessage(HttpStatusCode.TooManyRequests);
+        }));
+        using var provider = new GelbooruGalleryProvider(client);
+
+        var error = await Assert.ThrowsAsync<HttpRequestException>(() =>
+            provider.SearchAsync(new GallerySearchRequest("taimanin", Page: 1, PageSize: 42)));
+
+        Assert.Equal(HttpStatusCode.TooManyRequests, error.StatusCode);
+        Assert.Equal(1, requestCount);
+    }
+
+    [Fact]
     public async Task GelbooruProvider_ParsesLazyLoadedHtmlThumbnailsAndPagination()
     {
         const string html = """
