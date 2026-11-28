@@ -910,6 +910,8 @@ public sealed partial class MainWindow : Window
             GalleryTagInput.IsKeyboardFocusWithin ||
             GallerySearchBox.IsKeyboardFocusWithin ||
             GalleryPageInput.IsKeyboardFocusWithin ||
+            GalleryStartPageInput.IsKeyboardFocusWithin ||
+            GalleryDownloadLimitInput.IsKeyboardFocusWithin ||
             GalleryTagSuggestions.IsKeyboardFocusWithin)
             return;
 
