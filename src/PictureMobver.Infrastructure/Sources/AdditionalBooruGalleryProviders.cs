@@ -329,8 +329,8 @@ public class GelbooruGalleryProvider : BooruGalleryProviderBase
         var error = root.Element("error")?.Value ?? root.Element("response")?.Attribute("reason")?.Value;
         if (!string.IsNullOrWhiteSpace(error)) throw new InvalidDataException($"Gelbooru API error: {error}");
 
-        var elements = root.Name.LocalName == "post"
-            ? [root]
+        IEnumerable<System.Xml.Linq.XElement> elements = root.Name.LocalName == "post"
+            ? new[] { root }
             : root.Descendants().Where(x => x.Name.LocalName == "post");
         var results = new List<GalleryPost>();
         foreach (var item in elements)
@@ -357,12 +357,19 @@ public class GelbooruGalleryProvider : BooruGalleryProviderBase
     {
         if (string.IsNullOrWhiteSpace(prefix) || prefix.Length < 2) return [];
         var url = $"index.php?page=dapi&s=tag&q=index&json=1&limit=12&name_pattern={Uri.EscapeDataString(prefix + "%")}&orderby=count&order=DESC";
-        using var json = await GetJsonAsync(url, cancellationToken);
-        var root = json.RootElement.ValueKind == JsonValueKind.Array ? json.RootElement :
-            json.RootElement.ValueKind == JsonValueKind.Object && json.RootElement.TryGetProperty("tag", out var tags) ? tags : default;
-        if (root.ValueKind != JsonValueKind.Array) return [];
-        return root.EnumerateArray().Select(x => String(x, "name"))
-            .Where(x => !string.IsNullOrWhiteSpace(x)).Distinct(StringComparer.OrdinalIgnoreCase).Take(12).ToArray()!;
+        try
+        {
+            using var json = await GetJsonAsync(url, cancellationToken);
+            var root = json.RootElement.ValueKind == JsonValueKind.Array ? json.RootElement :
+                json.RootElement.ValueKind == JsonValueKind.Object && json.RootElement.TryGetProperty("tag", out var tags) ? tags : default;
+            if (root.ValueKind != JsonValueKind.Array) return [];
+            return root.EnumerateArray().Select(x => String(x, "name"))
+                .Where(x => !string.IsNullOrWhiteSpace(x)).Distinct(StringComparer.OrdinalIgnoreCase).Take(12).ToArray()!;
+        }
+        catch (HttpRequestException ex) when (ex.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
+        {
+            return [];
+        }
     }
 }
 
