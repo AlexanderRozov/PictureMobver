@@ -300,8 +300,11 @@ public class GelbooruGalleryProvider : BooruGalleryProviderBase
                 estimatedCount = offsets.Max() + htmlPageSize;
         }
 
+        var estimatedPages = pagination.Success && estimatedCount.HasValue
+            ? Math.Max(1, (int)(estimatedCount.Value / htmlPageSize))
+            : (int?)null;
         return new GallerySearchPage(results, page, results.Count >= htmlPageSize,
-            estimatedCount, IsTotalCountExact: false);
+            estimatedCount, IsTotalCountExact: false, TotalPages: estimatedPages);
     }
 
     private GallerySearchPage ParseJsonPosts(JsonElement root, int page, int requestedLimit)
@@ -345,8 +348,11 @@ public class GelbooruGalleryProvider : BooruGalleryProviderBase
             attributes.ValueKind == JsonValueKind.Object)
             totalCount = Number(attributes, "count");
 
+        var totalPages = totalCount.HasValue
+            ? Math.Max(1, (int)Math.Ceiling(totalCount.Value / (double)Math.Clamp(requestedLimit, 1, 100)))
+            : (int?)null;
         return new GallerySearchPage(results, page,
-            results.Count >= Math.Clamp(requestedLimit, 1, 100), totalCount, totalCount.HasValue);
+            results.Count >= Math.Clamp(requestedLimit, 1, 100), totalCount, totalCount.HasValue, totalPages);
     }
 
     private GalleryPost? MapJsonPost(JsonElement item)
@@ -395,8 +401,11 @@ public class GelbooruGalleryProvider : BooruGalleryProviderBase
         }
 
         var totalCount = long.TryParse(root.Attribute("count")?.Value, out var count) ? count : (long?)null;
+        var totalPages = totalCount.HasValue
+            ? Math.Max(1, (int)Math.Ceiling(totalCount.Value / (double)Math.Clamp(requestedLimit, 1, 100)))
+            : (int?)null;
         return new GallerySearchPage(results, page,
-            results.Count >= Math.Clamp(requestedLimit, 1, 100), totalCount, totalCount.HasValue);
+            results.Count >= Math.Clamp(requestedLimit, 1, 100), totalCount, totalCount.HasValue, totalPages);
     }
 
     public override async Task<IReadOnlyList<string>> SuggestTagsAsync(string prefix, CancellationToken cancellationToken = default)
