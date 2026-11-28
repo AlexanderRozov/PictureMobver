@@ -100,7 +100,10 @@ public sealed class DanbooruGalleryProvider : IGallerySourceProvider, IDisposabl
 
             var totalCountIsExact = string.Equals(
                 parsed.SourceQuery, parsed.NormalizedQuery, StringComparison.OrdinalIgnoreCase);
-            return new GallerySearchPage(posts, requestedPage, hasMore, totalCount, totalCountIsExact);
+            var totalPages = totalCount.HasValue
+                ? Math.Max(1, (int)Math.Ceiling(totalCount.Value / (double)pageSize))
+                : (int?)null;
+            return new GallerySearchPage(posts, requestedPage, hasMore, totalCount, totalCountIsExact, totalPages);
         }
         finally
         {
