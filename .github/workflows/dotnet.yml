@@ -2,7 +2,7 @@ name: .NET CI
 
 on:
   push:
-    branches: [ main, feat/sqlite-adaptive-queue-current-main ]
+    branches: [ main, feat/sqlite-adaptive-queue-current-main, feat/gallery-source-page-stats-grid-preview ]
   pull_request:
     branches: [ main ]
 
