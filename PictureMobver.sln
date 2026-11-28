@@ -8,6 +8,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "PictureMobver.App", "src\Pi
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "PictureMobver.Core.Tests", "tests\\PictureMobver.Core.Tests\\PictureMobver.Core.Tests.csproj", "{C4C9AD58-65B9-4DAF-9C3C-6A6E9D41F7D3}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "PictureMobver.Infrastructure", "src\\PictureMobver.Infrastructure\\PictureMobver.Infrastructure.csproj", "{D5DABE69-76CA-4EB0-AD4D-7B7F0E5208E4}"
+EndProject
 Global
  GlobalSection(SolutionConfigurationPlatforms) = preSolution
   Debug|Any CPU = Debug|Any CPU
@@ -22,6 +24,10 @@ Global
   {B3B89C47-54A8-4C9E-8B2B-5F5D8C30E6C2}.Debug|Any CPU.Build.0 = Debug|Any CPU
   {B3B89C47-54A8-4C9E-8B2B-5F5D8C30E6C2}.Release|Any CPU.ActiveCfg = Release|Any CPU
   {B3B89C47-54A8-4C9E-8B2B-5F5D8C30E6C2}.Release|Any CPU.Build.0 = Release|Any CPU
+  {D5DABE69-76CA-4EB0-AD4D-7B7F0E5208E4}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+  {D5DABE69-76CA-4EB0-AD4D-7B7F0E5208E4}.Debug|Any CPU.Build.0 = Debug|Any CPU
+  {D5DABE69-76CA-4EB0-AD4D-7B7F0E5208E4}.Release|Any CPU.ActiveCfg = Release|Any CPU
+  {D5DABE69-76CA-4EB0-AD4D-7B7F0E5208E4}.Release|Any CPU.Build.0 = Release|Any CPU
   {C4C9AD58-65B9-4DAF-9C3C-6A6E9D41F7D3}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
   {C4C9AD58-65B9-4DAF-9C3C-6A6E9D41F7D3}.Debug|Any CPU.Build.0 = Debug|Any CPU
   {C4C9AD58-65B9-4DAF-9C3C-6A6E9D41F7D3}.Release|Any CPU.ActiveCfg = Release|Any CPU
