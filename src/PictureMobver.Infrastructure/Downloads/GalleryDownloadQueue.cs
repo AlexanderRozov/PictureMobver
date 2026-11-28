@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using PictureMobver.Core.Abstractions;
 using PictureMobver.Core.Models;
 
@@ -22,7 +23,6 @@ public sealed class GalleryDownloadQueue
     private readonly string _storagePath;
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly List<GalleryDownloadQueueItem> _items = [];
-    private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web) { WriteIndented = true };
 
     public GalleryDownloadQueue(string? storagePath = null)
     {
@@ -42,7 +42,7 @@ public sealed class GalleryDownloadQueue
             _items.Clear();
             if (!File.Exists(_storagePath)) return;
             await using var stream = File.OpenRead(_storagePath);
-            var saved = await JsonSerializer.DeserializeAsync<List<GalleryDownloadQueueItem>>(stream, JsonOptions, cancellationToken);
+            var saved = await JsonSerializer.DeserializeAsync(stream, GalleryDownloadQueueJsonContext.Default.ListGalleryDownloadQueueItem, cancellationToken);
             if (saved is not null)
                 _items.AddRange(saved.Select(x => x.Status == GalleryDownloadStatus.Downloading
                     ? x with { Status = GalleryDownloadStatus.Pending, Error = "Recovered after application restart." }
@@ -135,14 +135,34 @@ public sealed class GalleryDownloadQueue
 
     private async Task SaveUnsafeAsync(CancellationToken cancellationToken)
     {
-        var directory = Path.GetDirectoryName(_storagePath)!;
-        Directory.CreateDirectory(directory);
+        var directory = Path.GetDirectoryName(_storagePath);
+        if (!string.IsNullOrEmpty(directory))
+            Directory.CreateDirectory(directory);
+
         var tempPath = _storagePath + ".tmp";
-        await using (var stream = new FileStream(tempPath, FileMode.Create, FileAccess.Write, FileShare.None, 16 * 1024, FileOptions.Asynchronous))
+        try
         {
-            await JsonSerializer.SerializeAsync(stream, _items, JsonOptions, cancellationToken);
-            await stream.FlushAsync(cancellationToken);
+            await using (var stream = new FileStream(tempPath, FileMode.Create, FileAccess.Write, FileShare.None,
+                16 * 1024, FileOptions.Asynchronous | FileOptions.WriteThrough))
+            {
+                await JsonSerializer.SerializeAsync(stream, _items, GalleryDownloadQueueJsonContext.Default.ListGalleryDownloadQueueItem, cancellationToken);
+                await stream.FlushAsync(cancellationToken);
+            }
+
+            File.Move(tempPath, _storagePath, overwrite: true);
         }
-        File.Move(tempPath, _storagePath, overwrite: true);
+        finally
+        {
+            if (File.Exists(tempPath))
+                File.Delete(tempPath);
+        }
     }
 }
+
+
+[JsonSourceGenerationOptions(
+    GenerationMode = JsonSourceGenerationMode.Metadata,
+    PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase,
+    WriteIndented = true)]
+[JsonSerializable(typeof(List<GalleryDownloadQueueItem>))]
+internal partial class GalleryDownloadQueueJsonContext : JsonSerializerContext;
