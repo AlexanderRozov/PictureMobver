@@ -96,6 +96,68 @@ public sealed class GalleryBrowserTests
     }
 
     [Fact]
+    public async Task GelbooruProvider_MapsDapiPosts()
+    {
+        const string json = """
+        {"post":[{"id":91,"file_url":"https://img.example.test/91.png","preview_url":"https://img.example.test/91-preview.jpg","tags":"cat blue_eyes","width":640,"height":480,"file_size":1234,"rating":"safe","image":"png"}]}
+        """;
+        using var client = new HttpClient(new StubHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent(json, Encoding.UTF8, "application/json")
+        }));
+        using var provider = new GelbooruGalleryProvider(client);
+
+        var page = await provider.SearchAsync(new GallerySearchRequest("cat", PageSize: 10));
+
+        var post = Assert.Single(page.Posts);
+        Assert.Equal("gelbooru", post.SourceId);
+        Assert.Equal(91, post.Id);
+        Assert.Equal(new[] { "cat", "blue_eyes" }, post.Tags);
+        Assert.Equal("https://img.example.test/91-preview.jpg", post.PreviewUrl);
+    }
+
+    [Fact]
+    public async Task E621Provider_MapsGroupedTagsAndNestedPreview()
+    {
+        const string json = """
+        {"posts":[{"id":92,"rating":"s","file":{"url":"https://static1.e621.net/data/92.png","width":800,"height":600,"size":4567,"ext":"png"},"preview":{"url":"https://static1.e621.net/data/preview/92.jpg"},"tags":{"general":["cat"],"species":["wolf"],"artist":["artist_name"]}}]}
+        """;
+        using var client = new HttpClient(new StubHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent(json, Encoding.UTF8, "application/json")
+        }));
+        using var provider = new E621GalleryProvider(client);
+
+        var page = await provider.SearchAsync(new GallerySearchRequest("cat", PageSize: 10));
+
+        var post = Assert.Single(page.Posts);
+        Assert.Equal("e621", post.SourceId);
+        Assert.Equal(92, post.Id);
+        Assert.Contains("wolf", post.Tags);
+        Assert.Equal("https://static1.e621.net/data/preview/92.jpg", post.PreviewUrl);
+    }
+
+    [Fact]
+    public async Task YandereProvider_MapsMoebooruPosts()
+    {
+        const string json = """
+        [{"id":93,"file_url":"https://files.yande.re/image/93.jpg","preview_url":"https://files.yande.re/sample/93.jpg","tags":"landscape sky","width":1920,"height":1080,"file_size":7654,"rating":"s","file_ext":"jpg"}]
+        """;
+        using var client = new HttpClient(new StubHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent(json, Encoding.UTF8, "application/json")
+        }));
+        using var provider = new YandereGalleryProvider(client);
+
+        var page = await provider.SearchAsync(new GallerySearchRequest("landscape", PageSize: 10));
+
+        var post = Assert.Single(page.Posts);
+        Assert.Equal("yandere", post.SourceId);
+        Assert.Equal(93, post.Id);
+        Assert.Equal(new[] { "landscape", "sky" }, post.Tags);
+    }
+
+    [Fact]
     public void DanbooruProvider_RejectsNonHttpsBaseUrl()
     {
         Assert.Throws<ArgumentException>(() => new DanbooruGalleryProvider(new HttpClient(), "http://example.test"));
