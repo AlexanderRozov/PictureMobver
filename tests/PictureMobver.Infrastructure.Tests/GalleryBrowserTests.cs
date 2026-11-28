@@ -144,6 +144,34 @@ public sealed class GalleryBrowserTests
     }
 
     [Fact]
+    public async Task GelbooruProvider_FallsBackToHtmlWhenDapiRequiresAuthentication()
+    {
+        const string html = """
+        <div class="thumbnail-preview"><span id="s123"><a id="p123" href="//gelbooru.com/index.php?page=post&amp;s=view&amp;id=123"><img src="https://simg3.gelbooru.com/thumbnails/2f/d8/thumbnail_2fd892ef1143793644e0b8f38e1c8849.jpg" title="cat blue_eyes" class="preview" /></a></span></div>
+        """;
+        var requests = new List<string>();
+        using var client = new HttpClient(new StubHandler(request =>
+        {
+            requests.Add(request.RequestUri!.ToString());
+            if (request.RequestUri!.Query.Contains("page=dapi", StringComparison.Ordinal))
+                return new HttpResponseMessage(HttpStatusCode.Unauthorized);
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(html, Encoding.UTF8, "text/html")
+            };
+        }));
+        using var provider = new GelbooruGalleryProvider(client);
+
+        var page = await provider.SearchAsync(new GallerySearchRequest("cat", PageSize: 42));
+
+        var post = Assert.Single(page.Posts);
+        Assert.Equal(123, post.Id);
+        Assert.Equal(new[] { "cat", "blue_eyes" }, post.Tags);
+        Assert.Contains("/images/2f/d8/2fd892ef1143793644e0b8f38e1c8849.jpg", post.FileUrl);
+        Assert.Contains("page=post", requests[1]);
+    }
+
+    [Fact]
     public async Task Rule34Provider_UsesRule34DapiEndpoint()
     {
         const string json = """
