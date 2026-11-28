@@ -359,6 +359,11 @@ public sealed class DanbooruGalleryProvider : IGallerySourceProvider, IDisposabl
 
             foreach (var (field, op, value) in _filters)
             {
+                // Unknown fields are passed through to Danbooru; do not post-filter them.
+                if (field == "order" ||
+                    field is not ("rating" or "id" or "width" or "height" or "filesize" or "file_size"))
+                    continue;
+
                 var negate = op.StartsWith('!');
                 var actualOperator = negate ? op[1..] : op;
                 var matches = field switch
