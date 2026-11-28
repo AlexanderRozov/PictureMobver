@@ -480,6 +480,32 @@ public sealed class GalleryBrowserTests
     }
 
     [Fact]
+    public async Task E621Provider_ReturnsExactPostAndPageCounts()
+    {
+        using var client = new HttpClient(new StubHandler(request =>
+        {
+            if (request.RequestUri!.AbsolutePath.EndsWith("/posts/count.json", StringComparison.Ordinal))
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent("""{"counts":{"posts":1234}}""", Encoding.UTF8, "application/json")
+                };
+
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent("""{"posts":[{"id":92,"file":{"url":"https://static1.e621.net/data/92.png","ext":"png"},"tags":{"general":["cat"]}}]}""", Encoding.UTF8, "application/json")
+            };
+        }));
+        using var provider = new E621GalleryProvider(client);
+
+        var page = await provider.SearchAsync(new GallerySearchRequest("cat", PageSize: 10));
+
+        Assert.Equal(1234, page.TotalCount);
+        Assert.Equal(124, page.TotalPages);
+        Assert.True(page.IsTotalCountExact);
+        Assert.Equal(1, page.Page);
+    }
+
+    [Fact]
     public async Task YandereProvider_MapsMoebooruPosts()
     {
         const string json = """
