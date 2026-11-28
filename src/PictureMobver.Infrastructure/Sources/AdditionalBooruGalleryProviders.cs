@@ -581,7 +581,7 @@ public sealed class EHentaiGalleryProvider(HttpClient? client = null)
 
         foreach (System.Text.RegularExpressions.Match match in System.Text.RegularExpressions.Regex.Matches(
             html,
-            "href=\"(?<url>(?:https?://[^\"]+)?/g/(?<id>\\d+)/(?<token>[^/\"]+)/?)[^\"]*\"",
+            "href=\"(?<url>(?:(?:https?:)?//[^\"]+)?/g/(?<id>\\d+)/(?<token>[^/\"]+)/?)[^\"]*\"",
             System.Text.RegularExpressions.RegexOptions.IgnoreCase))
         {
             if (!long.TryParse(match.Groups["id"].Value, out var id)) continue;
@@ -633,7 +633,7 @@ public sealed class EHentaiGalleryProvider(HttpClient? client = null)
             var pageHtml = galleryPage == 0 ? firstPage : await GetTextAsync($"{galleryUrl.TrimEnd('/')}/?p={galleryPage}", cancellationToken);
             var previousCount = imagePageUrls.Count;
             foreach (System.Text.RegularExpressions.Match link in System.Text.RegularExpressions.Regex.Matches(
-                pageHtml, "href=\"(?<url>(?:https?://[^\"]+)?/s/[^\"]+)\"", System.Text.RegularExpressions.RegexOptions.IgnoreCase))
+                pageHtml, "href=\"(?<url>(?:(?:https?:)?//[^\"]+)?/s/[^\"]+)\"", System.Text.RegularExpressions.RegexOptions.IgnoreCase))
             {
                 var url = ResolveSitePage(System.Net.WebUtility.HtmlDecode(link.Groups["url"].Value)).AbsoluteUri;
                 if (!imagePageUrls.Contains(url, StringComparer.OrdinalIgnoreCase)) imagePageUrls.Add(url);
