@@ -235,7 +235,12 @@ public class GelbooruGalleryProvider : BooruGalleryProviderBase
             {
                 return ParseXmlPosts(await GetTextAsync(BuildPostSearchUrl(request, json: false), cancellationToken), page, request.PageSize);
             }
-            catch (Exception ex) when (ex is System.Xml.XmlException or HttpRequestException or InvalidDataException)
+            catch (Exception ex) when (ex is System.Xml.XmlException or InvalidDataException)
+            {
+                return await SearchHtmlAsync(request, page, cancellationToken);
+            }
+            catch (HttpRequestException ex) when (
+                ex.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
             {
                 return await SearchHtmlAsync(request, page, cancellationToken);
             }
@@ -250,17 +255,9 @@ public class GelbooruGalleryProvider : BooruGalleryProviderBase
             // HTML source fallback so anonymous users can still browse public search results.
             return await SearchHtmlAsync(request, page, cancellationToken);
         }
-        catch (HttpRequestException)
-        {
-            try
-            {
-                return ParseXmlPosts(await GetTextAsync(BuildPostSearchUrl(request, json: false), cancellationToken), page, request.PageSize);
-            }
-            catch (HttpRequestException)
-            {
-                return await SearchHtmlAsync(request, page, cancellationToken);
-            }
-        }
+        // Do not fan out to XML and HTML endpoints after a transient network/429/5xx
+        // response. Repeating the same search against multiple endpoints amplifies load.
+
     }
 
     private async Task<GallerySearchPage> SearchHtmlAsync(GallerySearchRequest request, int page, CancellationToken cancellationToken)
