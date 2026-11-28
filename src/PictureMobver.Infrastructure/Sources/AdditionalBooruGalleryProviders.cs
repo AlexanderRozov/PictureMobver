@@ -224,10 +224,14 @@ public sealed class E621GalleryProvider(HttpClient? client = null)
                     if (group.Value.ValueKind == JsonValueKind.Array)
                         tags.AddRange(group.Value.EnumerateArray().Where(x => x.ValueKind == JsonValueKind.String).Select(x => x.GetString()!));
 
+            var previewUrl = item.TryGetProperty("preview", out var preview) && preview.ValueKind == JsonValueKind.Object
+                ? String(preview, "url") : null;
+            var sampleUrl = item.TryGetProperty("sample", out var sample) && sample.ValueKind == JsonValueKind.Object
+                ? String(sample, "url") : null;
             var post = CreatePost(Number(item, "id"), String(file, "url"),
-                String(file, "preview_url") ?? String(file, "sample_url"), tags,
+                previewUrl ?? sampleUrl,
                 (int?)Number(file, "width"), (int?)Number(file, "height"),
-                Number(file, "size"), String(item, "rating"), String(file, "ext"));
+                Number(file, "size"), String(item, "rating"), String(file, "ext")) with { };
             if (post is not null) results.Add(post);
         }
         return new GallerySearchPage(results, page, results.Count == limit);
