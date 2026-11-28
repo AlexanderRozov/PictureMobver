@@ -31,6 +31,7 @@ public sealed partial class MainWindow : Window
     private CancellationTokenSource? _scanCancellation;
     private CancellationTokenSource? _previewCancellation;
     private string? _source;
+    private string? _activeSourceId;
     private int _index;
     private bool _sortInProgress;
 
@@ -95,7 +96,8 @@ public sealed partial class MainWindow : Window
         QueueLabel.Text = "Scanning…";
         StatusLabel.Text = "Enumerating images…";
         OpenSourceButton.IsEnabled = RescanButton.IsEnabled = false;
-        var request = new ImageSourceRequest($"local:{Path.GetFullPath(_source)}", _source, Recursive: true);
+        _activeSourceId = $"local-folder:{Path.GetFullPath(_source)}";
+        var request = new ImageSourceRequest(_activeSourceId, _source, Recursive: true);
         var pending = new List<ImageFile>(ScanBatchSize);
         var total = 0;
 
@@ -220,7 +222,7 @@ public sealed partial class MainWindow : Window
 
         try
         {
-            var asset = new ImageAsset(item.FullPath, $"local:{Path.GetDirectoryName(item.FullPath)}", item.FileName,
+            var asset = new ImageAsset(item.FullPath, _activeSourceId ?? "local-folder:unknown", item.FileName,
                 GetContentType(Path.GetExtension(item.FullPath)), item.SizeBytes, item.LastModifiedUtc);
             var preview = await _previewProvider.LoadAsync(asset, 2560, 1600, token);
             if (token.IsCancellationRequested) return;
