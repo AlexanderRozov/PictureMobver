@@ -162,6 +162,8 @@ public sealed partial class MainWindow : Window
         catch (Exception ex)
         {
             GalleryStatusLabel.Text = $"Search failed: {ex.Message}";
+            if (!resetPage && _galleryPage > 1) _galleryPage--;
+            GalleryPageLabel.Text = $"Page {_galleryPage}";
             GalleryPreviousPageButton.IsEnabled = _galleryPage > 1;
         }
         finally
