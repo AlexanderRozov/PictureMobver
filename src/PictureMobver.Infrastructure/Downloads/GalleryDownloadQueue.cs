@@ -97,6 +97,36 @@ public sealed class GalleryDownloadQueue
         finally { _gate.Release(); }
     }
 
+    public async Task<int> RemoveAsync(IEnumerable<(string SourceId, long PostId)> keys, CancellationToken cancellationToken = default)
+    {
+        var keySet = keys.ToHashSet();
+        await _gate.WaitAsync(cancellationToken);
+        try
+        {
+            var removed = _items.RemoveAll(x =>
+                keySet.Contains((x.SourceId, x.PostId)) &&
+                x.Status != GalleryDownloadStatus.Downloading);
+            if (removed > 0) await SaveUnsafeAsync(cancellationToken);
+            return removed;
+        }
+        finally { _gate.Release(); }
+    }
+
+    public async Task<int> ClearAsync(bool includeCompleted = true, bool includeFailed = true, CancellationToken cancellationToken = default)
+    {
+        await _gate.WaitAsync(cancellationToken);
+        try
+        {
+            var removed = _items.RemoveAll(x =>
+                x.Status != GalleryDownloadStatus.Downloading &&
+                (includeCompleted || x.Status != GalleryDownloadStatus.Completed) &&
+                (includeFailed || x.Status != GalleryDownloadStatus.Failed));
+            if (removed > 0) await SaveUnsafeAsync(cancellationToken);
+            return removed;
+        }
+        finally { _gate.Release(); }
+    }
+
     public async Task ProcessPendingAsync(IGallerySourceProvider provider, CancellationToken cancellationToken = default, IProgress<GalleryDownloadProgress>? progress = null)
     {
         while (true)
