@@ -36,6 +36,7 @@ public sealed class GalleryDownloadQueue
     private readonly Dictionary<string, Queue<(string SourceId, long PostId)>> _pendingBySource = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, string> _contentHashPaths = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, AdaptiveConcurrencyController> _controllers = new(StringComparer.OrdinalIgnoreCase);
+    private bool _initialized;
 
     public GalleryDownloadQueue(string? storagePath = null)
     {
@@ -79,6 +80,7 @@ public sealed class GalleryDownloadQueue
         await _gate.WaitAsync(cancellationToken);
         try
         {
+            if (_initialized) return;
             await using var connection = await OpenConnectionAsync(cancellationToken);
             await using (var command = connection.CreateCommand())
             {
@@ -156,6 +158,7 @@ public sealed class GalleryDownloadQueue
                 catch (IOException) { }
                 catch (UnauthorizedAccessException) { }
             }
+            _initialized = true;
         }
         finally { _gate.Release(); }
     }
@@ -164,6 +167,7 @@ public sealed class GalleryDownloadQueue
         IEnumerable<GalleryPost> posts, string destinationDirectory,
         CancellationToken cancellationToken = default)
     {
+        if (!_initialized) await LoadAsync(cancellationToken);
         await _gate.WaitAsync(cancellationToken);
         try
         {
@@ -216,6 +220,7 @@ public sealed class GalleryDownloadQueue
         IEnumerable<(string SourceId, long PostId)> keys,
         CancellationToken cancellationToken = default)
     {
+        if (!_initialized) await LoadAsync(cancellationToken);
         var keySet = keys.ToHashSet();
         await _gate.WaitAsync(cancellationToken);
         try
@@ -243,6 +248,7 @@ public sealed class GalleryDownloadQueue
 
     public async Task<int> ClearAsync(CancellationToken cancellationToken = default)
     {
+        if (!_initialized) await LoadAsync(cancellationToken);
         await _gate.WaitAsync(cancellationToken);
         try
         {
@@ -268,6 +274,7 @@ public sealed class GalleryDownloadQueue
         CancellationToken cancellationToken = default,
         IProgress<GalleryDownloadProgress>? progress = null)
     {
+        if (!_initialized) await LoadAsync(cancellationToken);
         var controller = GetController(provider.SourceId);
         // Workers are only the upper bound; the adaptive controller grants source-specific permits.
         const int workerCount = 6;
@@ -378,6 +385,7 @@ public sealed class GalleryDownloadQueue
             catch (IOException) when (attempt < maxAttempts)
             {
                 controller.ReportFailure(rateLimited: false);
+                await lease.DisposeAsync();
                 await Task.Delay(TimeSpan.FromSeconds(Math.Min(2 << (attempt - 1), 15)), cancellationToken);
             }
             catch (TimeoutException) when (attempt < maxAttempts)
