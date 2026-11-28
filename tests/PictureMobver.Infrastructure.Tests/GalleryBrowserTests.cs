@@ -73,6 +73,29 @@ public sealed class GalleryBrowserTests
     }
 
     [Fact]
+    public async Task DanbooruProvider_AppliesOrTagGroupsAndRatingFiltersLocally()
+    {
+        const string json = """
+        [
+          { "id": 10, "file_url": "https://cdn.example.test/10.jpg", "tag_string": "blue_hair", "rating": "g" },
+          { "id": 11, "file_url": "https://cdn.example.test/11.jpg", "tag_string": "red_hair", "rating": "s" },
+          { "id": 12, "file_url": "https://cdn.example.test/12.jpg", "tag_string": "red_hair", "rating": "e" },
+          { "id": 13, "file_url": "https://cdn.example.test/13.jpg", "tag_string": "green_hair", "rating": "g" }
+        ]
+        """;
+        using var client = new HttpClient(new StubHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent(json, Encoding.UTF8, "application/json")
+        }));
+        using var provider = new DanbooruGalleryProvider(client);
+
+        var page = await provider.SearchAsync(
+            new GallerySearchRequest("~blue_hair ~red_hair rating:safe", PageSize: 10));
+
+        Assert.Equal(new long[] { 10, 11 }, page.Posts.Select(x => x.Id));
+    }
+
+    [Fact]
     public void DanbooruProvider_RejectsNonHttpsBaseUrl()
     {
         Assert.Throws<ArgumentException>(() => new DanbooruGalleryProvider(new HttpClient(), "http://example.test"));
