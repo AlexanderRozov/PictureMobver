@@ -447,8 +447,11 @@ public sealed class EHentaiGalleryProvider(HttpClient? client = null)
     public override async Task<GallerySearchPage> SearchAsync(GallerySearchRequest request, CancellationToken cancellationToken = default)
     {
         var page = Math.Max(1, request.Page);
-        var query = Uri.EscapeDataString(request.Tags ?? string.Empty);
-        var html = await GetTextAsync($"/?page={page - 1}&f_cats=0&f_search={query}", cancellationToken);
+        var searchParts = (request.Tags ?? string.Empty).Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        var category = searchParts.FirstOrDefault(x => x.StartsWith("cats:", StringComparison.OrdinalIgnoreCase))?[5..] ?? "0";
+        var search = string.Join(' ', searchParts.Where(x => !x.StartsWith("cats:", StringComparison.OrdinalIgnoreCase)));
+        var query = Uri.EscapeDataString(search);
+        var html = await GetTextAsync($"/?page={page - 1}&f_cats={Uri.EscapeDataString(category)}&f_search={query}", cancellationToken);
         var results = new List<GalleryPost>();
 
         foreach (System.Text.RegularExpressions.Match match in System.Text.RegularExpressions.Regex.Matches(
@@ -468,8 +471,6 @@ public sealed class EHentaiGalleryProvider(HttpClient? client = null)
                 "<img[^>]+(?:data-src|src)=\"(?<url>[^\"]+)\"",
                 System.Text.RegularExpressions.RegexOptions.IgnoreCase);
             var preview = imageMatch.Success ? System.Net.WebUtility.HtmlDecode(imageMatch.Groups["url"].Value) : galleryUrl;
-            var countMatch = System.Text.RegularExpressions.Regex.Match(row, @">(?<count>[0-9,]+) pages?</", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
-            long? count = long.TryParse(countMatch.Groups["count"].Value.Replace(",", string.Empty), out var parsedCount) ? parsedCount : null;
             results.Add(new GalleryPost(SourceId, id, preview, galleryUrl,
                 [title], null, null, null, "gallery", ".html"));
         }
