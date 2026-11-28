@@ -97,7 +97,7 @@ public sealed class GalleryDownloadQueue
         finally { _gate.Release(); }
     }
 
-    public async Task ProcessPendingAsync(IGallerySourceProvider provider, CancellationToken cancellationToken = default)
+    public async Task ProcessPendingAsync(IGallerySourceProvider provider, CancellationToken cancellationToken = default, IProgress<GalleryDownloadProgress>? progress = null)
     {
         while (true)
         {
@@ -115,7 +115,9 @@ public sealed class GalleryDownloadQueue
 
             try
             {
-                var path = await provider.DownloadAsync(item.Post, item.DestinationDirectory, cancellationToken);
+                var path = provider is IGalleryProgressSourceProvider progressProvider
+                    ? await progressProvider.DownloadWithProgressAsync(item.Post, item.DestinationDirectory, progress, cancellationToken)
+                    : await provider.DownloadAsync(item.Post, item.DestinationDirectory, cancellationToken);
                 await UpdateAsync(item, x => x with { Status = GalleryDownloadStatus.Completed, DownloadedPath = path, Error = null }, cancellationToken);
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
