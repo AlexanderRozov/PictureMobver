@@ -444,7 +444,7 @@ public sealed partial class MainWindow : Window
                 GalleryQueueProgressDetailLabel.Text = total > 0
                     ? $"{FormatByteCount(value.BytesReceived)} / {FormatByteCount(total)}"
                     : $"{FormatByteCount(value.BytesReceived)} downloaded";
-                if (value.IsCompleted) RefreshGalleryQueueView();
+                if (value.BytesReceived == 0 || value.IsCompleted) RefreshGalleryQueueView();
             });
 
             foreach (var provider in _galleryProviders.Providers)
