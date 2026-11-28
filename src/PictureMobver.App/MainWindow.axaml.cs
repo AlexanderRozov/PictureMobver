@@ -55,6 +55,8 @@ public sealed partial class MainWindow : Window
     private int _galleryPage = 1;
     private bool _galleryHasMore;
     private bool _gallerySearchInProgress;
+    private bool _galleryDownloadRunning;
+    private readonly List<string> _gallerySelectedTags = [];
 
     public MainWindow()
     {
@@ -66,8 +68,29 @@ public sealed partial class MainWindow : Window
         GalleryResultsList.ItemsSource = _galleryPosts;
         GalleryResultsList.SelectionChanged += async (_, _) => await ShowGalleryPostAsync();
         GallerySearchButton.Click += async (_, _) => await SearchGalleryAsync(true);
+        GalleryAddTagButton.Click += (_, _) => AddGalleryTag(GalleryTagInput.Text);
+        GalleryTagInput.KeyDown += (_, e) =>
+        {
+            if (e.Key == Key.Enter) { e.Handled = true; AddGalleryTag(GalleryTagInput.Text); }
+        };
+        GalleryTagInput.TextChanged += async (_, _) => await RefreshGalleryTagSuggestionsAsync();
+        GalleryTagSuggestions.SelectionChanged += (_, _) =>
+        {
+            if (GalleryTagSuggestions.SelectedItem is string tag) AddGalleryTag(tag);
+        };
+        GalleryPreviousPageButton.Click += async (_, _) =>
+        {
+            if (_galleryPage <= 1 || _gallerySearchInProgress) return;
+            _galleryPage--;
+            await SearchGalleryAsync(false);
+        };
         GallerySearchBox.KeyDown += async (_, e) => { if (e.Key == Key.Enter) { e.Handled = true; await SearchGalleryAsync(true); } };
-        GalleryNextPageButton.Click += async (_, _) => await SearchGalleryAsync(false);
+        GalleryNextPageButton.Click += async (_, _) =>
+        {
+            if (!_galleryHasMore || _gallerySearchInProgress) return;
+            _galleryPage++;
+            await SearchGalleryAsync(false);
+        };
         GalleryDestinationButton.Click += async (_, _) => await ChooseGalleryDestinationAsync();
         GalleryDownloadCurrentButton.Click += async (_, _) => await EnqueueSelectedGalleryPostAsync();
         GalleryDownloadAllButton.Click += async (_, _) => await EnqueueGalleryResultsAsync();
@@ -99,41 +122,98 @@ public sealed partial class MainWindow : Window
         catch (Exception ex) { GalleryStatusLabel.Text = $"Queue restore failed: {ex.Message}"; }
     }
 
+    private string BuildGalleryQuery()
+    {
+        var parts = new List<string>(_gallerySelectedTags);
+        var advanced = GallerySearchBox.Text?.Trim();
+        if (!string.IsNullOrWhiteSpace(advanced))
+            parts.AddRange(advanced.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
+        return string.Join(' ', parts.Distinct(StringComparer.OrdinalIgnoreCase));
+    }
+
     private async Task SearchGalleryAsync(bool resetPage)
     {
         if (_gallerySearchInProgress) return;
         if (resetPage) _galleryPage = 1;
         _gallerySearchInProgress = true;
-        GallerySearchButton.IsEnabled = GalleryNextPageButton.IsEnabled = false;
-        GalleryStatusLabel.Text = "Searching Danbooru…";
+        GallerySearchButton.IsEnabled = GalleryNextPageButton.IsEnabled = GalleryPreviousPageButton.IsEnabled = false;
+        GalleryStatusLabel.Text = $"Searching Danbooru · page {_galleryPage}…";
         try
         {
+            var query = BuildGalleryQuery();
             var page = await _galleryProviders.GetRequired("danbooru").SearchAsync(
-                new GallerySearchRequest(GallerySearchBox.Text?.Trim() ?? string.Empty, _galleryPage, (int)GalleryPageSizeSlider.Value));
-            if (resetPage)
-            {
-                _galleryThumbnailsCancellation?.Cancel();
-                foreach (var item in _galleryPosts) item.Dispose();
-                _galleryPosts.Clear();
-            }
+                new GallerySearchRequest(query, _galleryPage, (int)GalleryPageSizeSlider.Value));
+            _galleryThumbnailsCancellation?.Cancel();
+            foreach (var item in _galleryPosts) item.Dispose();
+            _galleryPosts.Clear();
+            foreach (var post in page.Posts) _galleryPosts.Add(new GalleryPostPreview(post));
 
-            var remaining = MaxGalleryPreviewItems - _galleryPosts.Count;
-            foreach (var post in page.Posts.Take(Math.Max(0, remaining)))
-                _galleryPosts.Add(new GalleryPostPreview(post));
-
-            _galleryHasMore = page.HasMore && _galleryPosts.Count < MaxGalleryPreviewItems;
-            GalleryStatusLabel.Text = $"Page {_galleryPage} · {_galleryPosts.Count}/{MaxGalleryPreviewItems} preview slots";
-            if (resetPage && _galleryPosts.Count > 0) GalleryResultsList.SelectedIndex = 0;
-            _ = LoadGalleryThumbnailsAsync(_galleryPosts.ToArray());
-            _galleryPage++;
+            _galleryHasMore = page.HasMore;
+            GalleryPageLabel.Text = $"Page {_galleryPage}";
+            GalleryMetadataLabel.Text = $"{_galleryPosts.Count} posts · query: {(string.IsNullOrWhiteSpace(query) ? "(all)" : query)}";
+            GalleryStatusLabel.Text = $"Page {_galleryPage} · {_galleryPosts.Count} results";
+            GalleryPreviousPageButton.IsEnabled = _galleryPage > 1;
+            GalleryNextPageButton.IsEnabled = _galleryHasMore;
+            GalleryResultsList.SelectedIndex = _galleryPosts.Count > 0 ? 0 : -1;
+            if (_galleryPosts.Count > 0) _ = LoadGalleryThumbnailsAsync(_galleryPosts.ToArray());
         }
-        catch (Exception ex) { GalleryStatusLabel.Text = $"Search failed: {ex.Message}"; }
+        catch (Exception ex)
+        {
+            GalleryStatusLabel.Text = $"Search failed: {ex.Message}";
+            GalleryPreviousPageButton.IsEnabled = _galleryPage > 1;
+        }
         finally
         {
             _gallerySearchInProgress = false;
             GallerySearchButton.IsEnabled = true;
-            GalleryNextPageButton.IsEnabled = _galleryHasMore;
         }
+    }
+
+    private void AddGalleryTag(string? rawTag)
+    {
+        var tag = rawTag?.Trim();
+        if (string.IsNullOrWhiteSpace(tag)) return;
+        tag = tag.Replace(' ', '_');
+        if (!_gallerySelectedTags.Contains(tag, StringComparer.OrdinalIgnoreCase)) _gallerySelectedTags.Add(tag);
+        GalleryTagInput.Text = string.Empty;
+        GalleryTagSuggestions.IsVisible = false;
+        RenderGallerySelectedTags();
+    }
+
+    private void RemoveGalleryTag(string tag)
+    {
+        _gallerySelectedTags.RemoveAll(x => string.Equals(x, tag, StringComparison.OrdinalIgnoreCase));
+        RenderGallerySelectedTags();
+    }
+
+    private void RenderGallerySelectedTags()
+    {
+        GallerySelectedTags.Children.Clear();
+        foreach (var tag in _gallerySelectedTags.ToArray())
+        {
+            var chip = new Button { Content = $"× {tag}", Padding = new Thickness(7, 3), Margin = new Thickness(2), MinHeight = 28, FontSize = 10 };
+            chip.Click += (_, _) => RemoveGalleryTag(tag);
+            GallerySelectedTags.Children.Add(chip);
+        }
+    }
+
+    private async Task RefreshGalleryTagSuggestionsAsync()
+    {
+        var prefix = GalleryTagInput.Text?.Trim() ?? string.Empty;
+        if (prefix.Length < 2)
+        {
+            GalleryTagSuggestions.IsVisible = false;
+            GalleryTagSuggestions.ItemsSource = null;
+            return;
+        }
+        try
+        {
+            var suggestions = await _danbooruProvider.SuggestTagsAsync(prefix);
+            if (!string.Equals(GalleryTagInput.Text?.Trim(), prefix, StringComparison.Ordinal)) return;
+            GalleryTagSuggestions.ItemsSource = suggestions;
+            GalleryTagSuggestions.IsVisible = suggestions.Count > 0;
+        }
+        catch { GalleryTagSuggestions.IsVisible = false; }
     }
 
     private async Task LoadGalleryThumbnailsAsync(IReadOnlyList<GalleryPostPreview> posts)
@@ -190,16 +270,45 @@ public sealed partial class MainWindow : Window
         GalleryPreviewImage.Source = null;
         _galleryPreviewBitmap?.Dispose();
         _galleryPreviewBitmap = null;
-        try
+
+        var candidates = new[] { post.PreviewUrl, post.FileUrl }
+            .Where(x => !string.IsNullOrWhiteSpace(x)).Distinct(StringComparer.OrdinalIgnoreCase);
+        Exception? lastError = null;
+        foreach (var url in candidates)
         {
-            var bytes = await _galleryPreviewClient.GetByteArrayAsync(post.PreviewUrl, token);
-            if (token.IsCancellationRequested) return;
-            await using var stream = new MemoryStream(bytes, writable: false);
-            _galleryPreviewBitmap = new Bitmap(stream);
-            GalleryPreviewImage.Source = _galleryPreviewBitmap;
+            try
+            {
+                using var request = new HttpRequestMessage(HttpMethod.Get, url);
+                request.Headers.Accept.ParseAdd("image/avif,image/webp,image/apng,image/*,*/*;q=0.8");
+                using var response = await _galleryPreviewClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token);
+                response.EnsureSuccessStatusCode();
+                var mediaType = response.Content.Headers.ContentType?.MediaType;
+                if (mediaType is not null && !mediaType.StartsWith("image/", StringComparison.OrdinalIgnoreCase))
+                    throw new InvalidDataException($"Preview endpoint returned {mediaType}, not an image.");
+
+                await using var input = await response.Content.ReadAsStreamAsync(token);
+                using var memory = new MemoryStream();
+                var buffer = new byte[64 * 1024];
+                int read;
+                while ((read = await input.ReadAsync(buffer, token)) > 0)
+                {
+                    if (memory.Length + read > 32 * 1024 * 1024)
+                        throw new InvalidDataException("Preview image exceeds 32 MB.");
+                    await memory.WriteAsync(buffer.AsMemory(0, read), token);
+                }
+                memory.Position = 0;
+                var bitmap = new Bitmap(memory);
+                if (token.IsCancellationRequested) { bitmap.Dispose(); return; }
+                _galleryPreviewBitmap = bitmap;
+                GalleryPreviewImage.Source = bitmap;
+                return;
+            }
+            catch (OperationCanceledException) { return; }
+            catch (Exception ex) { lastError = ex; }
         }
-        catch (OperationCanceledException) { }
-        catch (Exception ex) { GalleryStatusLabel.Text = $"Preview failed: {ex.Message}"; }
+
+        if (!token.IsCancellationRequested)
+            GalleryStatusLabel.Text = $"Preview failed: {lastError?.Message ?? "No usable image URL"}";
     }
 
     private async Task ChooseGalleryDestinationAsync()
@@ -247,9 +356,10 @@ public sealed partial class MainWindow : Window
     private async Task ResumeGalleryDownloadsAsync()
     {
         await _galleryQueueInitialization;
-        if (_galleryDownloadCancellation is { IsCancellationRequested: false }) return;
+        if (_galleryDownloadRunning) return;
         _galleryDownloadCancellation?.Dispose();
         _galleryDownloadCancellation = new CancellationTokenSource();
+        _galleryDownloadRunning = true;
         GalleryQueuePauseButton.IsEnabled = true;
         GalleryStatusLabel.Text = "Downloading queued posts…";
         try
@@ -259,7 +369,14 @@ public sealed partial class MainWindow : Window
         }
         catch (OperationCanceledException) { GalleryStatusLabel.Text = "Download queue paused"; }
         catch (Exception ex) { GalleryStatusLabel.Text = $"Queue failed: {ex.Message}"; }
-        finally { GalleryQueuePauseButton.IsEnabled = false; RefreshGalleryQueueView(); }
+        finally
+        {
+            _galleryDownloadRunning = false;
+            GalleryQueuePauseButton.IsEnabled = false;
+            _galleryDownloadCancellation?.Dispose();
+            _galleryDownloadCancellation = null;
+            RefreshGalleryQueueView();
+        }
     }
 
     private void PauseGalleryDownloads()
