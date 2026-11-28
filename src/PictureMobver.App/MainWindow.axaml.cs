@@ -94,7 +94,7 @@ public sealed partial class MainWindow : Window
             {
                 Content = option.Name,
                 Tag = option.Id,
-                IsChecked = option.Id == _selectedGallerySourceId,
+                IsChecked = _selectedGallerySourceIds.Contains(option.Id),
                 Margin = new Thickness(5, 1),
                 FontSize = 11
             };
