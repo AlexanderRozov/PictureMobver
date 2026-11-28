@@ -515,9 +515,20 @@ public sealed partial class MainWindow : Window
             return;
         }
 
+        if (!int.TryParse(GalleryDownloadStartPageInput.Text, out var startPage) || startPage < 1 || startPage > 100_000)
+        {
+            GalleryStatusLabel.Text = "Start page must be between 1 and 100000";
+            return;
+        }
+        if (!int.TryParse(GalleryDownloadImageLimitInput.Text, out var imageLimit) || imageLimit < 0 || imageLimit > 1_000_000)
+        {
+            GalleryStatusLabel.Text = "Image limit must be between 0 and 1000000 (0 means all)";
+            return;
+        }
+
         const int pageSize = 100;
         const int maxPages = 1000;
-        var allPosts = new List<GalleryPost>();
+        var allPosts = new List<GalleryPost>(imageLimit > 0 ? Math.Min(imageLimit, 10_000) : 4096);
         var seen = new HashSet<(string SourceId, long Id)>();
         var query = BuildGalleryQuery();
         var scanComplete = true;
@@ -527,18 +538,20 @@ public sealed partial class MainWindow : Window
         {
             foreach (var provider in providers)
             {
-                for (var pageNumber = 1; pageNumber <= maxPages; pageNumber++)
+                for (var pageNumber = startPage; pageNumber < startPage + maxPages; pageNumber++)
                 {
-                    GalleryStatusLabel.Text = $"Building list · {provider.DisplayName} · page {pageNumber} · {allPosts.Count:N0} collected…";
+                    if (imageLimit > 0 && allPosts.Count >= imageLimit) break;
+                    GalleryStatusLabel.Text = $"Building list · {provider.DisplayName} · page {pageNumber} · {allPosts.Count:N0}/{(imageLimit == 0 ? "all" : imageLimit.ToString("N0"))} collected…";
                     var page = await provider.SearchAsync(
                         new GallerySearchRequest(query, pageNumber, pageSize));
                     foreach (var post in page.Posts)
                     {
                         if (seen.Add((post.SourceId, post.Id)))
                             allPosts.Add(post);
+                        if (imageLimit > 0 && allPosts.Count >= imageLimit) break;
                     }
 
-                    if (!page.HasMore || page.Posts.Count == 0) break;
+                    if ((imageLimit > 0 && allPosts.Count >= imageLimit) || !page.HasMore || page.Posts.Count == 0) break;
                     if (pageNumber == maxPages)
                     {
                         scanComplete = false;
@@ -553,8 +566,8 @@ public sealed partial class MainWindow : Window
                 : await _galleryQueue.EnqueueAsync(allPosts, _galleryDestination!);
             RefreshGalleryQueueView();
             GalleryStatusLabel.Text = scanComplete
-                ? $"List ready · {allPosts.Count:N0} posts found · {added:N0} new · downloads not started"
-                : $"Partial list ready · {allPosts.Count:N0} posts found · {added:N0} new · page limit reached";
+                ? $"List ready · {allPosts.Count:N0} posts found from page {startPage} · {added:N0} new · downloads not started"
+                : $"Partial list ready · {allPosts.Count:N0} posts found from page {startPage} · {added:N0} new · page limit reached";
             MainTabs.SelectedIndex = 2;
         }
         catch (Exception ex)
@@ -674,9 +687,10 @@ public sealed partial class MainWindow : Window
         var pending = items.Count(x => x.Status is global::PictureMobver.Infrastructure.Downloads.GalleryDownloadStatus.Pending or global::PictureMobver.Infrastructure.Downloads.GalleryDownloadStatus.Downloading);
         var completed = items.Count(x => x.Status == global::PictureMobver.Infrastructure.Downloads.GalleryDownloadStatus.Completed);
         var failed = items.Count(x => x.Status == global::PictureMobver.Infrastructure.Downloads.GalleryDownloadStatus.Failed);
-        GalleryQueueSummaryLabel.Text = $"{pending} pending · {completed} completed · {failed} failed";
-        GalleryInlineQueueSummaryLabel.Text = $"{pending} pending · {completed} completed · {failed} failed";
-        GalleryQueueFooterLabel.Text = $"{items.Count} total · {completed + failed} processed · queue is saved automatically";
+        var unavailable = items.Count(x => x.Status == global::PictureMobver.Infrastructure.Downloads.GalleryDownloadStatus.Unavailable);
+        GalleryQueueSummaryLabel.Text = $"{pending} pending · {completed} completed · {failed} failed · {unavailable} unavailable";
+        GalleryInlineQueueSummaryLabel.Text = $"{pending} pending · {completed} completed · {failed} failed · {unavailable} unavailable";
+        GalleryQueueFooterLabel.Text = $"{items.Count} total · {completed + failed + unavailable} processed · queue is saved automatically";
     }
 
     private IReadOnlyList<IGallerySourceProvider> GetSelectedGalleryProviders() =>
