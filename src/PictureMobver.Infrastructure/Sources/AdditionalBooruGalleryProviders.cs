@@ -213,8 +213,20 @@ public class GelbooruGalleryProvider : BooruGalleryProviderBase
         }
         catch (JsonException)
         {
-            // Some older mirrors still expose the DAPI XML representation.
-            return ParseXmlPosts(await GetTextAsync(BuildPostSearchUrl(request, json: false), cancellationToken), page, request.PageSize);
+            // Some older mirrors still expose the DAPI XML representation. If the response
+            // is a challenge page rather than XML, fall back to the public HTML listing.
+            try
+            {
+                return ParseXmlPosts(await GetTextAsync(BuildPostSearchUrl(request, json: false), cancellationToken), page, request.PageSize);
+            }
+            catch (Exception ex) when (ex is System.Xml.XmlException or HttpRequestException or InvalidDataException)
+            {
+                return await SearchHtmlAsync(request, page, cancellationToken);
+            }
+        }
+        catch (InvalidDataException)
+        {
+            return await SearchHtmlAsync(request, page, cancellationToken);
         }
         catch (HttpRequestException ex) when (ex.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
         {
