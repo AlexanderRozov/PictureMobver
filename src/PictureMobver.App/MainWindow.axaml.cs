@@ -427,43 +427,52 @@ public sealed partial class MainWindow : Window
         var query = BuildGalleryQuery();
         const int pageSize = 100;
         const int maxPages = 1000; // Safety ceiling: up to 100,000 results in one operation.
-        var allPosts = new Dictionary<(string SourceId, long Id), GalleryPost>();
+        var seen = new HashSet<(string SourceId, long Id)>();
+        var totalFound = 0;
+        var totalAdded = 0;
         var hasMore = true;
+        using var scanCancellation = new CancellationTokenSource();
 
         GalleryDownloadAllButton.IsEnabled = false;
         try
         {
             for (var pageNumber = 1; pageNumber <= maxPages && hasMore; pageNumber++)
             {
-                GalleryStatusLabel.Text = $"Collecting {provider.DisplayName} results · page {pageNumber}…";
+                GalleryStatusLabel.Text = $"Searching and queueing {provider.DisplayName} · page {pageNumber} · {totalAdded:N0} added…";
                 var page = await provider.SearchAsync(
-                    new GallerySearchRequest(query, pageNumber, pageSize));
+                    new GallerySearchRequest(query, pageNumber, pageSize), scanCancellation.Token);
 
-                foreach (var post in page.Posts)
-                    allPosts.TryAdd((post.SourceId, post.Id), post);
+                var uniquePage = page.Posts
+                    .Where(post => seen.Add((post.SourceId, post.Id)))
+                    .ToArray();
+                totalFound += uniquePage.Length;
+
+                // Persist each page immediately: users can start downloading while later pages load.
+                if (uniquePage.Length > 0)
+                {
+                    totalAdded += await _galleryQueue.EnqueueAsync(uniquePage, _galleryDestination!, scanCancellation.Token);
+                    RefreshGalleryQueueView();
+                }
 
                 hasMore = page.HasMore && page.Posts.Count > 0;
-                if (allPosts.Count >= 100_000)
-                    break;
+                GalleryStatusLabel.Text = $"Found {totalFound:N0} · added {totalAdded:N0} · page {pageNumber}";
+                if (totalFound >= 100_000) break;
             }
 
-            if (hasMore && allPosts.Count < 100_000)
-                GalleryStatusLabel.Text = $"Reached safety limit · {allPosts.Count:N0} results collected";
-
-            if (allPosts.Count == 0)
-            {
+            if (hasMore && totalFound >= 100_000)
+                GalleryStatusLabel.Text = $"Safety limit reached · found {totalFound:N0} · added {totalAdded:N0}";
+            else if (totalFound == 0)
                 GalleryStatusLabel.Text = "No results to add to the download queue";
-                return;
-            }
-
-            var added = await _galleryQueue.EnqueueAsync(allPosts.Values, _galleryDestination!);
-            RefreshGalleryQueueView();
-            GalleryStatusLabel.Text =
-                $"Collected {allPosts.Count:N0} results · added {added:N0} to queue (duplicates/already downloaded skipped)";
+            else
+                GalleryStatusLabel.Text = $"Search complete · found {totalFound:N0} · added {totalAdded:N0} · duplicates skipped";
+        }
+        catch (OperationCanceledException)
+        {
+            GalleryStatusLabel.Text = $"Search stopped · found {totalFound:N0} · added {totalAdded:N0}; queued items are preserved";
         }
         catch (Exception ex)
         {
-            GalleryStatusLabel.Text = $"Could not collect all search pages: {ex.Message}";
+            GalleryStatusLabel.Text = $"Search interrupted · found {totalFound:N0} · added {totalAdded:N0}: {ex.Message}";
         }
         finally
         {
