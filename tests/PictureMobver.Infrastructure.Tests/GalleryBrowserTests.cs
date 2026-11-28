@@ -64,6 +64,7 @@ public sealed class GalleryBrowserTests
 
         Assert.Equal(1234, page.TotalCount);
         Assert.True(page.IsTotalCountExact);
+        Assert.Equal(25, page.TotalPages);
     }
 
     [Fact]
@@ -180,6 +181,7 @@ public sealed class GalleryBrowserTests
 
         Assert.Equal(421, page.TotalCount);
         Assert.True(page.IsTotalCountExact);
+        Assert.Equal(43, page.TotalPages);
     }
 
     [Fact]
