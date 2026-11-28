@@ -75,3 +75,21 @@ Use `osx-x64` for Intel Macs. AOT compilation must be performed with the target 
 6. Performance benchmarks with 10k, 50k and 100k item synthetic catalogs.
 
 Review Avalonia, SkiaSharp and native dependency licenses before redistribution.
+
+
+### Live gallery integration tests
+
+The real-network Danbooru tests are opt-in so ordinary unit-test runs stay deterministic.
+
+PowerShell:
+```powershell
+$env:PICTUREMOBVER_RUN_LIVE_GALLERY_TESTS = "1"
+dotnet test tests/PictureMobver.Infrastructure.Tests/PictureMobver.Infrastructure.Tests.csproj --filter "FullyQualifiedName~DanbooruLiveIntegrationTests"
+```
+
+Bash:
+```bash
+PICTUREMOBVER_RUN_LIVE_GALLERY_TESTS=1 dotnet test tests/PictureMobver.Infrastructure.Tests/PictureMobver.Infrastructure.Tests.csproj --filter "FullyQualifiedName~DanbooruLiveIntegrationTests"
+```
+
+The suite checks live HTTPS/API connectivity, a real `blue_hair` tag search, returned post IDs and tag metadata, tag autocomplete, preview image bytes/signature, and downloading an original file into a temporary directory. Without the environment variable, xUnit reports these tests as skipped. A failure is meaningful only when the host has outbound DNS/HTTPS access to Danbooru and its media CDN.
