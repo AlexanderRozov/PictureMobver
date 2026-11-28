@@ -691,3 +691,11 @@ internal sealed class AdaptiveConcurrencyController(int initialLimit, int maximu
         }
     }
 }
+
+
+[JsonSourceGenerationOptions(
+    GenerationMode = JsonSourceGenerationMode.Metadata,
+    PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase)]
+[JsonSerializable(typeof(List<GalleryDownloadQueueItem>))]
+[JsonSerializable(typeof(GalleryPost))]
+internal partial class GalleryDownloadQueueJsonContext : JsonSerializerContext { }
