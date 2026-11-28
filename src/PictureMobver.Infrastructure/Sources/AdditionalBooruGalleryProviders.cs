@@ -87,11 +87,23 @@ public abstract class BooruGalleryProviderBase : IGalleryProgressSourceProvider,
             throw new InvalidOperationException("Only HTTPS media URLs are allowed.");
         await BeforeRequestAsync(cancellationToken);
         using var request = new HttpRequestMessage(HttpMethod.Get, mediaUri);
+        request.Headers.Accept.ParseAdd("image/avif,image/webp,image/apng,image/*,*/*;q=0.8");
         ConfigureRequest(request);
         var response = await _client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
         try
         {
             response.EnsureSuccessStatusCode();
+            var mediaType = response.Content.Headers.ContentType?.MediaType;
+            if (mediaType is not null &&
+                (mediaType.Equals("text/html", StringComparison.OrdinalIgnoreCase) ||
+                 mediaType.Equals("application/xhtml+xml", StringComparison.OrdinalIgnoreCase) ||
+                 mediaType.Equals("application/json", StringComparison.OrdinalIgnoreCase) ||
+                 mediaType.Equals("application/xml", StringComparison.OrdinalIgnoreCase)))
+            {
+                throw new InvalidDataException(
+                    $"Media host '{mediaUri.Host}' returned {mediaType} instead of an image. " +
+                    "The site may be showing a hotlink challenge, login page, or access error.");
+            }
             return new OwnedResponseStream(await response.Content.ReadAsStreamAsync(cancellationToken), response);
         }
         catch { response.Dispose(); throw; }
@@ -259,18 +271,28 @@ public class GelbooruGalleryProvider : BooruGalleryProviderBase
         var htmlUrl = new Uri(new Uri(HtmlSearchBaseUrl), $"index.php?page=post&s=list&tags={Uri.EscapeDataString(tags)}&pid={offset}").AbsoluteUri;
         var html = await GetTextAsync(htmlUrl, cancellationToken);
         var results = new List<GalleryPost>();
-        var pattern = "<a[^>]*id=[\"']p(?<id>\\d+)[\"'][^>]*>(?<inner>.*?)</a>";
+        // Gelbooru themes and CDN responses vary: the post id may be on the anchor
+        // while the image URL may be in src, data-src, data-original, or lazy-load attributes.
+        var pattern = "<a[^>]*id\\s*=\\s*[\"']?p(?<id>\\d+)[\"']?[^>]*>(?<inner>.*?)</a>";
         foreach (System.Text.RegularExpressions.Match match in System.Text.RegularExpressions.Regex.Matches(
             html, pattern, System.Text.RegularExpressions.RegexOptions.Singleline | System.Text.RegularExpressions.RegexOptions.IgnoreCase))
         {
             if (!long.TryParse(match.Groups["id"].Value, out var id)) continue;
-            var image = System.Text.RegularExpressions.Regex.Match(match.Groups["inner"].Value,
-                "<img[^>]+(?:src|data-original)=[\"'](?<url>[^\"']+)[\"'][^>]*>",
+            var imageTag = System.Text.RegularExpressions.Regex.Match(match.Groups["inner"].Value,
+                "<img\\b(?<attributes>[^>]*)>",
+                System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.Singleline);
+            if (!imageTag.Success) continue;
+            var imageUrl = System.Text.RegularExpressions.Regex.Match(imageTag.Groups["attributes"].Value,
+                "(?:src|data-src|data-original|data-lazy-src|srcset)\\s*=\\s*[\"'](?<url>[^\"']+)[\"']",
                 System.Text.RegularExpressions.RegexOptions.IgnoreCase);
-            if (!image.Success) continue;
-            var preview = System.Net.WebUtility.HtmlDecode(image.Groups["url"].Value);
+            if (!imageUrl.Success) continue;
+            var previewValue = System.Net.WebUtility.HtmlDecode(imageUrl.Groups["url"].Value).Trim();
+            if (imageUrl.Groups["url"].Value.Contains(',', StringComparison.Ordinal))
+                previewValue = previewValue.Split(',', StringSplitOptions.TrimEntries)[0].Split(' ')[0];
+            var preview = ResolveMedia(previewValue)?.AbsoluteUri;
+            if (preview is null) continue;
             var tagsMatch = System.Text.RegularExpressions.Regex.Match(match.Groups["inner"].Value,
-                "title=[\"'](?<tags>[^\"']*)[\"']",
+                "title\\s*=\\s*[\"'](?<tags>[^\"']*)[\"']",
                 System.Text.RegularExpressions.RegexOptions.IgnoreCase);
             var tagsForPost = SplitTags(System.Net.WebUtility.HtmlDecode(tagsMatch.Groups["tags"].Value));
             // Same URL normalization as Grabber's Gelbooru 0.2 completeImage().
@@ -301,9 +323,19 @@ public class GelbooruGalleryProvider : BooruGalleryProviderBase
         }
 
         var estimatedPages = pagination.Success && estimatedCount.HasValue
-            ? Math.Max(1, (int)(estimatedCount.Value / htmlPageSize))
+            ? Math.Max(1, (int)Math.Ceiling(estimatedCount.Value / (double)htmlPageSize))
             : (int?)null;
-        return new GallerySearchPage(results, page, results.Count >= htmlPageSize,
+        var hasNextPage = results.Count >= htmlPageSize ||
+            (pagination.Success && System.Text.RegularExpressions.Regex.Matches(
+                pagination.Groups["content"].Value, @"[?&]pid=(?<offset>\\d+)",
+                System.Text.RegularExpressions.RegexOptions.IgnoreCase)
+                .Select(match => long.TryParse(match.Groups["offset"].Value, out var value) ? (long?)value : null)
+                .Any(value => value.HasValue && value.Value > offset));
+        if (html.Contains("Just a moment", StringComparison.OrdinalIgnoreCase) ||
+            html.Contains("cf-chl-", StringComparison.OrdinalIgnoreCase) ||
+            html.Contains("Access denied", StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException("Gelbooru returned an access challenge instead of search results. Try again later or use an authenticated API key.");
+        return new GallerySearchPage(results, page, hasNextPage,
             estimatedCount, IsTotalCountExact: false, TotalPages: estimatedPages);
     }
 
