@@ -494,6 +494,7 @@ public sealed partial class MainWindow : Window
         var completed = items.Count(x => x.Status == global::PictureMobver.Infrastructure.Downloads.GalleryDownloadStatus.Completed);
         var failed = items.Count(x => x.Status == global::PictureMobver.Infrastructure.Downloads.GalleryDownloadStatus.Failed);
         GalleryQueueSummaryLabel.Text = $"{pending} pending · {completed} completed · {failed} failed";
+        GalleryInlineQueueSummaryLabel.Text = $"{pending} pending · {completed} completed · {failed} failed";
         GalleryQueueFooterLabel.Text = $"{items.Count} total · {completed + failed} processed · queue is saved automatically";
     }
 
