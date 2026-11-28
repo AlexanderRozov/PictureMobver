@@ -508,6 +508,40 @@ public sealed class GalleryBrowserTests
     }
 
     [Fact]
+    public async Task DownloadQueue_PersistsContentHashIndexAcrossRestarts()
+    {
+        var directory = Path.Combine(Path.GetTempPath(), "PictureMobverTests", Guid.NewGuid().ToString("N"));
+        var queuePath = Path.Combine(directory, "queue.json");
+        var destination = Path.Combine(directory, "downloads");
+        var firstPost = new GalleryPost("danbooru", 901, "https://example.test/901.jpg",
+            "https://example.test/901.jpg", [], 10, 10, 3, "s", ".jpg");
+        var secondPost = new GalleryPost("danbooru", 902, "https://example.test/902.jpg",
+            "https://example.test/902.jpg", [], 10, 10, 3, "s", ".jpg");
+
+        try
+        {
+            var firstQueue = new GalleryDownloadQueue(queuePath);
+            await firstQueue.EnqueueAsync([firstPost], destination);
+            await firstQueue.ProcessPendingAsync(new FakeGalleryProvider());
+            var firstPath = Assert.Single(firstQueue.Items).DownloadedPath!;
+            Assert.True(File.Exists(firstPath));
+
+            var restoredQueue = new GalleryDownloadQueue(queuePath);
+            await restoredQueue.LoadAsync();
+            await restoredQueue.EnqueueAsync([secondPost], destination);
+            await restoredQueue.ProcessPendingAsync(new FakeGalleryProvider());
+
+            var secondItem = Assert.Single(restoredQueue.Items.Where(x => x.PostId == secondPost.Id));
+            Assert.Equal(firstPath, secondItem.DownloadedPath);
+            Assert.False(File.Exists(Path.Combine(destination, "danbooru_902.jpg")));
+        }
+        finally
+        {
+            if (Directory.Exists(directory)) Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [Fact]
     public async Task DownloadQueue_MigratesLegacyJsonQueueToSqlite()
     {
         var directory = Path.Combine(Path.GetTempPath(), "PictureMobverTests", Guid.NewGuid().ToString("N"));
