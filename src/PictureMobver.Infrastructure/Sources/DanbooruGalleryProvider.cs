@@ -397,7 +397,7 @@ public sealed class DanbooruGalleryProvider : IGallerySourceProvider, IDisposabl
                 "explicit" or "e" => "e",
                 _ => value
             };
-            if (value.Equals("safe", StringComparison.OrdinalIgnoreCase)) return rating is "g" or "s";
+            if (value.Equals("safe", StringComparison.OrdinalIgnoreCase)) return string.Equals(rating, "g", StringComparison.OrdinalIgnoreCase);
             return string.Equals(rating, expected, StringComparison.OrdinalIgnoreCase);
         }
 
