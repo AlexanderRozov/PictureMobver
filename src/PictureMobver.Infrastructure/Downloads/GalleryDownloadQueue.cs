@@ -323,6 +323,17 @@ public sealed class GalleryDownloadQueue
         return (controller.CurrentLimit, controller.MaximumLimit, controller.ActiveCount);
     }
 
+    /// <summary>Shares the provider's adaptive request budget with previews and thumbnails.</summary>
+    public ValueTask<IAsyncDisposable> AcquireProviderRequestAsync(
+        string sourceId, CancellationToken cancellationToken = default) =>
+        GetController(sourceId).AcquireAsync(cancellationToken);
+
+    public void ReportProviderRequestSuccess(string sourceId) =>
+        GetController(sourceId).ReportSuccess();
+
+    public void ReportProviderRequestFailure(string sourceId, bool rateLimited = false) =>
+        GetController(sourceId).ReportFailure(rateLimited);
+
     private async Task ProcessPendingWorkerAsync(
         IGallerySourceProvider provider,
         AdaptiveConcurrencyController controller,
