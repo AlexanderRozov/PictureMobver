@@ -385,7 +385,6 @@ public sealed class GalleryDownloadQueue
             {
                 controller.ReportFailure(ex.StatusCode == System.Net.HttpStatusCode.TooManyRequests);
                 await lease.DisposeAsync();
-                await Task.Delay(TimeSpan.FromSeconds(Math.Min(2 << (attempt - 1), 15)), cancellationToken);
             }
             catch (IOException) when (attempt < maxAttempts)
             {
