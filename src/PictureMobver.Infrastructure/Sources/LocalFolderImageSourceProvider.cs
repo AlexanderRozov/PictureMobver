@@ -8,7 +8,7 @@ namespace PictureMobver.Infrastructure.Sources;
 public sealed class LocalFolderImageSourceProvider : IImageSourceProvider
 {
     private static readonly HashSet<string> DefaultExtensions = new(StringComparer.OrdinalIgnoreCase)
-        { ".png", ".jpg", ".jpeg", ".gif", ".webp" };
+        { ".png", ".jpg", ".jpeg", ".jpe", ".jfif", ".gif", ".webp", ".bmp", ".dib", ".ico", ".wbmp" };
 
     public string ProviderId => "local-folder";
 
@@ -72,9 +72,12 @@ public sealed class LocalFolderImageSourceProvider : IImageSourceProvider
     private static string GetContentType(string extension) => extension.ToLowerInvariant() switch
     {
         ".png" => "image/png",
-        ".jpg" or ".jpeg" => "image/jpeg",
+        ".jpg" or ".jpeg" or ".jpe" or ".jfif" => "image/jpeg",
         ".gif" => "image/gif",
         ".webp" => "image/webp",
+        ".bmp" or ".dib" => "image/bmp",
+        ".ico" => "image/x-icon",
+        ".wbmp" => "image/vnd.wap.wbmp",
         _ => "application/octet-stream"
     };
 }
