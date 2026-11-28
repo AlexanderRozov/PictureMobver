@@ -5,25 +5,33 @@ using Avalonia.Controls;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform;
 using Avalonia.Platform.Storage;
+using Avalonia.Threading;
 using PictureMobver.Core;
-using SkiaSharp;
+using PictureMobver.Core.Models;
+using PictureMobver.Infrastructure.Imaging;
+using PictureMobver.Infrastructure.Sources;
 
 namespace PictureMobver.App;
 
 public sealed partial class MainWindow : Window
 {
-    private readonly ImageCatalog _catalog = new();
+    private const int ScanBatchSize = 128;
+    private readonly LocalFolderImageSourceProvider _sourceProvider = new();
+    private readonly SkiaImagePreviewProvider _previewProvider;
     private readonly FileSortService _sorter = new();
     private readonly ObservableCollection<ImageFile> _images = [];
     private readonly List<SortDestination> _destinations = [];
     private readonly Stack<SortOperation> _undo = new();
     private WriteableBitmap? _bitmap;
+    private CancellationTokenSource? _scanCancellation;
+    private CancellationTokenSource? _previewCancellation;
     private string? _source;
     private int _index;
 
     public MainWindow()
     {
         InitializeComponent();
+        _previewProvider = new SkiaImagePreviewProvider(_sourceProvider, maxConcurrentDecodes: 2);
         ImageList.ItemsSource = _images;
         OpenSourceButton.Click += async (_, _) => await ChooseSource();
         RescanButton.Click += async (_, _) => await Scan();
@@ -31,7 +39,14 @@ public sealed partial class MainWindow : Window
         PreviousButton.Click += (_, _) => Navigate(-1);
         SkipButton.Click += (_, _) => Navigate(1);
         UndoButton.Click += (_, _) => Undo();
-        ImageList.SelectionChanged += async (_, _) => { if (ImageList.SelectedIndex >= 0) { _index = ImageList.SelectedIndex; await ShowImage(); } };
+        ImageList.SelectionChanged += async (_, _) =>
+        {
+            if (ImageList.SelectedIndex >= 0 && ImageList.SelectedIndex != _index)
+            {
+                _index = ImageList.SelectedIndex;
+                await ShowImage();
+            }
+        };
         UpdateControls();
     }
 
@@ -62,34 +77,87 @@ public sealed partial class MainWindow : Window
     private async Task Scan()
     {
         if (_source is null) return;
+        _scanCancellation?.Cancel();
+        _scanCancellation?.Dispose();
+        _scanCancellation = new CancellationTokenSource();
+        var token = _scanCancellation.Token;
+        _previewCancellation?.Cancel();
+        _images.Clear();
+        _index = 0;
+        ClearPreview();
+        QueueLabel.Text = "Scanning…";
+        StatusLabel.Text = "Enumerating images…";
+        OpenSourceButton.IsEnabled = RescanButton.IsEnabled = false;
+        var request = new ImageSourceRequest($"local:{Path.GetFullPath(_source)}", _source, Recursive: true);
+        var pending = new List<ImageFile>(ScanBatchSize);
+        var total = 0;
+
         try
         {
-            StatusLabel.Text = "Scanning…";
-            OpenSourceButton.IsEnabled = RescanButton.IsEnabled = false;
-            var found = await _catalog.ScanAsync(_source);
-            _images.Clear();
-            foreach (var item in found) _images.Add(item);
-            _index = 0;
-            QueueLabel.Text = $"{_images.Count:N0} images";
-            if (_images.Count > 0) { ImageList.SelectedIndex = 0; await ShowImage(); } else ClearPreview();
-            StatusLabel.Text = $"Found {_images.Count:N0} images";
+            await Task.Run(async () =>
+            {
+                await foreach (var asset in _sourceProvider.EnumerateAsync(request, token).ConfigureAwait(false))
+                {
+                    pending.Add(new ImageFile(asset.LocalPath!, asset.SizeBytes ?? 0, asset.LastModified?.UtcDateTime ?? DateTime.MinValue));
+                    if (pending.Count < ScanBatchSize) continue;
+                    var batch = pending.ToArray();
+                    pending.Clear();
+                    total += batch.Length;
+                    await Dispatcher.UIThread.InvokeAsync(() => AppendBatch(batch));
+                }
+
+                if (pending.Count > 0)
+                {
+                    var batch = pending.ToArray();
+                    total += batch.Length;
+                    await Dispatcher.UIThread.InvokeAsync(() => AppendBatch(batch));
+                }
+            }, token);
+
+            StatusLabel.Text = $"Scan complete · {total:N0} images";
+            QueueLabel.Text = $"{total:N0} images";
         }
-        catch (Exception ex) { StatusLabel.Text = ex.Message; }
-        finally { OpenSourceButton.IsEnabled = RescanButton.IsEnabled = true; UpdateControls(); }
+        catch (OperationCanceledException) { StatusLabel.Text = "Scan cancelled"; }
+        catch (Exception ex) { StatusLabel.Text = $"Scan failed: {ex.Message}"; }
+        finally
+        {
+            OpenSourceButton.IsEnabled = RescanButton.IsEnabled = true;
+            UpdateControls();
+        }
+    }
+
+    private void AppendBatch(IReadOnlyList<ImageFile> batch)
+    {
+        var wasEmpty = _images.Count == 0;
+        foreach (var image in batch) _images.Add(image);
+        QueueLabel.Text = $"{_images.Count:N0} images loaded…";
+        if (wasEmpty && _images.Count > 0)
+        {
+            _index = 0;
+            ImageList.SelectedIndex = 0;
+            _ = ShowImage();
+        }
     }
 
     private void SortCurrent(SortDestination destination)
     {
-        if (_images.Count == 0 || _index >= _images.Count) return;
+        if (_images.Count == 0 || _index < 0 || _index >= _images.Count) return;
         var item = _images[_index];
         try
         {
             var mode = ModeComboBox.SelectedIndex == 1 ? SortMode.Copy : SortMode.Move;
             _undo.Push(_sorter.Sort(item.FullPath, destination.DirectoryPath, mode));
-            if (mode == SortMode.Move) { _images.RemoveAt(_index); _index = Math.Min(_index, Math.Max(0, _images.Count - 1)); }
-            else _index++;
+            _previewCancellation?.Cancel();
+            if (mode == SortMode.Move)
+            {
+                _images.RemoveAt(_index);
+                _index = Math.Min(_index, Math.Max(0, _images.Count - 1));
+            }
+            else _index = Math.Min(_index + 1, _images.Count - 1);
+
             QueueLabel.Text = $"{_images.Count:N0} images remaining";
-            if (_images.Count == 0) ClearPreview(); else { ImageList.SelectedIndex = _index; _ = ShowImage(); }
+            if (_images.Count == 0) ClearPreview();
+            else { ImageList.SelectedIndex = _index; _ = ShowImage(); }
             StatusLabel.Text = $"{mode}: {item.FileName} → {destination.Name}";
         }
         catch (Exception ex) { StatusLabel.Text = $"Sort failed: {ex.Message}"; }
@@ -128,41 +196,68 @@ public sealed partial class MainWindow : Window
     private async Task ShowImage()
     {
         if (_images.Count == 0 || _index < 0 || _index >= _images.Count) { ClearPreview(); return; }
+        _previewCancellation?.Cancel();
+        _previewCancellation?.Dispose();
+        _previewCancellation = new CancellationTokenSource();
+        var token = _previewCancellation.Token;
         var item = _images[_index];
         FileInfoLabel.Text = $"{item.FileName} · {item.SizeBytes / 1024d:N0} KB";
         StatusLabel.Text = $"{_index + 1:N0} / {_images.Count:N0}";
+
         try
         {
-            var bitmap = await Task.Run(() => Decode(item.FullPath));
+            var asset = new ImageAsset(item.FullPath, $"local:{Path.GetDirectoryName(item.FullPath)}", item.FileName,
+                GetContentType(Path.GetExtension(item.FullPath)), item.SizeBytes, item.LastModifiedUtc);
+            var preview = await _previewProvider.LoadAsync(asset, 2560, 1600, token);
+            if (token.IsCancellationRequested) return;
+            var bitmap = CreateBitmap(preview);
             _bitmap?.Dispose();
             _bitmap = bitmap;
             PreviewImage.Source = bitmap;
         }
+        catch (OperationCanceledException) { }
         catch (Exception ex) { ClearPreview(); StatusLabel.Text = $"Preview failed: {ex.Message}"; }
         UpdateControls();
     }
 
-    private static WriteableBitmap Decode(string path)
+    private static WriteableBitmap CreateBitmap(ImagePreview preview)
     {
-        using var source = SKBitmap.Decode(path) ?? throw new InvalidDataException("Unsupported or damaged image.");
-        var result = new WriteableBitmap(new PixelSize(source.Width, source.Height), new Vector(96, 96), PixelFormat.Bgra8888, AlphaFormat.Premul);
-        using var target = result.Lock();
-        var row = new byte[source.Width * 4];
-        var pixels = source.GetPixels();
-        for (var y = 0; y < source.Height; y++)
-        {
-            Marshal.Copy(IntPtr.Add(pixels, y * source.RowBytes), row, 0, row.Length);
-            Marshal.Copy(row, 0, IntPtr.Add(target.Address, y * target.RowBytes), row.Length);
-        }
-        return result;
+        var bitmap = new WriteableBitmap(new PixelSize(preview.Width, preview.Height), new Vector(96, 96), PixelFormat.Bgra8888, AlphaFormat.Premul);
+        using var target = bitmap.Lock();
+        var copyLength = preview.Width * 4;
+        for (var y = 0; y < preview.Height; y++)
+            Marshal.Copy(preview.Pixels, y * preview.RowBytes, IntPtr.Add(target.Address, y * target.RowBytes), copyLength);
+        return bitmap;
     }
 
-    private void ClearPreview() { PreviewImage.Source = null; _bitmap?.Dispose(); _bitmap = null; FileInfoLabel.Text = ""; UpdateControls(); }
+    private static string GetContentType(string extension) => extension.ToLowerInvariant() switch
+    {
+        ".png" => "image/png", ".jpg" or ".jpeg" => "image/jpeg", ".gif" => "image/gif", ".webp" => "image/webp", _ => "application/octet-stream"
+    };
+
+    private void ClearPreview()
+    {
+        PreviewImage.Source = null;
+        _bitmap?.Dispose();
+        _bitmap = null;
+        FileInfoLabel.Text = "";
+        UpdateControls();
+    }
+
     private void UpdateControls()
     {
         PreviousButton.IsEnabled = _images.Count > 0 && _index > 0;
         SkipButton.IsEnabled = _images.Count > 0 && _index < _images.Count - 1;
         UndoButton.IsEnabled = _undo.Count > 0;
     }
-    protected override void OnClosed(EventArgs e) { _bitmap?.Dispose(); base.OnClosed(e); }
+
+    protected override void OnClosed(EventArgs e)
+    {
+        _scanCancellation?.Cancel();
+        _scanCancellation?.Dispose();
+        _previewCancellation?.Cancel();
+        _previewCancellation?.Dispose();
+        _bitmap?.Dispose();
+        base.OnClosed(e);
+    }
 }
