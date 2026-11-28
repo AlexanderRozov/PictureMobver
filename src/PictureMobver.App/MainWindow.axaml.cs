@@ -45,6 +45,10 @@ public sealed partial class MainWindow : Window
     private int _index;
     private bool _sortInProgress;
     private readonly DanbooruGalleryProvider _danbooruProvider = new();
+    private readonly GelbooruGalleryProvider _gelbooruProvider = new();
+    private readonly E621GalleryProvider _e621Provider = new();
+    private readonly YandereGalleryProvider _yandereProvider = new();
+    private string _selectedGallerySourceId = "danbooru";
     private readonly GallerySourceProviderRegistry _galleryProviders;
     private readonly GalleryDownloadQueue _galleryQueue = new();
     private readonly ObservableCollection<GalleryPostPreview> _galleryPosts = [];
@@ -65,7 +69,21 @@ public sealed partial class MainWindow : Window
     {
         InitializeComponent();
         _catalog = new StreamImageCatalog(new ImageSourceProviderRegistry([_sourceProvider]));
-        _galleryProviders = new GallerySourceProviderRegistry([_danbooruProvider]);
+        _galleryProviders = new GallerySourceProviderRegistry([
+            _danbooruProvider, _gelbooruProvider, _e621Provider, _yandereProvider
+        ]);
+        GallerySourceComboBox.ItemsSource = _galleryProviders.Providers
+            .Select(provider => new GallerySourceOption(provider.SourceId, provider.DisplayName)).ToArray();
+        GallerySourceComboBox.SelectedIndex = 0;
+        GallerySourceComboBox.SelectionChanged += async (_, _) =>
+        {
+            if (GallerySourceComboBox.SelectedItem is not GallerySourceOption option ||
+                option.Id == _selectedGallerySourceId) return;
+            _selectedGallerySourceId = option.Id;
+            _galleryPage = 1;
+            GalleryFooterLabel.Text = $"Gallery source: {option.Name}";
+            if (_galleryPosts.Count > 0) await SearchGalleryAsync(true);
+        };
         _galleryPreviewClient.DefaultRequestHeaders.UserAgent.ParseAdd("Mozilla/5.0 (compatible; PictureMobver/0.1; +https://github.com/AlexanderRozov/PictureMobver)");
         _galleryPreviewClient.DefaultRequestHeaders.Accept.ParseAdd("image/avif,image/webp,image/apng,image/*,*/*;q=0.8");
         _previewProvider = new CachedImagePreviewProvider(new SkiaImagePreviewProvider(_sourceProvider, maxConcurrentDecodes: 2));
@@ -134,6 +152,11 @@ public sealed partial class MainWindow : Window
         UpdateControls();
     }
 
+    private sealed record GallerySourceOption(string Id, string Name)
+    {
+        public override string ToString() => Name;
+    }
+
     private async Task LoadGalleryQueueAsync()
     {
         try { await _galleryQueue.LoadAsync(); RefreshGalleryQueueView(); }
@@ -155,11 +178,11 @@ public sealed partial class MainWindow : Window
         if (resetPage) _galleryPage = 1;
         _gallerySearchInProgress = true;
         GallerySearchButton.IsEnabled = GalleryNextPageButton.IsEnabled = GalleryPreviousPageButton.IsEnabled = false;
-        GalleryStatusLabel.Text = $"Searching Danbooru · page {_galleryPage}…";
+        GalleryStatusLabel.Text = $"Searching {GetSelectedGalleryProvider().DisplayName} · page {_galleryPage}…";
         try
         {
             var query = BuildGalleryQuery();
-            var page = await _galleryProviders.GetRequired("danbooru").SearchAsync(
+            var page = await GetSelectedGalleryProvider().SearchAsync(
                 new GallerySearchRequest(query, _galleryPage, (int)GalleryPageSizeSlider.Value));
             _galleryThumbnailsCancellation?.Cancel();
             foreach (var item in _galleryPosts) item.Dispose();
@@ -239,7 +262,7 @@ public sealed partial class MainWindow : Window
         try
         {
             await Task.Delay(250, token);
-            var suggestions = await _danbooruProvider.SuggestTagsAsync(prefix, token);
+            var suggestions = await GetSelectedGalleryProvider().SuggestTagsAsync(prefix, token);
             if (token.IsCancellationRequested ||
                 !string.Equals(GalleryTagInput.Text?.Trim(), prefix, StringComparison.Ordinal))
                 return;
@@ -407,7 +430,28 @@ public sealed partial class MainWindow : Window
         GalleryStatusLabel.Text = "Downloading queued posts…";
         try
         {
-            await _galleryQueue.ProcessPendingAsync(_galleryProviders.GetRequired("danbooru"), _galleryDownloadCancellation.Token);
+            var progress = new Progress<GalleryDownloadProgress>(value =>
+            {
+                GalleryQueueCurrentLabel.Text = value.SourceId is null
+                    ? "Preparing download…"
+                    : $"{value.SourceId} · post #{value.PostId}";
+                GalleryQueueSpeedLabel.Text = FormatTransferRate(value.BytesPerSecond);
+                var total = value.TotalBytes.GetValueOrDefault();
+                GalleryQueueProgressBar.IsIndeterminate = total <= 0;
+                GalleryQueueProgressBar.Value = total > 0
+                    ? Math.Clamp(value.BytesReceived * 100d / total, 0d, 100d)
+                    : 0;
+                GalleryQueueProgressDetailLabel.Text = total > 0
+                    ? $"{FormatByteCount(value.BytesReceived)} / {FormatByteCount(total)}"
+                    : $"{FormatByteCount(value.BytesReceived)} downloaded";
+                if (value.IsCompleted) RefreshGalleryQueueView();
+            });
+
+            foreach (var provider in _galleryProviders.Providers)
+            {
+                _galleryDownloadCancellation.Token.ThrowIfCancellationRequested();
+                await _galleryQueue.ProcessPendingAsync(provider, _galleryDownloadCancellation.Token, progress);
+            }
             GalleryStatusLabel.Text = "Download queue completed";
         }
         catch (OperationCanceledException) { GalleryStatusLabel.Text = "Download queue paused"; }
@@ -446,11 +490,27 @@ public sealed partial class MainWindow : Window
             .Select(x => $"{x.SourceId} #{x.PostId} · {x.Status}" +
                 (string.IsNullOrWhiteSpace(x.Error) ? string.Empty : $" · {x.Error}")).ToArray();
         var items = _galleryQueue.Items;
-        GalleryQueueSummaryLabel.Text =
-            $"{items.Count(x => x.Status is global::PictureMobver.Infrastructure.Downloads.GalleryDownloadStatus.Pending or global::PictureMobver.Infrastructure.Downloads.GalleryDownloadStatus.Downloading)} pending · " +
-            $"{items.Count(x => x.Status == global::PictureMobver.Infrastructure.Downloads.GalleryDownloadStatus.Completed)} completed · " +
-            $"{items.Count(x => x.Status == global::PictureMobver.Infrastructure.Downloads.GalleryDownloadStatus.Failed)} failed";
+        var pending = items.Count(x => x.Status is global::PictureMobver.Infrastructure.Downloads.GalleryDownloadStatus.Pending or global::PictureMobver.Infrastructure.Downloads.GalleryDownloadStatus.Downloading);
+        var completed = items.Count(x => x.Status == global::PictureMobver.Infrastructure.Downloads.GalleryDownloadStatus.Completed);
+        var failed = items.Count(x => x.Status == global::PictureMobver.Infrastructure.Downloads.GalleryDownloadStatus.Failed);
+        GalleryQueueSummaryLabel.Text = $"{pending} pending · {completed} completed · {failed} failed";
+        GalleryQueueFooterLabel.Text = $"{items.Count} total · {completed + failed} processed · queue is saved automatically";
     }
+
+    private IGallerySourceProvider GetSelectedGalleryProvider() =>
+        _galleryProviders.GetRequired(_selectedGallerySourceId);
+
+    private static string FormatByteCount(long bytes)
+    {
+        string[] units = ["B", "KB", "MB", "GB"];
+        double value = Math.Max(0, bytes);
+        var unit = 0;
+        while (value >= 1024 && unit < units.Length - 1) { value /= 1024; unit++; }
+        return $"{value:0.0} {units[unit]}";
+    }
+
+    private static string FormatTransferRate(double bytesPerSecond) =>
+        $"{FormatByteCount((long)Math.Max(0, bytesPerSecond))}/s";
 
     private async Task ChooseSource()
     {
@@ -765,6 +825,10 @@ public sealed partial class MainWindow : Window
         _galleryTagSuggestionCancellation?.Cancel();
         _galleryTagSuggestionCancellation?.Dispose();
         _galleryPreviewClient.Dispose();
+        _danbooruProvider.Dispose();
+        _gelbooruProvider.Dispose();
+        _e621Provider.Dispose();
+        _yandereProvider.Dispose();
         _danbooruProvider.Dispose();
         _bitmap?.Dispose();
         base.OnClosed(e);
