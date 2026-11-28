@@ -104,7 +104,7 @@ public sealed class GalleryBrowserTests
         var requests = new List<string>();
         using var client = new HttpClient(new StubHandler(request =>
         {
-            if (request.RequestUri!.AbsolutePath.EndsWith("posts.json", StringComparison.Ordinal))
+            if (request.RequestUri!.Query.Contains("limit=", StringComparison.Ordinal))
                 requests.Add(request.RequestUri.Query);
             return new HttpResponseMessage(HttpStatusCode.OK)
             {
