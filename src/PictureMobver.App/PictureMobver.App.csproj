@@ -1,5 +1,5 @@
 <Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><OutputType>WinExe</OutputType><TargetFramework>net10.0</TargetFramework><Nullable>enable</Nullable><BuiltInComInteropSupport>true</BuiltInComInteropSupport><AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault><PublishAot Condition="'$(Configuration)' == 'Release'">true</PublishAot><AssemblyName>PictureMobver</AssemblyName></PropertyGroup><ItemGroup><ProjectReference Include="..\PictureMobver.Core\PictureMobver.Core.csproj" /><ProjectReference Include="..\PictureMobver.Infrastructure\PictureMobver.Infrastructure.csproj" /><ProjectReference Include="..\PictureMobver.Application\PictureMobver.Application.csproj" /><PackageReference Include="Avalonia" Version="12.2.0" /><PackageReference Include="Avalonia.Desktop" Version="12.2.0" /><PackageReference Include="Avalonia.Themes.Fluent" Version="12.2.0" /><PackageReference Include="Avalonia.Fonts.Inter" Version="12.2.0" /></ItemGroup>  <ItemGroup>
     <!-- Compile all Avalonia XAML files and embed their precompiled resources. -->
-    <AvaloniaResource Include="**\\*.axaml" />
+    <AvaloniaResource Include="**/*.axaml" />
   </ItemGroup>
 </Project>
