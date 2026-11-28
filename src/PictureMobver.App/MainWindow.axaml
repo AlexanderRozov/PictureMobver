@@ -143,6 +143,15 @@
                 <TextBlock Text="Per page" Foreground="#9299A6" VerticalAlignment="Center" FontSize="10"/>
                 <Slider x:Name="GalleryPageSizeSlider" Minimum="12" Maximum="200" Value="50" Width="120"/>
               </StackPanel>
+              <StackPanel Orientation="Horizontal" Spacing="6">
+                <TextBlock Text="Start page" Foreground="#9299A6" VerticalAlignment="Center" FontSize="10"/>
+                <TextBox x:Name="GalleryStartPageInput" Text="1" Width="48" MinHeight="30" VerticalContentAlignment="Center"
+                         ToolTip.Tip="First page to include when building the download list"/>
+                <TextBlock Text="Max images" Foreground="#9299A6" VerticalAlignment="Center" FontSize="10" Margin="8,0,0,0"/>
+                <TextBox x:Name="GalleryDownloadLimitInput" Text="0" Width="58" MinHeight="30" VerticalContentAlignment="Center"
+                         ToolTip.Tip="0 means all results; otherwise stop after this many unique posts"/>
+              </StackPanel>
+              <TextBlock Text="Download all uses these limits · 0 = no limit" Foreground="#727B8A" FontSize="9"/>
               <TextBlock x:Name="GalleryPageLabel" Text="Page 1" Foreground="#AAB0BC" FontSize="11"/>
               <StackPanel Orientation="Horizontal" Spacing="8">
                 <Button x:Name="GalleryPreviousPageButton" Content="←" MinWidth="42" MinHeight="36" IsEnabled="False"/>
