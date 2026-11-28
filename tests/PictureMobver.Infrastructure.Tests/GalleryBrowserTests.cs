@@ -43,6 +43,36 @@ public sealed class GalleryBrowserTests
     }
 
     [Fact]
+    public async Task DanbooruProvider_PostFiltersAdditionalTagsAndCachesPages()
+    {
+        const string json = """
+        [
+          { "id": 1, "file_url": "https://cdn.example.test/1.jpg", "tag_string": "blue_hair green_eyes" },
+          { "id": 2, "file_url": "https://cdn.example.test/2.jpg", "tag_string": "blue_hair" },
+          { "id": 3, "file_url": "https://cdn.example.test/3.jpg", "tag_string": "blue_hair green_eyes furry" }
+        ]
+        """;
+        var requests = new List<string>();
+        using var client = new HttpClient(new StubHandler(request =>
+        {
+            requests.Add(request.RequestUri!.Query);
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(json, Encoding.UTF8, "application/json")
+            };
+        }));
+        using var provider = new DanbooruGalleryProvider(client);
+
+        var first = await provider.SearchAsync(new GallerySearchRequest("blue_hair green_eyes -furry", Page: 1, PageSize: 1));
+        var second = await provider.SearchAsync(new GallerySearchRequest("blue_hair green_eyes -furry", Page: 2, PageSize: 1));
+
+        Assert.Equal(1, Assert.Single(first.Posts).Id);
+        Assert.Empty(second.Posts);
+        Assert.Single(requests);
+        Assert.Contains("tags=blue_hair", requests[0]);
+    }
+
+    [Fact]
     public void DanbooruProvider_RejectsNonHttpsBaseUrl()
     {
         Assert.Throws<ArgumentException>(() => new DanbooruGalleryProvider(new HttpClient(), "http://example.test"));
