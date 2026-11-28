@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Microsoft.Data.Sqlite;
 using PictureMobver.Core.Abstractions;
 using PictureMobver.Core.Models;
@@ -105,6 +106,7 @@ public sealed class GalleryDownloadQueue
 
             await MigrateLegacyJsonAsync(connection, cancellationToken);
             _items.Clear();
+            var recoveredItems = new List<GalleryDownloadQueueItem>();
             await using (var command = connection.CreateCommand())
             {
                 command.CommandText = """
@@ -115,7 +117,7 @@ public sealed class GalleryDownloadQueue
                 await using var reader = await command.ExecuteReaderAsync(cancellationToken);
                 while (await reader.ReadAsync(cancellationToken))
                 {
-                    var post = JsonSerializer.Deserialize<GalleryPost>(reader.GetString(2));
+                    var post = JsonSerializer.Deserialize(reader.GetString(2), GalleryDownloadQueueJsonContext.Default.GalleryPost);
                     if (post is null) continue;
                     var item = new GalleryDownloadQueueItem(
                         reader.GetString(0), reader.GetInt64(1), post, reader.GetString(3),
@@ -134,11 +136,13 @@ public sealed class GalleryDownloadQueue
                             DownloadedPath = null,
                             Error = "Recovered after interruption; file is missing."
                         };
-                        await UpsertAsync(connection, item, cancellationToken);
+                        recoveredItems.Add(item);
                     }
                     _items[(item.SourceId, item.PostId)] = item;
                 }
             }
+            foreach (var recovered in recoveredItems)
+                await UpsertAsync(connection, recovered, cancellationToken);
 
             _pendingBySource.Clear();
             foreach (var pending in _items.Values.Where(x => x.Status == GalleryDownloadStatus.Pending).OrderBy(x => x.AddedAtUtc))
@@ -501,7 +505,7 @@ public sealed class GalleryDownloadQueue
         }
 
         await using var stream = File.OpenRead(_legacyJsonPath);
-        var saved = await JsonSerializer.DeserializeAsync<List<GalleryDownloadQueueItem>>(stream, cancellationToken: cancellationToken);
+        var saved = await JsonSerializer.DeserializeAsync(stream, GalleryDownloadQueueJsonContext.Default.ListGalleryDownloadQueueItem, cancellationToken);
         if (saved is null || saved.Count == 0) return;
 
         await using var transaction = connection.BeginTransaction();
@@ -569,7 +573,7 @@ public sealed class GalleryDownloadQueue
     {
         command.Parameters.AddWithValue("$source", item.SourceId);
         command.Parameters.AddWithValue("$id", item.PostId);
-        command.Parameters.AddWithValue("$post", JsonSerializer.Serialize(item.Post));
+        command.Parameters.AddWithValue("$post", JsonSerializer.Serialize(item.Post, GalleryDownloadQueueJsonContext.Default.GalleryPost));
         command.Parameters.AddWithValue("$destination", item.DestinationDirectory);
         command.Parameters.AddWithValue("$status", (int)item.Status);
         command.Parameters.AddWithValue("$path", (object?)item.DownloadedPath ?? DBNull.Value);
