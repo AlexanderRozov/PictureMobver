@@ -1,5 +1,5 @@
 using Avalonia.Media.Imaging;
-using PictureMobver.Infrastructure.Sources;
+using PictureMobver.Core.Models;
 
 namespace PictureMobver.App;
 
