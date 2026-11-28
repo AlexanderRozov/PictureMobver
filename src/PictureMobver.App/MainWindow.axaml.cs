@@ -560,7 +560,11 @@ public sealed partial class MainWindow : Window
 
     private static string GetContentType(string extension) => extension.ToLowerInvariant() switch
     {
-        ".png" => "image/png", ".jpg" or ".jpeg" => "image/jpeg", ".gif" => "image/gif", ".webp" => "image/webp", _ => "application/octet-stream"
+        ".png" => "image/png",
+        ".jpg" or ".jpeg" => "image/jpeg",
+        ".gif" => "image/gif",
+        ".webp" => "image/webp",
+        _ => "application/octet-stream"
     };
 
     private void ClearPreview()
@@ -604,9 +608,9 @@ public sealed partial class MainWindow : Window
     }
 
 
-// UI-only wrapper keeps Avalonia Bitmap types out of the Core and Infrastructure layers.
-public sealed class GalleryPostPreview : IDisposable
-{
+    // UI-only wrapper keeps Avalonia Bitmap types out of the Core and Infrastructure layers.
+    public sealed class GalleryPostPreview : IDisposable
+    {
         public GalleryPost Post { get; }
         public string DisplayTitle => Post.DisplayTitle;
         public string TagText => Post.TagText;
@@ -620,3 +624,4 @@ public sealed class GalleryPostPreview : IDisposable
             Thumbnail = null;
         }
     }
+}
