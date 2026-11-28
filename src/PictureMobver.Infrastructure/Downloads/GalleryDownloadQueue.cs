@@ -238,7 +238,8 @@ public sealed class GalleryDownloadQueue
                 }
                 finally { _gate.Release(); }
 
-                progress?.Report(new GalleryDownloadProgress(item.Post.FileSize ?? 0, item.Post.FileSize, 0, item.SourceId, item.PostId, true));
+                if (provider is not IGalleryProgressSourceProvider)
+                    progress?.Report(new GalleryDownloadProgress(item.Post.FileSize ?? 0, item.Post.FileSize, 0, item.SourceId, item.PostId, true));
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
