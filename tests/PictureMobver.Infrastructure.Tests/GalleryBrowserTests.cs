@@ -166,6 +166,46 @@ public sealed class GalleryBrowserTests
     }
 
     [Fact]
+    public async Task GelbooruProvider_ResolvesOriginalExtensionAfterHtmlFallbackUrlReturns404()
+    {
+        var requests = new List<string>();
+        var directory = Path.Combine(Path.GetTempPath(), "PictureMobverTests", Guid.NewGuid().ToString("N"));
+        using var client = new HttpClient(new StubHandler(request =>
+        {
+            var url = request.RequestUri!.ToString();
+            requests.Add(url);
+            if (url.EndsWith("/guessed.jpg", StringComparison.Ordinal))
+                return new HttpResponseMessage(HttpStatusCode.NotFound);
+            if (url.Contains("page=post&s=view&id=77", StringComparison.Ordinal))
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent(
+                        """<a id="image" href="//img.example.test/images/original.png"><img src="https://img.example.test/sample.png" /></a>""",
+                        Encoding.UTF8, "text/html")
+                };
+            if (url.EndsWith("/original.png", StringComparison.Ordinal))
+                return new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent([1, 2, 3, 4]) };
+            return new HttpResponseMessage(HttpStatusCode.NotFound);
+        }));
+        using var provider = new GelbooruGalleryProvider(client);
+        var post = new GalleryPost("gelbooru", 77, "https://img.example.test/preview.jpg",
+            "https://img.example.test/guessed.jpg", ["cat"], 100, 100, 4, "safe", ".jpg");
+
+        try
+        {
+            var path = await provider.DownloadWithProgressAsync(post, directory, null);
+            Assert.EndsWith(".png", path);
+            Assert.Contains(requests, x => x.Contains("page=post&s=view&id=77", StringComparison.Ordinal));
+            Assert.Contains(requests, x => x.EndsWith("/original.png", StringComparison.Ordinal));
+            Assert.Equal(new byte[] { 1, 2, 3, 4 }, await File.ReadAllBytesAsync(path));
+        }
+        finally
+        {
+            if (Directory.Exists(directory)) Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [Fact]
     public async Task GelbooruProvider_ReadsTotalCountFromXmlResponse()
     {
         const string xml = """
@@ -393,6 +433,52 @@ public sealed class GalleryBrowserTests
     }
 
     [Fact]
+    public async Task DownloadQueue_RetriesTransientServerErrorsBeforeCompleting()
+    {
+        var directory = Path.Combine(Path.GetTempPath(), "PictureMobverTests", Guid.NewGuid().ToString("N"));
+        try
+        {
+            var queue = new GalleryDownloadQueue(Path.Combine(directory, "queue.json"));
+            var post = new GalleryPost("gelbooru", 503, "https://example.test/preview.jpg",
+                "https://example.test/image.jpg", [], 10, 10, 10, "s", ".jpg");
+            var provider = new TransientGalleryProvider();
+            await queue.EnqueueAsync([post], directory);
+
+            await queue.ProcessPendingAsync(provider);
+
+            Assert.Equal(3, provider.Attempts);
+            Assert.Equal(GalleryDownloadStatus.Completed, Assert.Single(queue.Items).Status);
+        }
+        finally
+        {
+            if (Directory.Exists(directory)) Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task DownloadQueue_MarksHttp404AsUnavailableInsteadOfRetryableFailure()
+    {
+        var directory = Path.Combine(Path.GetTempPath(), "PictureMobverTests", Guid.NewGuid().ToString("N"));
+        try
+        {
+            var queue = new GalleryDownloadQueue(Path.Combine(directory, "queue.json"));
+            var post = new GalleryPost("gelbooru", 404, "https://example.test/preview.jpg",
+                "https://example.test/missing.jpg", [], 10, 10, 10, "s", ".jpg");
+            await queue.EnqueueAsync([post], directory);
+
+            await queue.ProcessPendingAsync(new NotFoundGalleryProvider());
+
+            var item = Assert.Single(queue.Items);
+            Assert.Equal(GalleryDownloadStatus.Unavailable, item.Status);
+            Assert.Contains("HTTP 404", item.Error);
+        }
+        finally
+        {
+            if (Directory.Exists(directory)) Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [Fact]
     public async Task DownloadQueue_PersistsAndRestoresPendingPosts()
     {
         var directory = Path.Combine(Path.GetTempPath(), "PictureMobverTests", Guid.NewGuid().ToString("N"));
@@ -451,6 +537,53 @@ public sealed class GalleryBrowserTests
         {
             if (Directory.Exists(directory)) Directory.Delete(directory, recursive: true);
         }
+    }
+
+    private sealed class TransientGalleryProvider : IGallerySourceProvider
+    {
+        public string SourceId => "gelbooru";
+        public string DisplayName => "Transient Gelbooru";
+        public int Attempts { get; private set; }
+
+        public Task<GallerySearchPage> SearchAsync(GallerySearchRequest request, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
+        public Task<IReadOnlyList<string>> SuggestTagsAsync(string prefix, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
+        public Task<Stream> OpenReadAsync(Uri mediaUri, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
+        public Task<string> DownloadAsync(GalleryPost post, string destinationDirectory, CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            Attempts++;
+            if (Attempts < 3)
+                throw new HttpRequestException("Temporary server error", null, HttpStatusCode.ServiceUnavailable);
+
+            Directory.CreateDirectory(destinationDirectory);
+            var path = Path.Combine(destinationDirectory, $"gelbooru_{post.Id}.jpg");
+            File.WriteAllBytes(path, [1, 2, 3]);
+            return Task.FromResult(path);
+        }
+    }
+
+    private sealed class NotFoundGalleryProvider : IGallerySourceProvider
+    {
+        public string SourceId => "gelbooru";
+        public string DisplayName => "Fake Gelbooru";
+
+        public Task<GallerySearchPage> SearchAsync(GallerySearchRequest request, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
+        public Task<IReadOnlyList<string>> SuggestTagsAsync(string prefix, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
+        public Task<Stream> OpenReadAsync(Uri mediaUri, CancellationToken cancellationToken = default) =>
+            throw new HttpRequestException("Not found", null, HttpStatusCode.NotFound);
+
+        public Task<string> DownloadAsync(GalleryPost post, string destinationDirectory, CancellationToken cancellationToken = default) =>
+            throw new HttpRequestException("Not found", null, HttpStatusCode.NotFound);
     }
 
     private sealed class FakeGalleryProvider : IGallerySourceProvider
