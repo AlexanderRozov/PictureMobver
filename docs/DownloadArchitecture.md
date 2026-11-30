@@ -43,6 +43,17 @@ The shared transfer engine writes to a stable `destination.ext.part` path and st
 
 This is best-effort byte-level resume constrained by the remote server's HTTP behavior. Queue-level resume is always available; byte-level resume requires a stable validator and correct Range support.
 
+## Gallery thumbnail prefetch
+
+Thumbnail acquisition is a gallery-wide background pipeline, separate from tile realization:
+
+- Once search results are assembled, the app starts prefetching immediately and returns control to the UI.
+- The pipeline processes the complete result set in bounded batches of 80 with up to 8 concurrent requests; it does not wait for the user to scroll.
+- The search-scoped cancellation token is shared by batch loading and viewport restoration. Restoring visible tiles must never cancel the background prefetch.
+- A generation guard prevents a previous search from advancing the new search's cursor or clearing its running state.
+- The virtualized viewport controls only which decoded bitmaps should be resident. It is not the source of truth for whether a thumbnail should be fetched.
+- The 64 MiB compressed-byte cache and 128 MiB decoded-bitmap LRU continue to bound memory. Evicted tiles can be restored when they become visible.
+
 ## Cache and LRU policy
 
 The gallery uses two separate in-memory budgets:
