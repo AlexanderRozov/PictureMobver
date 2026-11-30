@@ -81,7 +81,7 @@ public sealed class ResumableMediaTransferService
 
             if (offset > 0 && response.StatusCode == (int)HttpStatusCode.RequestedRangeNotSatisfiable)
             {
-                if (checkpoint?.TotalLength == offset)
+                if (checkpoint?.TotalLength == offset && ValidatorsMatch(checkpoint, response))
                     return await FinalizeAsync(partPath, checkpointPath, destination, offset, cancellationToken);
 
                 if (restartedAfterRangeRejection)
@@ -154,6 +154,7 @@ public sealed class ResumableMediaTransferService
                 var received = startOffset;
                 var lastCheckpoint = received;
                 var started = System.Diagnostics.Stopwatch.StartNew();
+                progress?.Report(new GalleryDownloadProgress(startOffset, totalLength, 0, post.SourceId, post.Id));
                 int read;
                 try
                 {
