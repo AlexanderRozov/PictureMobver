@@ -257,15 +257,25 @@ public sealed class ResumableMediaTransferService
 
     private static async Task WriteCheckpointAsync(string path, Checkpoint checkpoint, CancellationToken cancellationToken)
     {
-        var temporaryPath = path + ".tmp";
-        await using (var stream = new FileStream(temporaryPath, FileMode.Create, FileAccess.Write, FileShare.None,
-            4096, FileOptions.Asynchronous | FileOptions.WriteThrough))
+        // A unique temporary name prevents collisions if the same post is accidentally
+        // scheduled by more than one lane. The final sidecar is still replaced atomically.
+        var temporaryPath = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        try
         {
-            await JsonSerializer.SerializeAsync(stream, checkpoint, JsonOptions, cancellationToken);
-            await stream.FlushAsync(cancellationToken);
-            stream.Flush(flushToDisk: true);
+            await using (var stream = new FileStream(temporaryPath, FileMode.CreateNew, FileAccess.Write, FileShare.None,
+                4096, FileOptions.Asynchronous | FileOptions.SequentialScan))
+            {
+                await JsonSerializer.SerializeAsync(stream, checkpoint, JsonOptions, cancellationToken);
+                await stream.FlushAsync(cancellationToken);
+            }
+
+            cancellationToken.ThrowIfCancellationRequested();
+            File.Move(temporaryPath, path, overwrite: true);
         }
-        File.Move(temporaryPath, path, overwrite: true);
+        finally
+        {
+            TryDelete(temporaryPath);
+        }
     }
 
     private static void DeletePartial(string partPath, string checkpointPath)
