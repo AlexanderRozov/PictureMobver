@@ -161,32 +161,7 @@ public sealed partial class MainWindow : Window
                 GalleryNegativeTagInput.Focus();
             }
         };
-        GalleryPreviousPageButton.Click += async (_, _) =>
-        {
-            if (_galleryPage <= 1 || _gallerySearchInProgress) return;
-            var previousPage = _galleryPage;
-            _galleryPage--;
-            await SearchGalleryAsync(false, previousPage);
-        };
         GallerySearchBox.KeyDown += async (_, e) => { if (e.Key == Key.Enter) { e.Handled = true; await SearchGalleryAsync(true); } };
-        GalleryGoPageButton.Click += async (_, _) =>
-        {
-            if (!int.TryParse(GalleryPageInput.Text, out var page) || page < 1 || page > 100_000)
-            {
-                GalleryStatusLabel.Text = "Enter a page number from 1 to 100000";
-                return;
-            }
-            var previousPage = _galleryPage;
-            _galleryPage = page;
-            await SearchGalleryAsync(false, previousPage);
-        };
-        GalleryNextPageButton.Click += async (_, _) =>
-        {
-            if (!_galleryHasMore || _gallerySearchInProgress) return;
-            var previousPage = _galleryPage;
-            _galleryPage++;
-            await SearchGalleryAsync(false, previousPage);
-        };
         GalleryDestinationButton.Click += async (_, _) => await ChooseGalleryDestinationAsync();
         SettingsButton2.Click += async (_, _) => await ShowGallerySettingsAsync();
         GalleryDownloadCurrentButton.Click += async (_, _) => await EnqueueSelectedGalleryPostAsync();
@@ -261,8 +236,8 @@ public sealed partial class MainWindow : Window
         }
         if (resetPage) _galleryPage = 1;
         _gallerySearchInProgress = true;
-        GallerySearchButton.IsEnabled = GalleryNextPageButton.IsEnabled = GalleryPreviousPageButton.IsEnabled = false;
-        GalleryStatusLabel.Text = $"Searching {selectedProviders.Count} gallery source(s) · page {_galleryPage}…";
+        SetGallerySearchUiState(isLoading: true);
+        GalleryStatusLabel.Text = $"Loading all results from {selectedProviders.Count} source(s)…";
         try
         {
             var query = BuildGalleryQuery();
@@ -289,7 +264,7 @@ public sealed partial class MainWindow : Window
 
                 for (var pageNumber = 1; pageNumber <= maxPages; pageNumber++)
                 {
-                    GalleryStatusLabel.Text = $"Loading {provider.DisplayName} · page {pageNumber} · {allProviderPosts.Count:N0} posts…";
+                    GalleryStatusLabel.Text = $"Loading gallery · {provider.DisplayName} · page {pageNumber} · {allProviderPosts.Count:N0} posts collected…";
                     var page = await SearchGalleryPageWithRetriesAsync(
                         provider, new GallerySearchRequest(query, pageNumber, batchSize));
                     firstPage ??= page;
@@ -365,14 +340,10 @@ public sealed partial class MainWindow : Window
                     : "Source totals unavailable";
             var completeGalleryLoaded = !_downloadAllNavigating;
             GalleryPageLabel.Text = completeGalleryLoaded ? "All pages loaded" : $"Page {_galleryPage}";
-            GalleryPageInput.Text = completeGalleryLoaded ? "All" : _galleryPage.ToString();
             GalleryMetadataLabel.Text = $"{_galleryPosts.Count:N0} posts shown · {countSummary}\nQuery: {(string.IsNullOrWhiteSpace(query) ? "(all)" : query)}";
             GalleryStatusLabel.Text = completeGalleryLoaded
                 ? $"Loaded {_galleryPosts.Count:N0} results from {selectedProviders.Count} source(s)"
                 : $"Page {_galleryPage} · {_galleryPosts.Count} results from {selectedProviders.Count} source(s)";
-            GalleryPreviousPageButton.IsEnabled = !completeGalleryLoaded && _galleryPage > 1;
-            GalleryNextPageButton.IsEnabled = !completeGalleryLoaded && _galleryHasMore;
-            GalleryGoPageButton.IsEnabled = !completeGalleryLoaded;
             GalleryResultsList.SelectedIndex = _galleryPosts.Count > 0 ? 0 : -1;
             if (_galleryPosts.Count > 0) _ = LoadGalleryThumbnailsAsync(_galleryPosts.ToArray());
         }
@@ -381,16 +352,23 @@ public sealed partial class MainWindow : Window
             GalleryStatusLabel.Text = $"Search failed: {ex.Message}";
             if (!resetPage && fallbackPage.HasValue) _galleryPage = fallbackPage.Value;
             GalleryPageLabel.Text = $"Page {_galleryPage}";
-            GalleryPageInput.Text = _galleryPage.ToString();
-            GalleryPreviousPageButton.IsEnabled = _galleryPage > 1;
-            GalleryNextPageButton.IsEnabled = _galleryHasMore;
-            GalleryGoPageButton.IsEnabled = true;
         }
         finally
         {
             _gallerySearchInProgress = false;
-            GallerySearchButton.IsEnabled = true;
+            SetGallerySearchUiState(isLoading: false);
         }
+    }
+
+    private void SetGallerySearchUiState(bool isLoading)
+    {
+        GallerySearchProgressBar.IsVisible = isLoading;
+        GallerySearchProgressBar.IsIndeterminate = isLoading;
+        GallerySearchButton.IsEnabled = !isLoading;
+        GalleryDownloadCurrentButton.IsEnabled = !isLoading;
+        GalleryDownloadAllButton.IsEnabled = !isLoading;
+        GalleryDownloadAllPagesButton.IsEnabled = !isLoading;
+        GalleryQueueResumeButton.IsEnabled = !isLoading && !_galleryDownloadRunning;
     }
 
     private void AddGalleryTag(string? rawTag, bool negative = false)
