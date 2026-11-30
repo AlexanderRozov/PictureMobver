@@ -108,7 +108,7 @@ public sealed partial class MainWindow
 
     private void UpdateDownloadLanesLabel() =>
         GalleryDownloadLanesLabel.Text =
-            $"Parallel downloads: {(int)GalleryDownloadLanesSlider.Value} (each lane has its own selector and progress bar; applies from the next page)";
+            $"Parallel downloads: {(int)GalleryDownloadLanesSlider.Value} (each lane has its own selector and progress bar)";
 
     private void SaveDownloadAllSettings()
     {
@@ -231,7 +231,7 @@ public sealed partial class MainWindow
         string.Equals(session.AdvancedQuery ?? string.Empty, GallerySearchBox.Text?.Trim() ?? string.Empty, StringComparison.OrdinalIgnoreCase) &&
         session.SourceIds.ToHashSet(StringComparer.OrdinalIgnoreCase).SetEquals(_selectedGallerySourceIds);
 
-    private async Task RestoreDownloadAllSessionAsync(GalleryDownloadAllSession session)
+    private Task RestoreDownloadAllSessionAsync(GalleryDownloadAllSession session)
     {
         _gallerySelectedTags.Clear();
         _gallerySelectedTags.AddRange(session.Tags);
@@ -247,6 +247,7 @@ public sealed partial class MainWindow
         // Discovery is restarted after the pipeline is ready so newly found posts can
         // flow directly into its bounded channel instead of being accumulated first.
         _galleryPage = 1;
+        return Task.CompletedTask;
     }
 
     // ---- main flow ---------------------------------------------------------------------------------
@@ -319,6 +320,10 @@ public sealed partial class MainWindow
         var token = _downloadAllCancellation.Token;
         _downloadAllRunning = true;
         _stopDownloadAllRequested = false;
+        _galleryPage = 1;
+        _downloadAllSettings.Session = CaptureDownloadAllSession(active: true);
+        _downloadAllSettings.Session.Page = 1;
+        SaveDownloadAllSettings();
         GalleryDownloadAllProgressBar.IsIndeterminate = false;
         GalleryDownloadAllProgressBar.Value = 0;
         GalleryDownloadAllProgressLabel.Text = "Starting downloads while discovery continues…";
@@ -327,17 +332,20 @@ public sealed partial class MainWindow
         var channel = Channel.CreateBounded<DownloadWorkItem>(new BoundedChannelOptions(DownloadAllChannelCapacity)
         {
             FullMode = BoundedChannelFullMode.Wait,
-            SingleWriter = true,
+            SingleWriter = false,
             SingleReader = false
         });
         var state = new PageDownloadState();
         _downloadAllDiscoveryChannel = channel;
         _downloadAllPipelineState = state;
-        _downloadAllExistingTargets = await Task.Run(() => FindExistingDownloads(_galleryDestination!), token);
+        _downloadAllExistingTargets = await Task.Run(() => FindExistingDownloads(_galleryDestination!));
         _downloadAllScheduledTargets = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
         var selectedSourceIds = GetSelectedGalleryProviders().Select(provider => provider.SourceId)
+            .Concat(_galleryPosts.Select(item => item.Post.SourceId))
             .Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+        if (selectedSourceIds.Length == 0)
+            selectedSourceIds = ["danbooru"];
         var gates = selectedSourceIds.ToDictionary(
             id => id, id => new SemaphoreSlim(LaneLimit(id)), StringComparer.OrdinalIgnoreCase);
         var configured = Math.Clamp((int)GalleryDownloadLanesSlider.Value, 1, MaxDownloadLanes);
@@ -396,9 +404,14 @@ public sealed partial class MainWindow
             _downloadAllPageLimit = 0;
             _downloadAllImageLimit = 0;
             GalleryDownloadAllProgressBar.IsIndeterminate = false;
-            _downloadAllSettings.Session = completed || _stopDownloadAllRequested
-                ? null
-                : CaptureDownloadAllSession(active: true) with { Page = 1 };
+            if (completed || _stopDownloadAllRequested)
+                _downloadAllSettings.Session = null;
+            else
+            {
+                var session = CaptureDownloadAllSession(active: true);
+                session.Page = 1;
+                _downloadAllSettings.Session = session;
+            }
             SaveDownloadAllSettings();
             UpdateDownloadAllButton();
 
@@ -486,10 +499,7 @@ public sealed partial class MainWindow
 
                 var sourceId = work.Preview.Post.SourceId;
                 if (!gates.TryGetValue(sourceId, out var gate))
-                {
-                    gate = new SemaphoreSlim(LaneLimit(sourceId));
-                    gates[sourceId] = gate;
-                }
+                    throw new InvalidOperationException($"No download gate was configured for source '{sourceId}'.");
 
                 await gate.WaitAsync(token);
                 try
@@ -586,11 +596,17 @@ public sealed partial class MainWindow
     private void ShowPageProgress(int page, PageDownloadState state, int lanes)
     {
         GalleryDownloadAllProgressBar.IsIndeterminate = false;
-        GalleryDownloadAllProgressBar.Value = state.Total == 0 ? 0 : state.Completed * 100d / state.Total;
-        var text = $"Page {page} · {state.Completed}/{state.Total} · {state.Downloaded} new" +
-            (state.Skipped > 0 ? $" · {state.Skipped} already on disk" : string.Empty) +
-            (state.Reduced > 0 ? $" · {state.Reduced} sample only" : string.Empty) +
-            (state.Failed > 0 ? $" · {state.Failed} failed" : string.Empty) +
+        var total = Volatile.Read(ref state.Total);
+        var completed = state.Completed;
+        var downloaded = Volatile.Read(ref state.Downloaded);
+        var skipped = Volatile.Read(ref state.Skipped);
+        var reduced = Volatile.Read(ref state.Reduced);
+        var failed = Volatile.Read(ref state.Failed);
+        GalleryDownloadAllProgressBar.Value = total == 0 ? 0 : completed * 100d / total;
+        var text = $"Discovered {total:N0} · {completed:N0} completed · {downloaded:N0} new" +
+            (skipped > 0 ? $" · {skipped:N0} already on disk" : string.Empty) +
+            (reduced > 0 ? $" · {reduced:N0} sample only" : string.Empty) +
+            (failed > 0 ? $" · {failed:N0} failed" : string.Empty) +
             $" · {Math.Min(lanes, state.AllowedLanes)} lane(s)";
         GalleryDownloadAllProgressLabel.Text = text;
         GalleryStatusLabel.Text = "Download all · " + text;
