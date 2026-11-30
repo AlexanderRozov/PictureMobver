@@ -15,6 +15,7 @@ public sealed class DuplicateFinderWindow : Window
     private readonly ObservableCollection<string> _persistentRoots = [];
     private readonly ObservableCollection<string> _temporaryRoots = [];
     private readonly ObservableCollection<string> _results = [];
+    private readonly Dictionary<int, DuplicateGroup> _resultRowGroups = [];
     private readonly List<Button> _rootManagementButtons = [];
     private readonly ListBox _persistentList;
     private readonly ListBox _temporaryList;
@@ -22,6 +23,7 @@ public sealed class DuplicateFinderWindow : Window
     private readonly Button _scanButton;
     private readonly Button _forceScanButton;
     private readonly Button _cancelButton;
+    private readonly Button _reviewGroupButton;
     private readonly ProgressBar _progressBar;
     private readonly TextBlock _status;
     private CancellationTokenSource? _scanCancellation;
@@ -40,6 +42,8 @@ public sealed class DuplicateFinderWindow : Window
         _persistentList = CreateList(_persistentRoots);
         _temporaryList = CreateList(_temporaryRoots);
         _resultsList = CreateList(_results);
+        _resultsList.SelectionChanged += (_, _) =>
+            _reviewGroupButton.IsEnabled = _resultRowGroups.ContainsKey(_resultsList.SelectedIndex);
 
         var root = new StackPanel { Margin = new Thickness(18), Spacing = 12 };
         root.Children.Add(new TextBlock
@@ -95,8 +99,20 @@ public sealed class DuplicateFinderWindow : Window
             FontWeight = Avalonia.Media.FontWeight.Bold,
             Margin = new Thickness(0, 6, 0, 0)
         });
-        _resultsList.Height = 330;
+        _resultsList.Height = 280;
         root.Children.Add(_resultsList);
+        _reviewGroupButton = new Button
+        {
+            Content = "Review selected group (images and safe actions)",
+            MinWidth = 320,
+            IsEnabled = false
+        };
+        _reviewGroupButton.Click += async (_, _) =>
+        {
+            if (_resultRowGroups.TryGetValue(_resultsList.SelectedIndex, out var group))
+                await new DuplicateReviewWindow(group).ShowDialog(this);
+        };
+        root.Children.Add(_reviewGroupButton);
 
         Content = new ScrollViewer { Content = root };
         Closed += (_, _) => _scanCancellation?.Cancel();
@@ -281,6 +297,8 @@ public sealed class DuplicateFinderWindow : Window
     private void RenderResults(DuplicateScanResult result)
     {
         _results.Clear();
+        _resultRowGroups.Clear();
+        _reviewGroupButton.IsEnabled = false;
         foreach (var group in result.ExactGroups) AddResultGroup("EXACT", group);
         foreach (var group in result.VisualGroups) AddResultGroup("VISUAL", group);
         foreach (var error in result.Errors.Take(20))
@@ -291,12 +309,19 @@ public sealed class DuplicateFinderWindow : Window
 
     private void AddResultGroup(string kind, DuplicateGroup group)
     {
+        var headerIndex = _results.Count;
         _results.Add($"[{kind}] {group.Files.Count} files · recoverable {FormatBytes(group.WastedBytes)}" +
                      (group.MaximumPHashDistance.HasValue
                          ? $" · pHash Δ{group.MaximumPHashDistance} / dHash Δ{group.MaximumDHashDistance}"
                          : string.Empty));
+        _resultRowGroups[headerIndex] = group;
+
         foreach (var file in group.Files)
+        {
+            var fileIndex = _results.Count;
             _results.Add($"    {file.FullPath}  ({FormatBytes(file.SizeBytes)}, {file.Width}×{file.Height}, {file.Format})");
+            _resultRowGroups[fileIndex] = group;
+        }
         _results.Add(string.Empty);
     }
 
