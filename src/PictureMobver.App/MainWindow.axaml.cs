@@ -257,6 +257,9 @@ public sealed partial class MainWindow : Window
             return;
         }
         if (resetPage) _galleryPage = 1;
+        _galleryThumbnailsCancellation?.Cancel();
+        _galleryThumbnailItems = [];
+        _galleryThumbnailNextIndex = 0;
         _gallerySearchInProgress = true;
         SetGallerySearchUiState(isLoading: true);
         GalleryStatusLabel.Text = $"Loading all results from {selectedProviders.Count} source(s)…";
@@ -561,6 +564,7 @@ public sealed partial class MainWindow : Window
     private async void OnGalleryResultsScrollChanged(object? sender, ScrollChangedEventArgs e)
     {
         if (_galleryResultsScrollViewer is null ||
+            _galleryResultsScrollViewer.Viewport.Height <= 0 ||
             _galleryResultsScrollViewer.Extent.Height - _galleryResultsScrollViewer.Viewport.Height -
             _galleryResultsScrollViewer.Offset.Y > _galleryResultsScrollViewer.Viewport.Height * 1.5)
             return;
@@ -592,6 +596,7 @@ public sealed partial class MainWindow : Window
 
         // If the user is already near the bottom, keep a small prefetch buffer filled.
         if (_galleryResultsScrollViewer is not null &&
+            _galleryResultsScrollViewer.Viewport.Height > 0 &&
             _galleryResultsScrollViewer.Extent.Height - _galleryResultsScrollViewer.Viewport.Height -
             _galleryResultsScrollViewer.Offset.Y <= _galleryResultsScrollViewer.Viewport.Height * 1.5)
             await LoadNextGalleryThumbnailBatchAsync();
