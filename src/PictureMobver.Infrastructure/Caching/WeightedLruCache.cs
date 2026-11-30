@@ -49,6 +49,24 @@ public sealed class WeightedLruCache<TKey, TValue> where TKey : notnull
         lock (_gate) return RemoveCore(key);
     }
 
+    /// <summary>Removes all cached entries without affecting the configured capacity.</summary>
+    public void Clear()
+    {
+        lock (_gate)
+        {
+            _map.Clear();
+            _lru.Clear();
+            _weight = 0;
+        }
+    }
+
+    public long CurrentWeight
+    {
+        get { lock (_gate) return _weight; }
+    }
+
+    public long Capacity => _capacity;
+
     private bool RemoveCore(TKey key)
     {
         if (!_map.Remove(key, out var node)) return false;
