@@ -526,7 +526,7 @@ public sealed partial class MainWindow : Window
                 ? $"Loaded {_galleryPosts.Count:N0} results from {selectedProviders.Count} source(s)"
                 : $"Page {_galleryPage} · {_galleryPosts.Count} results from {selectedProviders.Count} source(s)";
             GalleryResultsList.SelectedIndex = _galleryPosts.Count > 0 ? 0 : -1;
-            _galleryThumbnailCancellation?.Cancel();
+            _galleryThumbnailsCancellation?.Cancel();
             _galleryThumbnailItems = _galleryPosts.ToArray();
             _galleryThumbnailNextIndex = 0;
             if (_galleryPosts.Count > 0)
