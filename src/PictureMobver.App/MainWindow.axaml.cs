@@ -392,39 +392,55 @@ public sealed partial class MainWindow : Window
             try
             {
                 byte[]? imageBytes = null;
-                if (!_galleryThumbnailCache.TryGetValue(item.Post.PreviewUrl, out imageBytes))
+                Exception? lastThumbnailError = null;
+                var sourceId = item.Post.SourceId;
+                var thumbnailCandidates = new[] { item.Post.PreviewUrl, item.Post.FileUrl }
+                    .Where(url => !string.IsNullOrWhiteSpace(url))
+                    // E-Hentai posts are galleries: FileUrl/PreviewUrl may be an HTML page, not an image.
+                    .Where(url => !(item.Post.FileExtension.Equals(".html", StringComparison.OrdinalIgnoreCase) &&
+                                    string.Equals(url, item.Post.FileUrl, StringComparison.OrdinalIgnoreCase)))
+                    .Distinct(StringComparer.OrdinalIgnoreCase);
+
+                foreach (var candidateUrl in thumbnailCandidates)
                 {
-                    var sourceId = item.Post.SourceId;
-                    await using var requestPermit = await _galleryQueue.AcquireProviderRequestAsync(sourceId, token);
+                    if (_galleryThumbnailCache.TryGetValue(candidateUrl, out imageBytes))
+                        break;
+
                     try
                     {
-                        await using var stream = await _galleryProviders.GetRequired(sourceId)
-                            .OpenReadAsync(new Uri(item.Post.PreviewUrl), token);
-                        imageBytes = await ReadGalleryImageBytesAsync(stream, 4 * 1024 * 1024, token);
-                        _galleryQueue.ReportProviderRequestSuccess(sourceId);
-                    }
-                    catch (HttpRequestException ex)
-                    {
-                        if (IsTransientGalleryHttpFailure(ex))
-                            _galleryQueue.ReportProviderRequestFailure(sourceId,
-                                ex.StatusCode == System.Net.HttpStatusCode.TooManyRequests);
-                        throw;
-                    }
-                    catch (InvalidDataException)
-                    {
-                        _galleryQueue.ReportProviderRequestFailure(sourceId);
-                        throw;
-                    }
-                    catch (IOException)
-                    {
-                        _galleryQueue.ReportProviderRequestFailure(sourceId);
-                        throw;
-                    }
+                        if (!Uri.TryCreate(candidateUrl, UriKind.Absolute, out var thumbnailUri) ||
+                            thumbnailUri.Scheme != Uri.UriSchemeHttps)
+                            throw new InvalidDataException("Invalid thumbnail URL.");
 
-                    // Keep a bounded in-memory cache for back/forward page navigation.
-                    if (imageBytes.Length <= 1024 * 1024 && _galleryThumbnailCache.Count < 64)
-                        _galleryThumbnailCache.TryAdd(item.Post.PreviewUrl, imageBytes);
+                        await using var requestPermit = await _galleryQueue.AcquireProviderRequestAsync(sourceId, token);
+                        await using var stream = await _galleryProviders.GetRequired(sourceId)
+                            .OpenReadAsync(thumbnailUri, token);
+                        var candidateBytes = await ReadGalleryImageBytesAsync(stream, 4 * 1024 * 1024, token);
+                        if (LooksLikeHtmlResponse(candidateBytes))
+                            throw new InvalidDataException("The source returned HTML instead of a thumbnail.");
+
+                        imageBytes = candidateBytes;
+                        _galleryQueue.ReportProviderRequestSuccess(sourceId);
+
+                        // Keep a bounded in-memory cache for back/forward page navigation.
+                        if (imageBytes.Length <= 1024 * 1024 && _galleryThumbnailCache.Count < 64)
+                            _galleryThumbnailCache.TryAdd(candidateUrl, imageBytes);
+                        break;
+                    }
+                    catch (OperationCanceledException) { throw; }
+                    catch (Exception ex)
+                    {
+                        lastThumbnailError = ex;
+                        if (ex is HttpRequestException httpError && IsTransientGalleryHttpFailure(httpError))
+                            _galleryQueue.ReportProviderRequestFailure(sourceId,
+                                httpError.StatusCode == System.Net.HttpStatusCode.TooManyRequests);
+                        else if (ex is InvalidDataException or IOException)
+                            _galleryQueue.ReportProviderRequestFailure(sourceId);
+                    }
                 }
+
+                if (imageBytes is null)
+                    throw lastThumbnailError ?? new InvalidDataException("No usable thumbnail URL.");
 
                 using var bitmapStream = new MemoryStream(imageBytes, writable: false);
                 var bitmap = new Bitmap(bitmapStream);
@@ -595,9 +611,16 @@ public sealed partial class MainWindow : Window
             GalleryStatusLabel.Text = "Image limit must be between 0 and 1000000 (0 means all)";
             return;
         }
+        if (!int.TryParse(GalleryDownloadPageLimitInput.Text, out var requestedPageLimit) ||
+            requestedPageLimit < 0 || requestedPageLimit > 100_000)
+        {
+            GalleryStatusLabel.Text = "Page limit must be between 0 and 100000 (0 = automatic, up to 1000 pages)";
+            return;
+        }
 
         const int pageSize = 100;
-        const int maxPages = 1000;
+        const int safetyMaxPages = 1000;
+        var maxPages = requestedPageLimit == 0 ? safetyMaxPages : requestedPageLimit;
         var allPosts = new List<GalleryPost>(imageLimit > 0 ? Math.Min(imageLimit, 10_000) : 4096);
         var seen = new HashSet<(string SourceId, long Id)>();
         var query = BuildGalleryQuery();
@@ -622,10 +645,12 @@ public sealed partial class MainWindow : Window
                     }
 
                     if ((imageLimit > 0 && allPosts.Count >= imageLimit) || !page.HasMore || page.Posts.Count == 0) break;
-                    if (pageNumber == startPage + maxPages - 1)
+                    if (pageNumber == startPage + maxPages - 1 && page.HasMore)
                     {
                         scanComplete = false;
-                        GalleryStatusLabel.Text = $"Safety limit reached for {provider.DisplayName} ({maxPages:N0} pages from start page)";
+                        GalleryStatusLabel.Text = requestedPageLimit == 0
+                            ? $"Safety limit reached for {provider.DisplayName} ({maxPages:N0} pages from start page)"
+                            : $"Requested page limit reached for {provider.DisplayName} ({maxPages:N0} pages)";
                     }
                 }
             }
@@ -642,7 +667,7 @@ public sealed partial class MainWindow : Window
                 .Select(group => $"{group.Key}: {group.Count():N0} unique")
                 .ToArray();
             var confirmation = await ShowGalleryQueueConfirmationAsync(
-                allPosts.Count, alreadyQueued, newCandidates, sourceBreakdown, startPage, scanComplete);
+                allPosts.Count, alreadyQueued, newCandidates, sourceBreakdown, startPage, maxPages, requestedPageLimit > 0, scanComplete);
             if (!confirmation)
             {
                 GalleryStatusLabel.Text = $"List preview cancelled · {allPosts.Count:N0} collected · queue unchanged";
@@ -655,7 +680,9 @@ public sealed partial class MainWindow : Window
             RefreshGalleryQueueView();
             GalleryStatusLabel.Text = scanComplete
                 ? $"List added · {allPosts.Count:N0} unique · {alreadyQueued:N0} already queued · {added:N0} new · downloads not started"
-                : $"Partial list added · {allPosts.Count:N0} unique · {alreadyQueued:N0} already queued · {added:N0} new · page safety limit reached";
+                : requestedPageLimit > 0
+                    ? $"Limited list added · {allPosts.Count:N0} unique · {added:N0} new · stopped at {maxPages:N0} pages per source"
+                    : $"Partial list added · {allPosts.Count:N0} unique · {alreadyQueued:N0} already queued · {added:N0} new · safety limit reached";
             MainTabs.SelectedIndex = 2;
         }
         catch (Exception ex)
@@ -674,6 +701,8 @@ public sealed partial class MainWindow : Window
         int newCandidates,
         IReadOnlyList<string> sourceBreakdown,
         int startPage,
+        int maxPagesPerSource,
+        bool userSelectedPageLimit,
         bool scanComplete)
     {
         var dialog = new Window
@@ -692,13 +721,15 @@ public sealed partial class MainWindow : Window
         var content = new StackPanel { Margin = new Thickness(20), Spacing = 12 };
         content.Children.Add(new TextBlock
         {
-            Text = scanComplete ? "Download list is ready" : "Partial download list is ready",
+            Text = scanComplete
+                ? "Download list is ready"
+                : userSelectedPageLimit ? "Limited download list is ready" : "Partial download list is ready",
             FontSize = 18,
             FontWeight = FontWeight.Bold
         });
         content.Children.Add(new TextBlock
         {
-            Text = $"Start page: {startPage:N0}\nUnique posts collected: {uniqueCount:N0}\nAlready present in queue: {alreadyQueued:N0}\nNew queue candidates: {newCandidates:N0}",
+            Text = $"Start page: {startPage:N0}\nPage depth per source: {(userSelectedPageLimit ? maxPagesPerSource.ToString("N0") : "until end / safety cap")}\nUnique posts collected: {uniqueCount:N0}\nAlready present in queue: {alreadyQueued:N0}\nNew queue candidates: {newCandidates:N0}",
             FontSize = 13,
             TextWrapping = TextWrapping.Wrap
         });
@@ -722,7 +753,9 @@ public sealed partial class MainWindow : Window
         if (!scanComplete)
             content.Children.Add(new TextBlock
             {
-                Text = "Warning: at least one source reached the page safety limit. This list may be incomplete.",
+                Text = userSelectedPageLimit
+                    ? "The requested page limit was reached for at least one source. Results beyond this depth were not scanned."
+                    : "Warning: at least one source reached the safety limit. This list may be incomplete.",
                 FontSize = 11,
                 Foreground = new SolidColorBrush(Color.Parse("#F0C080")),
                 TextWrapping = TextWrapping.Wrap
@@ -847,11 +880,15 @@ public sealed partial class MainWindow : Window
     {
         await _galleryQueueInitialization;
         if (!await EnsureGalleryDestinationAsync()) return;
-        var failed = _galleryQueue.Items.Where(x => x.Status == global::PictureMobver.Infrastructure.Downloads.GalleryDownloadStatus.Failed).Select(x => x.Post).ToArray();
-        if (failed.Length == 0) { GalleryStatusLabel.Text = "No failed downloads to retry"; return; }
+        var failed = _galleryQueue.Items
+            .Where(x => x.Status is global::PictureMobver.Infrastructure.Downloads.GalleryDownloadStatus.Failed
+                or global::PictureMobver.Infrastructure.Downloads.GalleryDownloadStatus.Unavailable)
+            .Select(x => x.Post)
+            .ToArray();
+        if (failed.Length == 0) { GalleryStatusLabel.Text = "No failed or unavailable downloads to retry"; return; }
         var added = await _galleryQueue.EnqueueAsync(failed, _galleryDestination!);
         RefreshGalleryQueueView();
-        GalleryStatusLabel.Text = $"Retrying {added} failed posts";
+        GalleryStatusLabel.Text = $"Retrying {added} failed / unavailable posts";
         await ResumeGalleryDownloadsAsync();
     }
 

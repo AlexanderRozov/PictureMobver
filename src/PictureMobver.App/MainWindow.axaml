@@ -192,7 +192,7 @@
 
 		<!-- Right: preview and download -->
 		<Border Grid.Row="1" Grid.Column="4" Background="#1C1F25" Padding="12" Margin="0,10,0,10" CornerRadius="6">
-		  <Grid RowDefinitions="*,Auto,Auto,Auto,Auto,Auto">
+		  <Grid RowDefinitions="*,Auto,Auto,Auto,Auto,Auto,Auto">
 			<Border Background="#0D0F12" CornerRadius="6" Padding="8">
 			  <Image x:Name="GalleryPreviewImage" Stretch="Uniform"/>
 			</Border>
@@ -202,7 +202,7 @@
                        Foreground="#AAB0BC" FontSize="10" TextWrapping="Wrap" Margin="2,4,2,0"/>
             <TextBlock Grid.Row="3" x:Name="GalleryPreviewErrorLabel" Text="" Foreground="#F0A0A0"
                        FontSize="10" TextWrapping="Wrap" Margin="2,4,2,0"/>
-			<Grid Grid.Row="2" ColumnDefinitions="*,*" RowDefinitions="Auto,Auto,Auto" ColumnSpacing="8" RowSpacing="4" Margin="0,10,0,0">
+			<Grid Grid.Row="4" ColumnDefinitions="*,*,*" RowDefinitions="Auto,Auto,Auto" ColumnSpacing="8" RowSpacing="4" Margin="0,10,0,0">
               <StackPanel Spacing="3">
                 <TextBlock Text="Start page" FontSize="10" Foreground="#9299A6"/>
                 <TextBox x:Name="GalleryDownloadStartPageInput" Text="1" MinHeight="32"/>
@@ -211,11 +211,15 @@
                 <TextBlock Text="Max images total (0 = unlimited)" FontSize="10" Foreground="#9299A6"/>
                 <TextBox x:Name="GalleryDownloadImageLimitInput" Text="0" MinHeight="32"/>
               </StackPanel>
-              <Button Grid.Row="1" Grid.ColumnSpan="2" x:Name="GalleryDownloadCurrentButton" Content="Download selected" MinHeight="36" Margin="0,4,0,0"/>
-              <Button Grid.Row="2" Grid.ColumnSpan="2" x:Name="GalleryDownloadAllButton" Content="Build download list" MinHeight="36"/>
+              <StackPanel Grid.Column="2" Spacing="3">
+                <TextBlock Text="Max pages/source (0 = auto)" FontSize="10" Foreground="#9299A6"/>
+                <TextBox x:Name="GalleryDownloadPageLimitInput" Text="0" MinHeight="32"/>
+              </StackPanel>
+              <Button Grid.Row="1" Grid.ColumnSpan="3" x:Name="GalleryDownloadCurrentButton" Content="Download selected" MinHeight="36" Margin="0,4,0,0"/>
+              <Button Grid.Row="2" Grid.ColumnSpan="3" x:Name="GalleryDownloadAllButton" Content="Build download list" MinHeight="36"/>
             </Grid>
-			<TextBlock Grid.Row="3" x:Name="GalleryInlineQueueSummaryLabel" Text="0 pending · 0 completed" Foreground="#AAB0BC" FontSize="10" Margin="0,8,0,8"/>
-			<TextBlock Grid.Row="4" Text="Manage downloads in the Downloads tab" Foreground="#727B8A" FontSize="10" TextWrapping="Wrap"/>
+			<TextBlock Grid.Row="5" x:Name="GalleryInlineQueueSummaryLabel" Text="0 pending · 0 completed" Foreground="#AAB0BC" FontSize="10" Margin="0,8,0,8"/>
+			<TextBlock Grid.Row="6" Text="Manage downloads in the Downloads tab" Foreground="#727B8A" FontSize="10" TextWrapping="Wrap"/>
 		  </Grid>
 		</Border>
 

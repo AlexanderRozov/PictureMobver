@@ -149,7 +149,7 @@ public sealed class GalleryBrowserTests
     public async Task GelbooruProvider_MapsDapiPosts()
     {
         const string json = """
-        {"post":[{"id":91,"file_url":"https://img.example.test/91.png","preview_url":"https://img.example.test/91-preview.jpg","tags":"cat blue_eyes","width":640,"height":480,"file_size":1234,"rating":"safe","image":"png"}]}
+        {"post":[{"id":91,"file_url":"https://img.example.test/91.png","preview_url":"https://img.example.test/91-preview.jpg","sample_url":"https://img.example.test/sample/91.jpg","tags":"cat blue_eyes","width":640,"height":480,"file_size":1234,"rating":"safe","image":"png"}]}
         """;
         using var client = new HttpClient(new StubHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)
         {
@@ -164,6 +164,52 @@ public sealed class GalleryBrowserTests
         Assert.Equal(91, post.Id);
         Assert.Equal(new[] { "cat", "blue_eyes" }, post.Tags);
         Assert.Equal("https://img.example.test/91-preview.jpg", post.PreviewUrl);
+        Assert.Equal("https://img.example.test/sample/91.jpg", post.SampleUrl);
+    }
+
+    [Fact]
+    public async Task GelbooruProvider_FallsBackToSampleWhenOriginalReturns404()
+    {
+        const string json = """
+        {"post":[{"id":911,"file_url":"https://img.example.test/original/911.png","preview_url":"https://img.example.test/preview/911.jpg","sample_url":"https://img.example.test/sample/911.jpg","tags":"cat","width":640,"height":480,"file_size":4,"rating":"safe","image":"911.png"}]}
+        """;
+        var directory = Path.Combine(Path.GetTempPath(), "PictureMobverTests", Guid.NewGuid().ToString("N"));
+        var requests = new List<string>();
+        using var client = new HttpClient(new StubHandler(request =>
+        {
+            var url = request.RequestUri!.AbsoluteUri;
+            requests.Add(url);
+            if (url.Contains("json=1", StringComparison.Ordinal))
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent(json, Encoding.UTF8, "application/json")
+                };
+            if (url.EndsWith("/original/911.png", StringComparison.Ordinal))
+                return new HttpResponseMessage(HttpStatusCode.NotFound);
+            if (url.EndsWith("/sample/911.jpg", StringComparison.Ordinal))
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new ByteArrayContent([1, 2, 3, 4])
+                };
+            return new HttpResponseMessage(HttpStatusCode.NotFound);
+        }));
+        using var provider = new GelbooruGalleryProvider(client);
+
+        try
+        {
+            var post = Assert.Single((await provider.SearchAsync(new GallerySearchRequest("cat"))).Posts);
+            var downloaded = await provider.DownloadAsync(post, directory);
+
+            Assert.EndsWith("gelbooru_911.jpg", downloaded);
+            Assert.Equal(new byte[] { 1, 2, 3, 4 }, await File.ReadAllBytesAsync(downloaded));
+            Assert.Contains(requests, url => url.EndsWith("/original/911.png", StringComparison.Ordinal));
+            Assert.Contains(requests, url => url.EndsWith("/sample/911.jpg", StringComparison.Ordinal));
+            Assert.DoesNotContain(requests, url => url.Contains("page=post&s=view&id=911", StringComparison.Ordinal));
+        }
+        finally
+        {
+            if (Directory.Exists(directory)) Directory.Delete(directory, recursive: true);
+        }
     }
 
     [Fact]
@@ -199,6 +245,47 @@ public sealed class GalleryBrowserTests
             Assert.Contains(requests, x => x.Contains("page=post&s=view&id=77", StringComparison.Ordinal));
             Assert.Contains(requests, x => x.EndsWith("/original.png", StringComparison.Ordinal));
             Assert.Equal(new byte[] { 1, 2, 3, 4 }, await File.ReadAllBytesAsync(path));
+        }
+        finally
+        {
+            if (Directory.Exists(directory)) Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task GelbooruProvider_ResolvesOriginalFromNestedImageSrcAfter404()
+    {
+        var directory = Path.Combine(Path.GetTempPath(), "PictureMobverTests", Guid.NewGuid().ToString("N"));
+        using var client = new HttpClient(new StubHandler(request =>
+        {
+            var url = request.RequestUri!.ToString();
+            if (url.EndsWith("/missing.jpg", StringComparison.Ordinal) ||
+                url.EndsWith("/stale.jpg", StringComparison.Ordinal))
+                return new HttpResponseMessage(HttpStatusCode.NotFound);
+            if (url.Contains("page=post&s=view&id=78", StringComparison.Ordinal))
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent(
+                        """<html><a id="image" href="https://img.example.test/stale.jpg"><img src="https://img.example.test/original.webp" /></a></html>""",
+                        Encoding.UTF8, "text/html")
+                };
+            if (url.EndsWith("/original.webp", StringComparison.Ordinal))
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new ByteArrayContent([5, 6, 7, 8])
+                };
+            return new HttpResponseMessage(HttpStatusCode.NotFound);
+        }));
+        using var provider = new GelbooruGalleryProvider(client);
+        var post = new GalleryPost("gelbooru", 78, "https://img.example.test/preview.jpg",
+            "https://img.example.test/missing.jpg", ["cat"], 100, 100, 4, "safe", ".jpg");
+
+        try
+        {
+            var path = await provider.DownloadWithProgressAsync(post, directory, null);
+
+            Assert.EndsWith(".webp", path);
+            Assert.Equal(new byte[] { 5, 6, 7, 8 }, await File.ReadAllBytesAsync(path));
         }
         finally
         {
@@ -623,21 +710,48 @@ public sealed class GalleryBrowserTests
     }
 
     [Fact]
+    public async Task DownloadQueue_DoesNotRetryPermanent404()
+    {
+        var directory = Path.Combine(Path.GetTempPath(), "PictureMobverTests", Guid.NewGuid().ToString("N"));
+        try
+        {
+            var queue = new GalleryDownloadQueue(Path.Combine(directory, "queue.json"));
+            var post = new GalleryPost("gelbooru", 504, "https://example.test/preview.jpg",
+                "https://example.test/recovering.jpg", [], 10, 10, 10, "s", ".jpg");
+            var provider = new TemporaryNotFoundGalleryProvider(temporaryFailures: 2);
+            await queue.EnqueueAsync([post], directory);
+
+            await queue.ProcessPendingAsync(provider);
+
+            Assert.Equal(1, provider.Attempts);
+            Assert.Equal(GalleryDownloadStatus.Unavailable, Assert.Single(queue.Items).Status);
+        }
+        finally
+        {
+            if (Directory.Exists(directory)) Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [Fact]
     public async Task DownloadQueue_MarksHttp404AsUnavailableInsteadOfRetryableFailure()
     {
         var directory = Path.Combine(Path.GetTempPath(), "PictureMobverTests", Guid.NewGuid().ToString("N"));
         try
         {
             var queue = new GalleryDownloadQueue(Path.Combine(directory, "queue.json"));
-            var post = new GalleryPost("gelbooru", 404, "https://example.test/preview.jpg",
+            var missingPost = new GalleryPost("gelbooru", 404, "https://example.test/preview.jpg",
                 "https://example.test/missing.jpg", [], 10, 10, 10, "s", ".jpg");
-            await queue.EnqueueAsync([post], directory);
+            var availablePost = new GalleryPost("gelbooru", 405, "https://example.test/preview.jpg",
+                "https://example.test/available.jpg", [], 10, 10, 10, "s", ".jpg");
+            await queue.EnqueueAsync([missingPost, availablePost], directory);
 
             await queue.ProcessPendingAsync(new NotFoundGalleryProvider());
 
-            var item = Assert.Single(queue.Items);
-            Assert.Equal(GalleryDownloadStatus.Unavailable, item.Status);
-            Assert.Contains("HTTP 404", item.Error);
+            var items = queue.Items.ToDictionary(item => item.PostId);
+            Assert.Equal(GalleryDownloadStatus.Unavailable, items[404].Status);
+            Assert.Contains("HTTP 404", items[404].Error);
+            Assert.Contains("missing.jpg", items[404].Error);
+            Assert.Equal(GalleryDownloadStatus.Completed, items[405].Status);
         }
         finally
         {
@@ -735,6 +849,35 @@ public sealed class GalleryBrowserTests
         }
     }
 
+    private sealed class TemporaryNotFoundGalleryProvider(int temporaryFailures) : IGallerySourceProvider
+    {
+        public string SourceId => "gelbooru";
+        public string DisplayName => "Temporary 404 Gelbooru";
+        public int Attempts { get; private set; }
+
+        public Task<GallerySearchPage> SearchAsync(GallerySearchRequest request, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
+        public Task<IReadOnlyList<string>> SuggestTagsAsync(string prefix, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
+        public Task<Stream> OpenReadAsync(Uri mediaUri, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
+        public Task<string> DownloadAsync(GalleryPost post, string destinationDirectory, CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            Attempts++;
+            if (Attempts <= temporaryFailures)
+                throw new HttpRequestException("Temporary CDN miss", null, HttpStatusCode.NotFound);
+
+            Directory.CreateDirectory(destinationDirectory);
+            var path = Path.Combine(destinationDirectory, $"gelbooru_{post.Id}.jpg");
+            File.WriteAllBytes(path, [1, 2, 3]);
+            return Task.FromResult(path);
+        }
+    }
+
     private sealed class NotFoundGalleryProvider : IGallerySourceProvider
     {
         public string SourceId => "gelbooru";
@@ -749,8 +892,16 @@ public sealed class GalleryBrowserTests
         public Task<Stream> OpenReadAsync(Uri mediaUri, CancellationToken cancellationToken = default) =>
             throw new HttpRequestException("Not found", null, HttpStatusCode.NotFound);
 
-        public Task<string> DownloadAsync(GalleryPost post, string destinationDirectory, CancellationToken cancellationToken = default) =>
-            throw new HttpRequestException("Not found", null, HttpStatusCode.NotFound);
+        public Task<string> DownloadAsync(GalleryPost post, string destinationDirectory, CancellationToken cancellationToken = default)
+        {
+            if (post.Id == 404)
+                throw new HttpRequestException("Not found", null, HttpStatusCode.NotFound);
+
+            Directory.CreateDirectory(destinationDirectory);
+            var path = Path.Combine(destinationDirectory, $"gelbooru_{post.Id}.jpg");
+            File.WriteAllBytes(path, [1, 2, 3]);
+            return Task.FromResult(path);
+        }
     }
 
     private sealed class FakeGalleryProvider : IGallerySourceProvider

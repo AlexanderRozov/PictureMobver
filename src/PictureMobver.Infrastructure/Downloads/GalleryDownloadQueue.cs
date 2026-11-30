@@ -311,8 +311,10 @@ public sealed class GalleryDownloadQueue
     {
         if (!_initialized) await LoadAsync(cancellationToken);
         var controller = GetController(provider.SourceId);
-        // Workers are only the upper bound; the adaptive controller grants source-specific permits.
-        const int workerCount = 6;
+
+        // Keep the source at three concurrent downloads. Retries happen per item and
+        // only for transient transport/server failures; permanent 404s are not requeued.
+        const int workerCount = 3;
         await Task.WhenAll(Enumerable.Range(0, workerCount)
             .Select(_ => ProcessPendingWorkerAsync(provider, controller, cancellationToken, progress)));
     }
@@ -403,7 +405,7 @@ public sealed class GalleryDownloadQueue
                 await UpdateAsync(item, x => x with
                 {
                     Status = GalleryDownloadStatus.Unavailable,
-                    Error = "HTTP 404: remote file is unavailable. The post may have been deleted or its file URL may be stale."
+                    Error = $"HTTP 404: remote file is unavailable. The post may have been deleted or its file URL may be stale. URL: {item.Post.FileUrl}"
                 }, CancellationToken.None);
             }
             catch (Exception ex)
@@ -420,7 +422,9 @@ public sealed class GalleryDownloadQueue
         IProgress<GalleryDownloadProgress>? progress,
         CancellationToken cancellationToken)
     {
-        const int maxAttempts = 4;
+        // Retry only transient server and transport failures. A 404 is treated as a
+        // permanent URL miss; Gelbooru resolves its sample/original fallback in its provider.
+        const int maxAttempts = 3;
         for (var attempt = 1; ; attempt++)
         {
             await using var lease = await controller.AcquireAsync(cancellationToken);
@@ -434,24 +438,32 @@ public sealed class GalleryDownloadQueue
             }
             catch (HttpRequestException ex) when (IsRetryable(ex) && attempt < maxAttempts)
             {
-                controller.ReportFailure(ex.StatusCode == System.Net.HttpStatusCode.TooManyRequests);
+                // Release the slot before waiting so other queued downloads can proceed.
+                if (ex.StatusCode != System.Net.HttpStatusCode.NotFound)
+                    controller.ReportFailure(ex.StatusCode == System.Net.HttpStatusCode.TooManyRequests);
                 await lease.DisposeAsync();
+                await Task.Delay(GetRetryDelay(attempt, ex.StatusCode), cancellationToken);
+            }
+            catch (InvalidDataException)
+            {
+                // A malformed/empty response is not transient; do not download it repeatedly.
+                throw;
             }
             catch (IOException) when (attempt < maxAttempts)
             {
                 controller.ReportFailure(rateLimited: false);
                 await lease.DisposeAsync();
-                await Task.Delay(TimeSpan.FromSeconds(Math.Min(2 << (attempt - 1), 15)), cancellationToken);
+                await Task.Delay(GetRetryDelay(attempt, null), cancellationToken);
             }
             catch (TimeoutException) when (attempt < maxAttempts)
             {
                 controller.ReportFailure(rateLimited: false);
                 await lease.DisposeAsync();
-                await Task.Delay(TimeSpan.FromSeconds(Math.Min(2 << (attempt - 1), 15)), cancellationToken);
+                await Task.Delay(GetRetryDelay(attempt, null), cancellationToken);
             }
             catch (HttpRequestException ex)
             {
-                if (IsRetryable(ex))
+                if (IsRetryable(ex) && ex.StatusCode != System.Net.HttpStatusCode.NotFound)
                     controller.ReportFailure(ex.StatusCode == System.Net.HttpStatusCode.TooManyRequests);
                 throw;
             }
@@ -469,7 +481,7 @@ public sealed class GalleryDownloadQueue
             {
                 controller.ReportFailure(rateLimited: false);
                 await lease.DisposeAsync();
-                await Task.Delay(TimeSpan.FromSeconds(Math.Min(2 << (attempt - 1), 15)), cancellationToken);
+                await Task.Delay(GetRetryDelay(attempt, null), cancellationToken);
             }
             catch (TaskCanceledException) when (!cancellationToken.IsCancellationRequested)
             {
@@ -522,7 +534,18 @@ public sealed class GalleryDownloadQueue
     {
         if (exception.StatusCode is null) return true;
         var statusCode = (int)exception.StatusCode.Value;
-        return statusCode is 408 or 429 || statusCode >= 500;
+        // Do not retry 404: resolve alternate media URLs in the provider instead.
+        return statusCode is 408 or 429 or 500 or 502 or 503 or 504 or 509;
+    }
+
+    private static TimeSpan GetRetryDelay(int attempt, System.Net.HttpStatusCode? statusCode)
+    {
+        // Respect throttling with a longer delay; ordinary transient server errors
+        // use a short bounded exponential backoff.
+        var seconds = statusCode == System.Net.HttpStatusCode.TooManyRequests
+            ? Math.Min(2 * (1 << Math.Min(attempt - 1, 3)), 15)
+            : Math.Min(1 * (1 << Math.Min(attempt - 1, 3)), 8);
+        return TimeSpan.FromSeconds(seconds);
     }
 
     private AdaptiveConcurrencyController GetController(string sourceId)
@@ -530,15 +553,10 @@ public sealed class GalleryDownloadQueue
         lock (_controllers)
         {
             if (_controllers.TryGetValue(sourceId, out var existing)) return existing;
-            var (initial, maximum) = sourceId.ToLowerInvariant() switch
-            {
-                "gelbooru" => (1, 3),
-                "danbooru" => (2, 5),
-                "e621" => (2, 5),
-                "yandere" => (2, 4),
-                "rule34" => (1, 3),
-                _ => (1, 2)
-            };
+            // Keep a conservative, predictable limit: three active downloads per source.
+            // Per-item retries handle transient failures without replaying permanent 404s.
+            const int maximum = 3;
+            const int initial = 3;
             return _controllers[sourceId] = new AdaptiveConcurrencyController(initial, maximum);
         }
     }
