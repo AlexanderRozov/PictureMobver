@@ -505,13 +505,20 @@ public sealed partial class MainWindow
         var existing = await Task.Run(() => FindExistingDownloads(destination), token);
         var state = new PageDownloadState { Total = items.Length };
         var pending = new List<int>(items.Length);
+        var scheduledTargets = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         for (var i = 0; i < items.Length; i++)
         {
-            var postStem = $"{items[i].Post.SourceId}_{items[i].Post.Id}";
+            var post = items[i].Post;
+            var postStem = $"{post.SourceId}_{post.Id}";
+            var targetStem = postStem + (post.IsSample ? GalleryFileNaming.SampleSuffix : string.Empty);
             if (existing.Contains(postStem) ||
-                existing.Contains(postStem + GalleryFileNaming.SampleSuffix))
+                existing.Contains(postStem + GalleryFileNaming.SampleSuffix) ||
+                !scheduledTargets.Add(targetStem))
             {
-                items[i].SetDownloadState(GalleryDownloadState.Done, message: "Already downloaded");
+                items[i].SetDownloadState(GalleryDownloadState.Done,
+                    message: existing.Contains(postStem) || existing.Contains(postStem + GalleryFileNaming.SampleSuffix)
+                        ? "Already downloaded"
+                        : "Duplicate post in this page");
                 state.Skipped++;
             }
             else
