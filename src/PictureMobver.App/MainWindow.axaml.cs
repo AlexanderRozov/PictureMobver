@@ -3,6 +3,7 @@ using System.Runtime.InteropServices;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media.Imaging;
+using Avalonia.Input;
 using Avalonia.Platform;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
@@ -26,6 +27,8 @@ public sealed partial class MainWindow : Window
     private readonly FileSortService _sorter = new();
     private readonly ObservableCollection<ImageFile> _images = [];
     private readonly List<SortDestination> _destinations = [];
+    private readonly List<Button> _destinationButtons = [];
+    private SortDestination? _activeDestination;
     private readonly Stack<SortOperation> _undo = new();
     private WriteableBitmap? _bitmap;
     private CancellationTokenSource? _scanCancellation;
@@ -47,6 +50,7 @@ public sealed partial class MainWindow : Window
         PreviousButton.Click += (_, _) => Navigate(-1);
         SkipButton.Click += (_, _) => Navigate(1);
         UndoButton.Click += async (_, _) => await Undo();
+        KeyDown += HandleWindowKeyDown;
         ImageList.SelectionChanged += async (_, _) =>
         {
             if (ImageList.SelectedIndex >= 0 && ImageList.SelectedIndex != _index)
@@ -77,8 +81,14 @@ public sealed partial class MainWindow : Window
         var destination = new SortDestination(string.IsNullOrEmpty(name) ? path : name, path);
         _destinations.Add(destination);
         var button = new Button { Content = destination.Name, MinHeight = 44, HorizontalContentAlignment = Avalonia.Layout.HorizontalAlignment.Left };
-        button.Click += async (_, _) => await SortCurrent(destination);
+        button.Click += async (_, _) =>
+        {
+            SetActiveDestination(destination);
+            await SortCurrent(destination);
+        };
+        _destinationButtons.Add(button);
         DestinationButtons.Children.Add(button);
+        if (_activeDestination is null) SetActiveDestination(destination);
         StatusLabel.Text = $"Added {path}";
     }
 
@@ -148,7 +158,7 @@ public sealed partial class MainWindow : Window
         }
     }
 
-    private async Task SortCurrent(SortDestination destination)
+    private async Task SortCurrent(SortDestination destination, SortMode? modeOverride = null)
     {
         if (_images.Count == 0 || _index < 0 || _index >= _images.Count) return;
         if (_sortInProgress) return;
@@ -157,7 +167,7 @@ public sealed partial class MainWindow : Window
         UpdateControls();
         try
         {
-            var mode = ModeComboBox.SelectedIndex == 1 ? SortMode.Copy : SortMode.Move;
+            var mode = modeOverride ?? (ModeComboBox.SelectedIndex == 1 ? SortMode.Copy : SortMode.Move);
             var operation = await Task.Run(() => _sorter.Sort(item.FullPath, destination.DirectoryPath, mode));
             _undo.Push(operation);
             _previewCancellation?.Cancel();
@@ -175,6 +185,64 @@ public sealed partial class MainWindow : Window
         }
         catch (Exception ex) { StatusLabel.Text = $"Sort failed: {ex.Message}"; }
         finally { _sortInProgress = false; UpdateControls(); }
+    }
+
+    private void SetActiveDestination(SortDestination destination)
+    {
+        _activeDestination = destination;
+        for (var i = 0; i < _destinations.Count && i < _destinationButtons.Count; i++)
+        {
+            var isActive = ReferenceEquals(_destinations[i], destination);
+            _destinationButtons[i].Content = isActive ? $"✓ {_destinations[i].Name}" : _destinations[i].Name;
+        }
+        StatusLabel.Text = $"Active destination: {destination.Name}";
+    }
+
+    private async void HandleWindowKeyDown(object? sender, KeyEventArgs e)
+    {
+        // Do not steal navigation/editing keys while the user is typing in a control.
+        if (SearchBox.IsKeyboardFocusWithin || ModeComboBox.IsKeyboardFocusWithin)
+            return;
+
+        if (e.KeyModifiers.HasFlag(KeyModifiers.Control) && e.Key == Key.Z)
+        {
+            e.Handled = true;
+            await Undo();
+            return;
+        }
+
+        switch (e.Key)
+        {
+            case Key.Left:
+                e.Handled = true;
+                Navigate(-1);
+                break;
+            case Key.Right:
+                e.Handled = true;
+                Navigate(1);
+                break;
+            case Key.C:
+                e.Handled = true;
+                if (_activeDestination is not null)
+                    await SortCurrent(_activeDestination, SortMode.Copy);
+                else
+                    StatusLabel.Text = "Choose a destination folder first";
+                break;
+            case Key.M:
+                e.Handled = true;
+                if (_activeDestination is not null)
+                    await SortCurrent(_activeDestination, SortMode.Move);
+                else
+                    StatusLabel.Text = "Choose a destination folder first";
+                break;
+            case Key.Enter:
+                if (_activeDestination is not null)
+                {
+                    e.Handled = true;
+                    await SortCurrent(_activeDestination);
+                }
+                break;
+        }
     }
 
     private void Navigate(int delta)
