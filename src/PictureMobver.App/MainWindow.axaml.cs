@@ -869,7 +869,8 @@ public sealed partial class MainWindow : Window
                 string.Equals(GalleryStatusLabel.Text?.Split('·')[0].Trim(),
                     "Loading gallery thumbnails", StringComparison.Ordinal))
             {
-                GalleryStatusLabel.Text = $"Gallery thumbnails processed · {items.Count:N0}/{items.Count:N0}";
+                if (!_downloadAllRunning)
+                    GalleryStatusLabel.Text = $"Gallery thumbnails processed · {items.Count:N0}/{items.Count:N0}";
             }
         }
     }
@@ -980,7 +981,8 @@ public sealed partial class MainWindow : Window
         GallerySearchProgressBar.IsVisible = true;
         GallerySearchProgressBar.IsIndeterminate = false;
         GallerySearchProgressBar.Value = total == 0 ? 100 : Math.Clamp(settled * 100d / total, 0d, 100d);
-        GalleryStatusLabel.Text = $"Loading gallery thumbnails · {settled:N0}/{total:N0} settled";
+        if (!_downloadAllRunning)
+            GalleryStatusLabel.Text = $"Loading gallery thumbnails · {settled:N0}/{total:N0} settled";
     }
 
     private async Task<Bitmap> TryLoadThumbnailAsync(GalleryPostPreview item, CancellationToken token)
