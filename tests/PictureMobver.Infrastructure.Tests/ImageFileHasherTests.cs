@@ -118,6 +118,8 @@ public sealed class ImageFileHasherTests
             var exifHash = await hasher.HashAsync(exifPath);
             var rotatedHash = await hasher.HashAsync(rotatedPath);
 
+            Assert.Equal(48, exifHash.Width);
+            Assert.Equal(80, exifHash.Height);
             Assert.InRange(DuplicateMatcher.HammingDistance(exifHash.PHash!.Value, rotatedHash.PHash!.Value), 0, 8);
             Assert.InRange(DuplicateMatcher.HammingDistance(exifHash.DHash!.Value, rotatedHash.DHash!.Value), 0, 10);
         }
