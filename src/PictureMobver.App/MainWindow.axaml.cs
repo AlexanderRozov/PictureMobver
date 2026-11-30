@@ -131,7 +131,7 @@ public sealed partial class MainWindow : Window
         // the input from SelectionChanged: only an explicit user action adds a tag.
         GalleryTagSuggestions.PointerReleased += (_, e) =>
         {
-            if (e.GetCurrentPoint(GalleryTagSuggestions).Properties.IsLeftButtonPressed == false &&
+            if (e.GetCurrentPoint(GalleryTagSuggestions).Properties.PointerUpdateKind == PointerUpdateKind.LeftButtonReleased &&
                 GalleryTagSuggestions.SelectedItem is string tag)
                 AddGalleryTag(tag);
         };
@@ -152,7 +152,7 @@ public sealed partial class MainWindow : Window
         GalleryNegativeTagInput.TextChanged += async (_, _) => await RefreshGalleryTagSuggestionsAsync(negative: true);
         GalleryNegativeTagSuggestions.PointerReleased += (_, e) =>
         {
-            if (e.GetCurrentPoint(GalleryNegativeTagSuggestions).Properties.IsLeftButtonPressed == false &&
+            if (e.GetCurrentPoint(GalleryNegativeTagSuggestions).Properties.PointerUpdateKind == PointerUpdateKind.LeftButtonReleased &&
                 GalleryNegativeTagSuggestions.SelectedItem is string tag)
                 AddGalleryTag(tag, negative: true);
         };
