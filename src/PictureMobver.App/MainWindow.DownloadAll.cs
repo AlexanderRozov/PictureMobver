@@ -343,6 +343,7 @@ public sealed partial class MainWindow
         GalleryDownloadAllProgressLabel.Text = "Starting downloads while discovery continues…";
         UpdateDownloadAllButton();
 
+        var existingTargets = await Task.Run(() => FindExistingDownloads(_galleryDestination!));
         var channel = Channel.CreateBounded<DownloadWorkItem>(new BoundedChannelOptions(DownloadAllChannelCapacity)
         {
             FullMode = BoundedChannelFullMode.Wait,
@@ -350,10 +351,10 @@ public sealed partial class MainWindow
             SingleReader = false
         });
         var state = new PageDownloadState();
-        _downloadAllDiscoveryChannel = channel;
-        _downloadAllPipelineState = state;
-        _downloadAllExistingTargets = await Task.Run(() => FindExistingDownloads(_galleryDestination!));
+        _downloadAllExistingTargets = existingTargets;
         _downloadAllScheduledTargets = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        _downloadAllPipelineState = state;
+        _downloadAllDiscoveryChannel = channel;
 
         var selectedSourceIds = _galleryProviders.Providers.Select(provider => provider.SourceId)
             .Concat(_galleryPosts.Select(item => item.Post.SourceId))
