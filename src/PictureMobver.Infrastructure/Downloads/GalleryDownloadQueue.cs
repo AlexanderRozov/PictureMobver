@@ -436,9 +436,12 @@ public sealed class GalleryDownloadQueue
             await using var globalLease = await _globalDownloadController.AcquireAsync(cancellationToken);
             try
             {
-                var path = provider is IGalleryProgressSourceProvider progressProvider
-                    ? await progressProvider.DownloadWithProgressAsync(item.Post, item.DestinationDirectory, progress, cancellationToken)
-                    : await provider.DownloadAsync(item.Post, item.DestinationDirectory, cancellationToken);
+                var path = provider is IResumableGalleryDownloadProvider resumableProvider &&
+                           resumableProvider.SupportsResumableTransfer
+                    ? await resumableProvider.DownloadResumableAsync(item.Post, item.DestinationDirectory, progress, cancellationToken)
+                    : provider is IGalleryProgressSourceProvider progressProvider
+                        ? await progressProvider.DownloadWithProgressAsync(item.Post, item.DestinationDirectory, progress, cancellationToken)
+                        : await provider.DownloadAsync(item.Post, item.DestinationDirectory, cancellationToken);
                 controller.ReportSuccess();
                 return path;
             }
