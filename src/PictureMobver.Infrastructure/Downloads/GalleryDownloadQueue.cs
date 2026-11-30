@@ -249,7 +249,6 @@ public sealed class GalleryDownloadQueue
                     };
                     await UpsertAsync(connection, transaction, updated, cancellationToken);
                     _items[key] = updated;
-                    EnqueuePendingKey(updated.SourceId, updated.PostId);
                     added++;
                     continue;
                 }
@@ -258,7 +257,6 @@ public sealed class GalleryDownloadQueue
                     destinationDirectory, GalleryDownloadStatus.Pending, null, null, DateTimeOffset.UtcNow);
                 await UpsertAsync(connection, transaction, item, cancellationToken);
                 _items[key] = item;
-                EnqueuePendingKey(item.SourceId, item.PostId);
                 added++;
             }
             await transaction.CommitAsync(cancellationToken);
@@ -580,13 +578,6 @@ public sealed class GalleryDownloadQueue
             _pendingBySource[group.Key] = new Queue<(string SourceId, long PostId)>(
                 ordered.Select(item => (item.SourceId, item.PostId)));
         }
-    }
-
-    private void EnqueuePendingKey(string sourceId, long postId)
-    {
-        if (!_pendingBySource.TryGetValue(sourceId, out var pending))
-            _pendingBySource[sourceId] = pending = new Queue<(string SourceId, long PostId)>();
-        pending.Enqueue((sourceId, postId));
     }
 
     private GalleryDownloadQueueItem? DequeuePending(string sourceId)
