@@ -281,100 +281,135 @@ public sealed partial class MainWindow : Window
                     continue;
                 }
 
-                // Gelbooru HTML fallback has a fixed page size of 42, regardless of the UI batch-size
-                // slider. A 10,000 / batchSize cap therefore stopped at exactly 8,400 posts when
-                // batchSize was 50. Use a source-neutral safety ceiling and stop on provider pagination.
-                // Fetch a small window concurrently; preserve page order and never skip a failed page.
+                // Gelbooru limits a single search window on some deployments even when
+                // the site contains more matching posts. Walk the result set in stable ID
+                // ranges so searches larger than the server window are not silently truncated.
+                const int gelbooruSearchWindowLimit = 8_400; // 42 HTML posts × 200 pages
+                const int maxGelbooruCursorWindows = 100;
                 var allProviderPosts = new List<GalleryPost>();
                 var seenPostIds = new HashSet<long>();
-                GallerySearchPage? firstPage = null;
-                GallerySearchPage? lastPage = null;
-                var stopLoading = false;
-                var reachedSafetyLimit = false;
+                var activeQuery = query;
+                var cursorWindows = 0;
+                var canUseGelbooruCursor = provider.SourceId.Equals("gelbooru", StringComparison.OrdinalIgnoreCase) &&
+                    !query.Split(' ', StringSplitOptions.RemoveEmptyEntries)
+                        .Any(term => term.StartsWith("id:", StringComparison.OrdinalIgnoreCase));
 
-                for (var firstPageNumber = 1;
-                     firstPageNumber <= GallerySearchSafetyPageLimit && !stopLoading;
-                     firstPageNumber += GallerySearchPageConcurrency)
+                while (true)
                 {
-                    var pageNumbers = Enumerable.Range(firstPageNumber, GallerySearchPageConcurrency)
-                        .Where(pageNumber => pageNumber <= GallerySearchSafetyPageLimit)
-                        .ToArray();
-                    GalleryStatusLabel.Text =
-                        $"Loading gallery · {provider.DisplayName} · pages {pageNumbers[0]}–{pageNumbers[^1]} · {allProviderPosts.Count:N0} posts collected…";
+                    var chunkPosts = new List<GalleryPost>();
+                    GallerySearchPage? firstPage = null;
+                    GallerySearchPage? lastPage = null;
+                    var stopLoading = false;
+                    var reachedSafetyLimit = false;
+                    string? earlyTerminationReason = null;
 
-                    var pageTasks = pageNumbers.Select(pageNumber =>
-                        SearchGalleryPageWithRetriesAsync(
-                            provider, new GallerySearchRequest(query, pageNumber, batchSize)));
-                    var pageBatch = await Task.WhenAll(pageTasks);
-
-                    for (var pageIndex = 0; pageIndex < pageBatch.Length; pageIndex++)
+                    for (var firstPageNumber = 1;
+                         firstPageNumber <= GallerySearchSafetyPageLimit && !stopLoading;
+                         firstPageNumber += GallerySearchPageConcurrency)
                     {
-                        var page = pageBatch[pageIndex];
-                        firstPage ??= page;
-                        lastPage = page;
+                        var pageNumbers = Enumerable.Range(firstPageNumber, GallerySearchPageConcurrency)
+                            .Where(pageNumber => pageNumber <= GallerySearchSafetyPageLimit)
+                            .ToArray();
+                        GalleryStatusLabel.Text =
+                            $"Loading gallery · {provider.DisplayName} · pages {pageNumbers[0]}–{pageNumbers[^1]} · {allProviderPosts.Count:N0} posts collected…";
 
-                        foreach (var post in page.Posts)
-                        {
-                            if (seenPostIds.Add(post.Id))
-                                allProviderPosts.Add(post);
-                        }
+                        var pageTasks = pageNumbers.Select(pageNumber =>
+                            SearchGalleryPageWithRetriesAsync(
+                                provider, new GallerySearchRequest(activeQuery, pageNumber, batchSize)));
+                        var pageBatch = await Task.WhenAll(pageTasks);
 
-                        // Some gallery endpoints return an empty/short page before the advertised
-                        // last page (temporary CDN/cache inconsistency or pagination throttling).
-                        // Never report a complete scan while provider metadata says more pages exist.
-                        var providerStillHasPages = page.TotalPages.HasValue && page.Page < page.TotalPages.Value;
-                        if (page.Posts.Count == 0)
+                        for (var pageIndex = 0; pageIndex < pageBatch.Length; pageIndex++)
                         {
-                            if (providerStillHasPages)
+                            var page = pageBatch[pageIndex];
+                            firstPage ??= page;
+                            lastPage = page;
+
+                            foreach (var post in page.Posts)
                             {
-                                incompleteSources.Add(
-                                    $"{provider.DisplayName}: page {page.Page} was empty, but the provider reports {page.TotalPages:N0} pages");
+                                if (seenPostIds.Add(post.Id))
+                                {
+                                    chunkPosts.Add(post);
+                                    allProviderPosts.Add(post);
+                                }
                             }
-                            stopLoading = true;
-                            break;
+
+                            var providerStillHasPages = page.TotalPages.HasValue && page.Page < page.TotalPages.Value;
+                            if (page.Posts.Count == 0)
+                            {
+                                if (providerStillHasPages)
+                                    earlyTerminationReason =
+                                        $"page {page.Page} was empty although the source reports {page.TotalPages:N0} pages";
+                                stopLoading = true;
+                                break;
+                            }
+
+                            if (!page.HasMore && !providerStillHasPages)
+                            {
+                                stopLoading = true;
+                                break;
+                            }
+
+                            if (page.TotalPages.HasValue && page.Page >= page.TotalPages.Value)
+                            {
+                                stopLoading = true;
+                                break;
+                            }
                         }
 
-                        if (!page.HasMore && !providerStillHasPages)
-                        {
-                            stopLoading = true;
-                            break;
-                        }
-
-                        // Exact API totals are a hard upper bound. HTML-derived totals are only
-                        // estimates and can undercount; never stop at an approximate TotalPages value
-                        // while the provider continues returning pages.
-                        if (page.IsTotalCountExact && page.TotalPages.HasValue &&
-                            page.Page >= page.TotalPages.Value)
-                        {
-                            stopLoading = true;
-                            break;
-                        }
+                        if (!stopLoading && firstPageNumber + pageNumbers.Length > GallerySearchSafetyPageLimit)
+                            reachedSafetyLimit = true;
                     }
 
-                    if (!stopLoading && firstPageNumber + pageNumbers.Length > GallerySearchSafetyPageLimit)
+                    if (!stopLoading && lastPage is not null &&
+                        (lastPage.HasMore ||
+                         (lastPage.TotalPages.HasValue && lastPage.Page < lastPage.TotalPages.Value)))
                         reachedSafetyLimit = true;
+
+                    if (reachedSafetyLimit)
+                    {
+                        incompleteSources.Add(
+                            $"{provider.DisplayName}: safety limit reached ({GallerySearchSafetyPageLimit:N0} pages in one ID range)");
+                        break;
+                    }
+
+                    // If a server truncates search results at a fixed number of pages,
+                    // continue after the largest post ID. This is also safe when the
+                    // original result set is smaller: the follow-up query simply returns no posts.
+                    var maxPostId = chunkPosts.Count > 0 ? chunkPosts.Max(post => post.Id) : 0;
+                    var shouldContinueById = canUseGelbooruCursor &&
+                        chunkPosts.Count >= gelbooruSearchWindowLimit &&
+                        maxPostId > 0 &&
+                        cursorWindows < maxGelbooruCursorWindows;
+
+                    if (shouldContinueById)
+                    {
+                        var stableTerms = query.Split(' ', StringSplitOptions.RemoveEmptyEntries)
+                            .Where(term => !term.StartsWith("sort:", StringComparison.OrdinalIgnoreCase) &&
+                                           !term.StartsWith("order:", StringComparison.OrdinalIgnoreCase));
+                        activeQuery = $"{string.Join(' ', stableTerms)} id:>{maxPostId} sort:id:asc";
+                        cursorWindows++;
+                        continue;
+                    }
+
+                    if (earlyTerminationReason is not null)
+                        incompleteSources.Add($"{provider.DisplayName}: {earlyTerminationReason}");
+
+                    if (canUseGelbooruCursor && chunkPosts.Count >= gelbooruSearchWindowLimit &&
+                        cursorWindows >= maxGelbooruCursorWindows)
+                        incompleteSources.Add(
+                            $"{provider.DisplayName}: reached {maxGelbooruCursorWindows} ID-range windows");
+
+                    break;
                 }
 
-                if (!stopLoading && lastPage is not null &&
-                    (lastPage.HasMore ||
-                     (lastPage.TotalPages.HasValue && lastPage.Page < lastPage.TotalPages.Value)))
-                    reachedSafetyLimit = true;
-
-                if (reachedSafetyLimit)
-                    incompleteSources.Add(
-                        $"{provider.DisplayName}: safety limit reached ({GallerySearchSafetyPageLimit:N0} pages)");
-
-                var summaryPage = firstPage ?? new GallerySearchPage([], 1, false);
-                pages.Add(new GallerySearchPage(
-                    allProviderPosts
-                        .GroupBy(post => (post.SourceId, post.Id))
-                        .Select(group => group.First())
-                        .ToArray(),
+                var summaryPage = new GallerySearchPage(
+                    allProviderPosts.ToArray(),
                     1,
                     false,
-                    lastPage?.TotalCount ?? summaryPage.TotalCount,
-                    lastPage?.IsTotalCountExact ?? summaryPage.IsTotalCountExact,
-                    lastPage?.TotalPages ?? summaryPage.TotalPages));
+                    lastPage?.TotalCount,
+                    lastPage?.IsTotalCountExact ?? false,
+                    lastPage?.TotalPages);
+                pages.Add(summaryPage);
             }
 
             _galleryThumbnailsCancellation?.Cancel();
