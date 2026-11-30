@@ -347,6 +347,7 @@ public sealed partial class MainWindow : Window
             GalleryResultsList.SelectedIndex = _galleryPosts.Count > 0 ? 0 : -1;
             if (_galleryPosts.Count > 0)
                 await LoadGalleryThumbnailsAsync(_galleryPosts.ToArray());
+            GalleryStatusLabel.Text = $"Loaded {_galleryPosts.Count:N0} results from {selectedProviders.Count} source(s)";
         }
         catch (Exception ex)
         {
