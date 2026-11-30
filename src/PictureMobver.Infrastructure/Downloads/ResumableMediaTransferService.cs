@@ -14,7 +14,6 @@ public sealed class ResumableMediaTransferService
 {
     private const int BufferSize = 256 * 1024;
     private const long CheckpointIntervalBytes = 4L * 1024 * 1024;
-    private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
     public sealed record Checkpoint(
         string SourceId,
@@ -246,7 +245,8 @@ public sealed class ResumableMediaTransferService
         {
             await using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read,
                 4096, FileOptions.Asynchronous | FileOptions.SequentialScan);
-            return await JsonSerializer.DeserializeAsync<Checkpoint>(stream, JsonOptions, cancellationToken);
+            return await JsonSerializer.DeserializeAsync(
+                stream, ResumableMediaTransferJsonContext.Default.Checkpoint, cancellationToken);
         }
         catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException)
         {
@@ -265,7 +265,8 @@ public sealed class ResumableMediaTransferService
             await using (var stream = new FileStream(temporaryPath, FileMode.CreateNew, FileAccess.Write, FileShare.None,
                 4096, FileOptions.Asynchronous | FileOptions.SequentialScan))
             {
-                await JsonSerializer.SerializeAsync(stream, checkpoint, JsonOptions, cancellationToken);
+                await JsonSerializer.SerializeAsync(
+                    stream, checkpoint, ResumableMediaTransferJsonContext.Default.Checkpoint, cancellationToken);
                 await stream.FlushAsync(cancellationToken);
             }
 
@@ -291,3 +292,11 @@ public sealed class ResumableMediaTransferService
         catch (UnauthorizedAccessException) { }
     }
 }
+
+
+[JsonSourceGenerationOptions(
+    GenerationMode = JsonSourceGenerationMode.Metadata,
+    PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase,
+    PropertyNameCaseInsensitive = true)]
+[JsonSerializable(typeof(ResumableMediaTransferService.Checkpoint))]
+internal sealed partial class ResumableMediaTransferJsonContext : JsonSerializerContext { }
