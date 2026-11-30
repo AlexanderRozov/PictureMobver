@@ -71,7 +71,7 @@ public sealed class DanbooruGalleryProvider : IGalleryProgressSourceProvider, IR
         {
             var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
             var mediaType = response.Content.Headers.ContentType?.MediaType;
-            if (mediaType is not null &&
+            if (response.IsSuccessStatusCode && mediaType is not null &&
                 (mediaType.Equals("text/html", StringComparison.OrdinalIgnoreCase) ||
                  mediaType.Equals("application/xhtml+xml", StringComparison.OrdinalIgnoreCase) ||
                  mediaType.Equals("application/json", StringComparison.OrdinalIgnoreCase) ||
