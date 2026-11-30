@@ -1,5 +1,4 @@
 using System.Net;
-using System.Net.Http.Headers;
 using System.Text.Json;
 using PictureMobver.Core.Abstractions;
 using PictureMobver.Core.Models;
@@ -103,8 +102,20 @@ public sealed class ResumableMediaTransferService
             {
                 // A 200 response to Range means the server ignored the range. Never append
                 // a full response to a partial file; restart safely from byte zero.
-                if (response.StatusCode != (int)HttpStatusCode.OK &&
-                    response.StatusCode != (int)HttpStatusCode.PartialContent)
+                if (response.StatusCode == (int)HttpStatusCode.PartialContent)
+                {
+                    // A partial response with a wrong start or changed validator cannot be
+                    // safely treated as a full file. Discard it and request byte zero.
+                    if (restartedAfterRangeRejection)
+                        throw new InvalidDataException("The media server returned an invalid byte range twice.");
+                    DeletePartial(partPath, checkpointPath);
+                    checkpoint = null;
+                    offset = 0;
+                    restartedAfterRangeRejection = true;
+                    continue;
+                }
+
+                if (response.StatusCode != (int)HttpStatusCode.OK)
                     throw new HttpRequestException($"Unexpected HTTP status {response.StatusCode} for media range.");
 
                 if (restartedAfterRangeRejection)
@@ -199,7 +210,7 @@ public sealed class ResumableMediaTransferService
     private static bool HasValidator(Checkpoint checkpoint) =>
         !string.IsNullOrWhiteSpace(checkpoint.EntityTag) || checkpoint.LastModified.HasValue;
 
-    private static async Task<string> FinalizeAsync(
+    private static Task<string> FinalizeAsync(
         string partPath, string checkpointPath, string destination, long length,
         CancellationToken cancellationToken)
     {
@@ -211,7 +222,7 @@ public sealed class ResumableMediaTransferService
         else
             File.Move(partPath, destination);
         TryDelete(checkpointPath);
-        return destination;
+        return Task.FromResult(destination);
     }
 
     private static async Task<Checkpoint?> ReadCheckpointAsync(string path, CancellationToken cancellationToken)
