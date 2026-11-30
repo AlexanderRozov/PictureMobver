@@ -6,6 +6,8 @@ public enum DuplicateGroupKind
     Visual
 }
 
+public sealed record DuplicateRoot(string Path, DateTimeOffset AddedAtUtc);
+
 public sealed record DuplicateScanOptions(
     IReadOnlyList<string> Directories,
     bool Recursive = true,
@@ -13,7 +15,8 @@ public sealed record DuplicateScanOptions(
     bool ForceRescan = false,
     int MaxConcurrency = 4,
     int PHashDistanceThreshold = 8,
-    int DHashDistanceThreshold = 10);
+    int DHashDistanceThreshold = 10,
+    IReadOnlyList<string>? PersistentDirectories = null);
 
 public sealed record DuplicateFileRecord(
     string FullPath,
