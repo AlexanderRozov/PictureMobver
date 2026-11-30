@@ -531,9 +531,12 @@ public sealed partial class MainWindow : Window
                 ? $"Loaded {_galleryPosts.Count:N0} results from {selectedProviders.Count} source(s)"
                 : $"Page {_galleryPage} · {_galleryPosts.Count} results from {selectedProviders.Count} source(s)";
             GalleryResultsList.SelectedIndex = _galleryPosts.Count > 0 ? 0 : -1;
-            _galleryThumbnailsCancellation?.Cancel();
+            // Keep the search-scoped token alive: the new gallery prefetch pipeline
+            // must use the token created at search start, not an already-cancelled one.
             _galleryThumbnailItems = _galleryPosts.ToArray();
             _galleryThumbnailNextIndex = 0;
+            _galleryThumbnailSettledCount = _galleryThumbnailItems.Count(
+                item => item.ThumbnailLoaded || item.ThumbnailFailed);
             if (_galleryPosts.Count > 0)
                 _ = LoadNextGalleryThumbnailBatchAsync();
             GalleryStatusLabel.Text = incompleteSources.Count == 0
@@ -787,7 +790,15 @@ public sealed partial class MainWindow : Window
         // The pipeline may have evicted bitmaps that are currently in the viewport.
         // Rehydrate that small visible window once background acquisition has settled.
         if (generation == _galleryThumbnailGeneration && !token.IsCancellationRequested)
+        {
             await RestoreVisibleGalleryThumbnailWindowAsync();
+            if (_galleryThumbnailNextIndex >= items.Count &&
+                string.Equals(GalleryStatusLabel.Text?.Split('·')[0].Trim(),
+                    "Loading gallery thumbnails", StringComparison.Ordinal))
+            {
+                GalleryStatusLabel.Text = $"Gallery thumbnails processed · {items.Count:N0}/{items.Count:N0}";
+            }
+        }
     }
 
     private async Task LoadGalleryThumbnailsAsync(
@@ -796,7 +807,10 @@ public sealed partial class MainWindow : Window
     {
         // All batches and viewport restoration share the gallery-scoped token.
         // Starting a visible-window restore must not cancel the background pipeline.
-        _galleryThumbnailSettledCount = posts.Count(item => item.Thumbnail is not null || item.ThumbnailFailed);
+        // Count settled items across the entire gallery, not just this batch or
+        // the viewport restoration window. This keeps progress monotonic and meaningful.
+        _galleryThumbnailSettledCount = _galleryThumbnailItems.Count(
+            item => item.ThumbnailLoaded || item.ThumbnailFailed);
 
         var channel = Channel.CreateBounded<GalleryPostPreview>(
             new BoundedChannelOptions(GalleryThumbnailConcurrency * 2)
