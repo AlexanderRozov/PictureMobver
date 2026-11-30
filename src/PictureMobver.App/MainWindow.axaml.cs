@@ -437,7 +437,7 @@ public sealed partial class MainWindow : Window
                             _ = LoadNextGalleryThumbnailBatchAsync();
 
                         if (_downloadAllRunning && _downloadAllPageLimit > 0 &&
-                            firstPageNumber + pageNumbers.Length > providerPageLimit)
+                            firstPageNumber + pageNumbers.Length > _downloadAllPageLimit)
                         {
                             stopLoading = true;
                         }
