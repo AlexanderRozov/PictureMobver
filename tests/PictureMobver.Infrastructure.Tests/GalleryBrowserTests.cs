@@ -1,8 +1,9 @@
 using System.Net;
 using System.Text;
 using PictureMobver.Core.Models;
-using PictureMobver.Infrastructure.Downloads;
+using PictureMobver.Core.Abstractions;
 using PictureMobver.Infrastructure.Sources;
+using PictureMobver.Infrastructure.Downloads;
 
 namespace PictureMobver.Infrastructure.Tests;
 
@@ -42,6 +43,282 @@ public sealed class GalleryBrowserTests
     }
 
     [Fact]
+    public async Task DanbooruProvider_PostFiltersAdditionalTagsAndCachesPages()
+    {
+        const string json = """
+        [
+          { "id": 1, "file_url": "https://cdn.example.test/1.jpg", "tag_string": "blue_hair green_eyes" },
+          { "id": 2, "file_url": "https://cdn.example.test/2.jpg", "tag_string": "blue_hair" },
+          { "id": 3, "file_url": "https://cdn.example.test/3.jpg", "tag_string": "blue_hair green_eyes furry" }
+        ]
+        """;
+        var requests = new List<string>();
+        using var client = new HttpClient(new StubHandler(request =>
+        {
+            requests.Add(request.RequestUri!.Query);
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(json, Encoding.UTF8, "application/json")
+            };
+        }));
+        using var provider = new DanbooruGalleryProvider(client);
+
+        var first = await provider.SearchAsync(new GallerySearchRequest("blue_hair green_eyes -furry", Page: 1, PageSize: 1));
+        var second = await provider.SearchAsync(new GallerySearchRequest("blue_hair green_eyes -furry", Page: 2, PageSize: 1));
+
+        Assert.Equal(1, Assert.Single(first.Posts).Id);
+        Assert.Empty(second.Posts);
+        Assert.Single(requests);
+        Assert.Contains("tags=blue_hair", requests[0]);
+    }
+
+    [Fact]
+    public async Task DanbooruProvider_AppliesOrTagGroupsAndRatingFiltersLocally()
+    {
+        const string json = """
+        [
+          { "id": 10, "file_url": "https://cdn.example.test/10.jpg", "tag_string": "blue_hair", "rating": "g" },
+          { "id": 11, "file_url": "https://cdn.example.test/11.jpg", "tag_string": "red_hair", "rating": "s" },
+          { "id": 12, "file_url": "https://cdn.example.test/12.jpg", "tag_string": "red_hair", "rating": "e" },
+          { "id": 13, "file_url": "https://cdn.example.test/13.jpg", "tag_string": "green_hair", "rating": "g" }
+        ]
+        """;
+        using var client = new HttpClient(new StubHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent(json, Encoding.UTF8, "application/json")
+        }));
+        using var provider = new DanbooruGalleryProvider(client);
+
+        var page = await provider.SearchAsync(
+            new GallerySearchRequest("~blue_hair ~red_hair rating:safe", PageSize: 10));
+
+        Assert.Equal(new long[] { 10, 11 }, page.Posts.Select(x => x.Id));
+    }
+
+    [Fact]
+    public async Task GelbooruProvider_MapsDapiPosts()
+    {
+        const string json = """
+        {"post":[{"id":91,"file_url":"https://img.example.test/91.png","preview_url":"https://img.example.test/91-preview.jpg","tags":"cat blue_eyes","width":640,"height":480,"file_size":1234,"rating":"safe","image":"png"}]}
+        """;
+        using var client = new HttpClient(new StubHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent(json, Encoding.UTF8, "application/json")
+        }));
+        using var provider = new GelbooruGalleryProvider(client);
+
+        var page = await provider.SearchAsync(new GallerySearchRequest("cat", PageSize: 10));
+
+        var post = Assert.Single(page.Posts);
+        Assert.Equal("gelbooru", post.SourceId);
+        Assert.Equal(91, post.Id);
+        Assert.Equal(new[] { "cat", "blue_eyes" }, post.Tags);
+        Assert.Equal("https://img.example.test/91-preview.jpg", post.PreviewUrl);
+    }
+
+    [Fact]
+    public async Task GelbooruProvider_FallsBackToXmlAndNormalizesOrderModifier()
+    {
+        const string xml = """
+        <posts count="1"><post id="94" file_url="https://img.example.test/94.jpg" preview_url="https://img.example.test/94-preview.jpg" tags="cat blue_eyes" width="640" height="480" file_size="1234" rating="safe" image="94.jpg" /></posts>
+        """;
+        var requests = new List<string>();
+        using var client = new HttpClient(new StubHandler(request =>
+        {
+            requests.Add(request.RequestUri!.ToString());
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(xml, Encoding.UTF8, "application/xml")
+            };
+        }));
+        using var provider = new GelbooruGalleryProvider(client);
+
+        var page = await provider.SearchAsync(new GallerySearchRequest("cat order:score", Page: 2, PageSize: 10));
+
+        var post = Assert.Single(page.Posts);
+        Assert.Equal(94, post.Id);
+        Assert.Equal(new[] { "cat", "blue_eyes" }, post.Tags);
+        Assert.Equal(2, requests.Count);
+        Assert.Contains("pid=1", requests[0]);
+        Assert.Contains("sort%3Ascore", requests[0]);
+    }
+
+    [Fact]
+    public async Task GelbooruProvider_FallsBackToHtmlWhenDapiRequiresAuthentication()
+    {
+        const string html = """
+        <div class="thumbnail-preview"><span id="s123"><a id="p123" href="//gelbooru.com/index.php?page=post&amp;s=view&amp;id=123"><img src="https://simg3.gelbooru.com/thumbnails/2f/d8/thumbnail_2fd892ef1143793644e0b8f38e1c8849.jpg" title="cat blue_eyes" class="preview" /></a></span></div>
+        """;
+        var requests = new List<string>();
+        using var client = new HttpClient(new StubHandler(request =>
+        {
+            requests.Add(request.RequestUri!.ToString());
+            if (request.RequestUri!.Query.Contains("page=dapi", StringComparison.Ordinal))
+                return new HttpResponseMessage(HttpStatusCode.Unauthorized);
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(html, Encoding.UTF8, "text/html")
+            };
+        }));
+        using var provider = new GelbooruGalleryProvider(client);
+
+        var page = await provider.SearchAsync(new GallerySearchRequest("cat", PageSize: 42));
+
+        var post = Assert.Single(page.Posts);
+        Assert.Equal(123, post.Id);
+        Assert.Equal(new[] { "cat", "blue_eyes" }, post.Tags);
+        Assert.Contains("/images/2f/d8/2fd892ef1143793644e0b8f38e1c8849.jpg", post.FileUrl);
+        Assert.Contains("page=post", requests[1]);
+    }
+
+    [Fact]
+    public async Task Rule34Provider_UsesRule34DapiEndpoint()
+    {
+        const string json = """
+        {"post":[{"id":95,"file_url":"https://img.example.test/95.jpg","preview_url":"https://img.example.test/95-preview.jpg","tags":"cat","width":320,"height":240,"file_size":123,"rating":"safe","image":"95.jpg"}]}
+        """;
+        string? requestedUrl = null;
+        using var client = new HttpClient(new StubHandler(request =>
+        {
+            requestedUrl = request.RequestUri!.ToString();
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(json, Encoding.UTF8, "application/json")
+            };
+        }));
+        using var provider = new Rule34GalleryProvider(client);
+
+        var page = await provider.SearchAsync(new GallerySearchRequest("cat", PageSize: 10));
+
+        Assert.Equal("rule34", Assert.Single(page.Posts).SourceId);
+        Assert.Contains("api.rule34.xxx/index.php", requestedUrl);
+    }
+
+    [Fact]
+    public async Task EHentaiProvider_ParsesGallerySearchResults()
+    {
+        const string html = """
+        <table><tr><td><a href="/g/12345/abcdef1234/"><img src="https://ehgt.org/thumb.jpg" /></a></td>
+        <td><div class="glink">Sample <b>Gallery</b></div><div>42 pages</div></td></tr></table>
+        """;
+        using var client = new HttpClient(new StubHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent(html, Encoding.UTF8, "text/html")
+        }));
+        using var provider = new EHentaiGalleryProvider(client);
+
+        var page = await provider.SearchAsync(new GallerySearchRequest("sample", PageSize: 25));
+
+        var gallery = Assert.Single(page.Posts);
+        Assert.Equal("e-hentai", gallery.SourceId);
+        Assert.Equal(12345, gallery.Id);
+        Assert.Contains("/g/12345/abcdef1234/", gallery.FileUrl);
+        Assert.Equal("Sample Gallery", gallery.Tags[0]);
+    }
+
+    [Fact]
+    public async Task EHentaiProvider_DownloadsGalleryImagesIntoDedicatedFolder()
+    {
+        const string galleryHtml = """
+        <div class="gdtm"><a href="/s/pageToken/123-0"><img src="https://ehgt.org/thumb.jpg" /></a></div>
+        """;
+        const string imageHtml = """
+        <html><body><img id="img" src="https://images.example.test/original.jpg" /></body></html>
+        """;
+        var directory = Path.Combine(Path.GetTempPath(), "PictureMobverTests", Guid.NewGuid().ToString("N"));
+        using var client = new HttpClient(new StubHandler(request =>
+        {
+            var uri = request.RequestUri!;
+            if (uri.Host == "images.example.test")
+                return new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent([1, 2, 3, 4]) };
+            if (uri.AbsolutePath.StartsWith("/s/", StringComparison.Ordinal))
+                return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(imageHtml, Encoding.UTF8, "text/html") };
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(galleryHtml, Encoding.UTF8, "text/html") };
+        }));
+        using var provider = new EHentaiGalleryProvider(client);
+        var post = new GalleryPost("e-hentai", 123, "https://ehgt.org/thumb.jpg",
+            "https://e-hentai.org/g/123/token/", ["Sample gallery"], null, null, null, "gallery", ".html");
+
+        try
+        {
+            var path = await provider.DownloadAsync(post, directory);
+            Assert.True(Directory.Exists(path));
+            var image = Assert.Single(Directory.GetFiles(path));
+            Assert.EndsWith("0001.jpg", image);
+            Assert.Equal(new byte[] { 1, 2, 3, 4 }, await File.ReadAllBytesAsync(image));
+        }
+        finally
+        {
+            if (Directory.Exists(directory)) Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task DownloadQueue_CanRemoveSelectedAndClearPendingItems()
+    {
+        var directory = Path.Combine(Path.GetTempPath(), "PictureMobverTests", Guid.NewGuid().ToString("N"));
+        try
+        {
+            var queue = new GalleryDownloadQueue(Path.Combine(directory, "queue.json"));
+            var posts = new[]
+            {
+                new GalleryPost("danbooru", 1, "https://example.test/1.jpg", "https://example.test/1.jpg", [], 10, 10, 10, "s", ".jpg"),
+                new GalleryPost("danbooru", 2, "https://example.test/2.jpg", "https://example.test/2.jpg", [], 10, 10, 10, "s", ".jpg")
+            };
+            Assert.Equal(2, await queue.EnqueueAsync(posts, directory));
+            Assert.Equal(1, await queue.RemoveAsync([("danbooru", 1L)]));
+            Assert.Equal(1, Assert.Single(queue.Items).PostId);
+            Assert.Equal(1, await queue.ClearAsync());
+            Assert.Empty(queue.Items);
+        }
+        finally
+        {
+            if (Directory.Exists(directory)) Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task E621Provider_MapsGroupedTagsAndNestedPreview()
+    {
+        const string json = """
+        {"posts":[{"id":92,"rating":"s","file":{"url":"https://static1.e621.net/data/92.png","width":800,"height":600,"size":4567,"ext":"png"},"preview":{"url":"https://static1.e621.net/data/preview/92.jpg"},"tags":{"general":["cat"],"species":["wolf"],"artist":["artist_name"]}}]}
+        """;
+        using var client = new HttpClient(new StubHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent(json, Encoding.UTF8, "application/json")
+        }));
+        using var provider = new E621GalleryProvider(client);
+
+        var page = await provider.SearchAsync(new GallerySearchRequest("cat", PageSize: 10));
+
+        var post = Assert.Single(page.Posts);
+        Assert.Equal("e621", post.SourceId);
+        Assert.Equal(92, post.Id);
+        Assert.Contains("wolf", post.Tags);
+        Assert.Equal("https://static1.e621.net/data/preview/92.jpg", post.PreviewUrl);
+    }
+
+    [Fact]
+    public async Task YandereProvider_MapsMoebooruPosts()
+    {
+        const string json = """
+        [{"id":93,"file_url":"https://files.yande.re/image/93.jpg","preview_url":"https://files.yande.re/sample/93.jpg","tags":"landscape sky","width":1920,"height":1080,"file_size":7654,"rating":"s","file_ext":"jpg"}]
+        """;
+        using var client = new HttpClient(new StubHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent(json, Encoding.UTF8, "application/json")
+        }));
+        using var provider = new YandereGalleryProvider(client);
+
+        var page = await provider.SearchAsync(new GallerySearchRequest("landscape", PageSize: 10));
+
+        var post = Assert.Single(page.Posts);
+        Assert.Equal("yandere", post.SourceId);
+        Assert.Equal(93, post.Id);
+        Assert.Equal(new[] { "landscape", "sky" }, post.Tags);
+    }
+
+    [Fact]
     public void DanbooruProvider_RejectsNonHttpsBaseUrl()
     {
         Assert.Throws<ArgumentException>(() => new DanbooruGalleryProvider(new HttpClient(), "http://example.test"));
@@ -71,6 +348,66 @@ public sealed class GalleryBrowserTests
         finally
         {
             if (Directory.Exists(directory)) Directory.Delete(directory, recursive: true);
+        }
+    }
+
+
+    [Fact]
+    public async Task DownloadQueue_SkipsQueuedDuplicates_AndRequeuesCompletedFilesThatWentMissing()
+    {
+        var directory = Path.Combine(Path.GetTempPath(), "PictureMobverTests", Guid.NewGuid().ToString("N"));
+        var queuePath = Path.Combine(directory, "queue.json");
+        var destination = Path.Combine(directory, "downloads");
+        var post = new GalleryPost("danbooru", 456, "https://example.test/p.jpg",
+            "https://example.test/f.jpg", ["tag"], 100, 100, 2048, "s", ".jpg");
+
+        try
+        {
+            var queue = new GalleryDownloadQueue(queuePath);
+            Assert.Equal(1, await queue.EnqueueAsync([post], destination));
+            Assert.Equal(0, await queue.EnqueueAsync([post], destination));
+
+            var provider = new FakeGalleryProvider();
+            await queue.ProcessPendingAsync(provider);
+            Assert.Equal(GalleryDownloadStatus.Completed, Assert.Single(queue.Items).Status);
+            Assert.Equal(1, provider.DownloadCount);
+
+            File.Delete(Assert.Single(queue.Items).DownloadedPath!);
+            var restored = new GalleryDownloadQueue(queuePath);
+            await restored.LoadAsync();
+
+            Assert.Equal(GalleryDownloadStatus.Pending, Assert.Single(restored.Items).Status);
+            Assert.Equal(0, await restored.EnqueueAsync([post], destination));
+        }
+        finally
+        {
+            if (Directory.Exists(directory)) Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    private sealed class FakeGalleryProvider : IGallerySourceProvider
+    {
+        public string SourceId => "danbooru";
+        public string DisplayName => "Fake Danbooru";
+        public int DownloadCount { get; private set; }
+
+        public Task<GallerySearchPage> SearchAsync(GallerySearchRequest request, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
+        public Task<IReadOnlyList<string>> SuggestTagsAsync(string prefix, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
+        public Task<Stream> OpenReadAsync(Uri mediaUri, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
+        public Task<string> DownloadAsync(GalleryPost post, string destinationDirectory, CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            Directory.CreateDirectory(destinationDirectory);
+            var path = Path.Combine(destinationDirectory, $"danbooru_{post.Id}.jpg");
+            File.WriteAllBytes(path, [1, 2, 3]);
+            DownloadCount++;
+            return Task.FromResult(path);
         }
     }
 

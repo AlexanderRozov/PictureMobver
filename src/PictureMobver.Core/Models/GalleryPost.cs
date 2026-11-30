@@ -24,4 +24,5 @@ public sealed record GallerySearchRequest(string Tags, int Page = 1, int PageSiz
 public sealed record GallerySearchPage(
     IReadOnlyList<GalleryPost> Posts,
     int Page,
-    bool HasMore);
+    bool HasMore,
+    long? TotalCount = null);

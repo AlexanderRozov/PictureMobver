@@ -1,4 +1,6 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
+using System.Security.Cryptography;
 using PictureMobver.Core.Abstractions;
 using PictureMobver.Core.Models;
 
@@ -14,7 +16,11 @@ public sealed record GalleryDownloadQueueItem(
     GalleryDownloadStatus Status,
     string? DownloadedPath,
     string? Error,
-    DateTimeOffset AddedAtUtc);
+    DateTimeOffset AddedAtUtc)
+{
+    public string DisplayLabel => $"{SourceId} #{PostId} · {Status}" +
+        (string.IsNullOrWhiteSpace(Error) ? string.Empty : $" · {Error}");
+}
 
 /// <summary>Small persistent queue. Each state transition is flushed to disk for crash recovery.</summary>
 public sealed class GalleryDownloadQueue
@@ -22,7 +28,7 @@ public sealed class GalleryDownloadQueue
     private readonly string _storagePath;
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly List<GalleryDownloadQueueItem> _items = [];
-    private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web) { WriteIndented = true };
+    private readonly Dictionary<string, string> _contentHashPaths = new(StringComparer.OrdinalIgnoreCase);
 
     public GalleryDownloadQueue(string? storagePath = null)
     {
@@ -42,11 +48,27 @@ public sealed class GalleryDownloadQueue
             _items.Clear();
             if (!File.Exists(_storagePath)) return;
             await using var stream = File.OpenRead(_storagePath);
-            var saved = await JsonSerializer.DeserializeAsync<List<GalleryDownloadQueueItem>>(stream, JsonOptions, cancellationToken);
+            var saved = await JsonSerializer.DeserializeAsync(stream, GalleryDownloadQueueJsonContext.Default.ListGalleryDownloadQueueItem, cancellationToken);
             if (saved is not null)
-                _items.AddRange(saved.Select(x => x.Status == GalleryDownloadStatus.Downloading
-                    ? x with { Status = GalleryDownloadStatus.Pending, Error = "Recovered after application restart." }
-                    : x));
+                _items.AddRange(saved.Select(x =>
+                    x.Status == GalleryDownloadStatus.Downloading ||
+                    (x.Status == GalleryDownloadStatus.Completed &&
+                     (string.IsNullOrWhiteSpace(x.DownloadedPath) || (!File.Exists(x.DownloadedPath) && !Directory.Exists(x.DownloadedPath))))
+                        ? x with { Status = GalleryDownloadStatus.Pending, DownloadedPath = null, Error = "Recovered after interruption; file is missing." }
+                        : x));
+            _contentHashPaths.Clear();
+            foreach (var completed in _items.Where(x => x.Status == GalleryDownloadStatus.Completed &&
+                         !string.IsNullOrWhiteSpace(x.DownloadedPath) && File.Exists(x.DownloadedPath)))
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                try
+                {
+                    var hash = await ComputeSha256Async(completed.DownloadedPath!, cancellationToken);
+                    _contentHashPaths.TryAdd(hash, completed.DownloadedPath!);
+                }
+                catch (IOException) { }
+                catch (UnauthorizedAccessException) { }
+            }
             await SaveUnsafeAsync(cancellationToken);
         }
         finally { _gate.Release(); }
@@ -64,7 +86,13 @@ public sealed class GalleryDownloadQueue
                 if (existingIndex >= 0)
                 {
                     var existing = _items[existingIndex];
-                    if (existing.Status != GalleryDownloadStatus.Failed) continue;
+                    if (existing.Status is GalleryDownloadStatus.Pending or GalleryDownloadStatus.Downloading)
+                        continue;
+                    if (existing.Status == GalleryDownloadStatus.Completed &&
+                        !string.IsNullOrWhiteSpace(existing.DownloadedPath) &&
+                        (File.Exists(existing.DownloadedPath) || Directory.Exists(existing.DownloadedPath)))
+                        continue;
+
                     _items[existingIndex] = existing with
                     {
                         Post = post,
@@ -88,7 +116,46 @@ public sealed class GalleryDownloadQueue
         finally { _gate.Release(); }
     }
 
-    public async Task ProcessPendingAsync(IGallerySourceProvider provider, CancellationToken cancellationToken = default)
+    public async Task<int> RemoveAsync(IEnumerable<(string SourceId, long PostId)> keys, CancellationToken cancellationToken = default)
+    {
+        var keySet = keys.ToHashSet();
+        await _gate.WaitAsync(cancellationToken);
+        try
+        {
+            var removed = _items.RemoveAll(x =>
+                keySet.Contains((x.SourceId, x.PostId)) &&
+                x.Status != GalleryDownloadStatus.Downloading);
+            if (removed > 0) await SaveUnsafeAsync(cancellationToken);
+            return removed;
+        }
+        finally { _gate.Release(); }
+    }
+
+    public async Task<int> ClearAsync(CancellationToken cancellationToken = default)
+    {
+        await _gate.WaitAsync(cancellationToken);
+        try
+        {
+            var removed = _items.RemoveAll(x => x.Status != GalleryDownloadStatus.Downloading);
+            if (removed > 0) await SaveUnsafeAsync(cancellationToken);
+            return removed;
+        }
+        finally { _gate.Release(); }
+    }
+
+    public async Task ProcessPendingAsync(IGallerySourceProvider provider, CancellationToken cancellationToken = default, IProgress<GalleryDownloadProgress>? progress = null)
+    {
+        // A small fixed worker pool keeps the UI responsive while avoiding an aggressive
+        // burst against public booru APIs. Per-provider HTTP handlers still enforce connection limits.
+        const int workerCount = 3;
+        await Task.WhenAll(Enumerable.Range(0, workerCount)
+            .Select(_ => ProcessPendingWorkerAsync(provider, cancellationToken, progress)));
+    }
+
+    private async Task ProcessPendingWorkerAsync(
+        IGallerySourceProvider provider,
+        CancellationToken cancellationToken,
+        IProgress<GalleryDownloadProgress>? progress)
     {
         while (true)
         {
@@ -106,8 +173,43 @@ public sealed class GalleryDownloadQueue
 
             try
             {
-                var path = await provider.DownloadAsync(item.Post, item.DestinationDirectory, cancellationToken);
-                await UpdateAsync(item, x => x with { Status = GalleryDownloadStatus.Completed, DownloadedPath = path, Error = null }, cancellationToken);
+                progress?.Report(new GalleryDownloadProgress(0, item.Post.FileSize, 0, item.SourceId, item.PostId));
+                var path = provider is IGalleryProgressSourceProvider progressProvider
+                    ? await progressProvider.DownloadWithProgressAsync(item.Post, item.DestinationDirectory, progress, cancellationToken)
+                    : await provider.DownloadAsync(item.Post, item.DestinationDirectory, cancellationToken);
+
+                var hash = await ComputeSha256Async(path, cancellationToken);
+                string finalPath = path;
+                await _gate.WaitAsync(cancellationToken);
+                try
+                {
+                    if (_contentHashPaths.TryGetValue(hash, out var existingPath) &&
+                        !string.Equals(existingPath, path, StringComparison.OrdinalIgnoreCase) &&
+                        File.Exists(existingPath))
+                    {
+                        if (File.Exists(path)) File.Delete(path);
+                        finalPath = existingPath;
+                    }
+                    else
+                    {
+                        _contentHashPaths[hash] = path;
+                    }
+
+                    var index = _items.FindIndex(x => x.SourceId == item.SourceId &&
+                        x.PostId == item.PostId && x.Status == GalleryDownloadStatus.Downloading);
+                    if (index >= 0)
+                        _items[index] = _items[index] with
+                        {
+                            Status = GalleryDownloadStatus.Completed,
+                            DownloadedPath = finalPath,
+                            Error = string.Equals(finalPath, path, StringComparison.OrdinalIgnoreCase)
+                                ? null : $"Duplicate content; reused {Path.GetFileName(finalPath)}"
+                        };
+                    await SaveUnsafeAsync(cancellationToken);
+                }
+                finally { _gate.Release(); }
+
+                progress?.Report(new GalleryDownloadProgress(item.Post.FileSize ?? 0, item.Post.FileSize, 0, item.SourceId, item.PostId, true));
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
@@ -116,7 +218,7 @@ public sealed class GalleryDownloadQueue
             }
             catch (Exception ex)
             {
-                await UpdateAsync(item, x => x with { Status = GalleryDownloadStatus.Failed, Error = ex.Message }, cancellationToken);
+                await UpdateAsync(item, x => x with { Status = GalleryDownloadStatus.Failed, Error = ex.Message }, CancellationToken.None);
             }
         }
     }
@@ -133,16 +235,44 @@ public sealed class GalleryDownloadQueue
         finally { _gate.Release(); }
     }
 
+    private static async Task<string> ComputeSha256Async(string path, CancellationToken cancellationToken)
+    {
+        await using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read,
+            128 * 1024, FileOptions.Asynchronous | FileOptions.SequentialScan);
+        var hash = await SHA256.HashDataAsync(stream, cancellationToken);
+        return Convert.ToHexString(hash);
+    }
+
     private async Task SaveUnsafeAsync(CancellationToken cancellationToken)
     {
-        var directory = Path.GetDirectoryName(_storagePath)!;
-        Directory.CreateDirectory(directory);
+        var directory = Path.GetDirectoryName(_storagePath);
+        if (!string.IsNullOrEmpty(directory))
+            Directory.CreateDirectory(directory);
+
         var tempPath = _storagePath + ".tmp";
-        await using (var stream = new FileStream(tempPath, FileMode.Create, FileAccess.Write, FileShare.None, 16 * 1024, FileOptions.Asynchronous))
+        try
         {
-            await JsonSerializer.SerializeAsync(stream, _items, JsonOptions, cancellationToken);
-            await stream.FlushAsync(cancellationToken);
+            await using (var stream = new FileStream(tempPath, FileMode.Create, FileAccess.Write, FileShare.None,
+                16 * 1024, FileOptions.Asynchronous | FileOptions.WriteThrough))
+            {
+                await JsonSerializer.SerializeAsync(stream, _items, GalleryDownloadQueueJsonContext.Default.ListGalleryDownloadQueueItem, cancellationToken);
+                await stream.FlushAsync(cancellationToken);
+            }
+
+            File.Move(tempPath, _storagePath, overwrite: true);
         }
-        File.Move(tempPath, _storagePath, overwrite: true);
+        finally
+        {
+            if (File.Exists(tempPath))
+                File.Delete(tempPath);
+        }
     }
 }
+
+
+[JsonSourceGenerationOptions(
+    GenerationMode = JsonSourceGenerationMode.Metadata,
+    PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase,
+    WriteIndented = true)]
+[JsonSerializable(typeof(List<GalleryDownloadQueueItem>))]
+internal partial class GalleryDownloadQueueJsonContext : JsonSerializerContext { }
