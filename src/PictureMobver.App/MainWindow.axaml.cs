@@ -12,6 +12,7 @@ using Avalonia.Input;
 using Avalonia.Platform;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using PictureMobver.Core;
 using PictureMobver.Application.Catalog;
 using PictureMobver.Application.Sources;
@@ -30,6 +31,7 @@ public sealed partial class MainWindow : Window
     private const int ScanBatchSize = 128;
     private const int MaxGalleryPreviewItems = 100;
     private const int GalleryThumbnailConcurrency = 8;
+    private const int GalleryThumbnailBatchSize = 80;
     private const int GallerySearchPageConcurrency = 4;
     private const int GallerySearchSafetyPageLimit = 2_500;
     private const int GalleryPreviewMaxAttempts = 3;
@@ -73,6 +75,10 @@ public sealed partial class MainWindow : Window
     private readonly List<string> _gallerySelectedTags = [];
     private readonly List<string> _galleryExcludedTags = [];
     private readonly ConcurrentDictionary<string, byte[]> _galleryThumbnailCache = new(StringComparer.OrdinalIgnoreCase);
+    private IReadOnlyList<GalleryPostPreview> _galleryThumbnailItems = [];
+    private ScrollViewer? _galleryResultsScrollViewer;
+    private int _galleryThumbnailNextIndex;
+    private bool _galleryThumbnailBatchLoading;
     private CancellationTokenSource? _galleryTagSuggestionCancellation;
     private CancellationTokenSource? _galleryNegativeTagSuggestionCancellation;
 
@@ -121,6 +127,8 @@ public sealed partial class MainWindow : Window
         _previewProvider = new CachedImagePreviewProvider(new SkiaImagePreviewProvider(_sourceProvider, maxConcurrentDecodes: 2));
         ImageList.ItemsSource = _images;
         GalleryResultsList.ItemsSource = _galleryPosts;
+        GalleryResultsList.AttachedToVisualTree += (_, _) =>
+            Dispatcher.UIThread.Post(AttachGalleryResultsScrollViewer);
         GalleryResultsList.SelectionChanged += async (_, _) => await ShowGalleryPostAsync();
         GalleryResultsList.DoubleTapped += async (_, _) => await OpenGalleryImageViewerAsync();
         GallerySearchButton.Click += async (_, _) => await SearchGalleryAsync(true);
@@ -396,8 +404,11 @@ public sealed partial class MainWindow : Window
                 ? $"Loaded {_galleryPosts.Count:N0} results from {selectedProviders.Count} source(s)"
                 : $"Page {_galleryPage} · {_galleryPosts.Count} results from {selectedProviders.Count} source(s)";
             GalleryResultsList.SelectedIndex = _galleryPosts.Count > 0 ? 0 : -1;
+            _galleryThumbnailCancellation?.Cancel();
+            _galleryThumbnailItems = _galleryPosts.ToArray();
+            _galleryThumbnailNextIndex = 0;
             if (_galleryPosts.Count > 0)
-                await LoadGalleryThumbnailsAsync(_galleryPosts.ToArray());
+                await LoadNextGalleryThumbnailBatchAsync();
             GalleryStatusLabel.Text = incompleteSources.Count == 0
                 ? $"Loaded {_galleryPosts.Count:N0} results from {selectedProviders.Count} source(s)"
                 : $"Loaded {_galleryPosts.Count:N0} results, but some sources may be incomplete: {string.Join("; ", incompleteSources)}";
@@ -535,6 +546,55 @@ public sealed partial class MainWindow : Window
                 _galleryTagSuggestionCancellation = null;
             cancellation.Dispose();
         }
+    }
+
+    private void AttachGalleryResultsScrollViewer()
+    {
+        if (_galleryResultsScrollViewer is not null) return;
+        _galleryResultsScrollViewer = GalleryResultsList.GetVisualDescendants()
+            .OfType<ScrollViewer>()
+            .FirstOrDefault();
+        if (_galleryResultsScrollViewer is not null)
+            _galleryResultsScrollViewer.ScrollChanged += OnGalleryResultsScrollChanged;
+    }
+
+    private async void OnGalleryResultsScrollChanged(object? sender, ScrollChangedEventArgs e)
+    {
+        if (_galleryResultsScrollViewer is null ||
+            _galleryResultsScrollViewer.Extent.Height - _galleryResultsScrollViewer.Viewport.Height -
+            _galleryResultsScrollViewer.Offset.Y > _galleryResultsScrollViewer.Viewport.Height * 1.5)
+            return;
+
+        await LoadNextGalleryThumbnailBatchAsync();
+    }
+
+    private async Task LoadNextGalleryThumbnailBatchAsync()
+    {
+        if (_galleryThumbnailBatchLoading ||
+            _galleryThumbnailNextIndex >= _galleryThumbnailItems.Count)
+            return;
+
+        _galleryThumbnailBatchLoading = true;
+        var batch = _galleryThumbnailItems
+            .Skip(_galleryThumbnailNextIndex)
+            .Take(GalleryThumbnailBatchSize)
+            .ToArray();
+        _galleryThumbnailNextIndex += batch.Length;
+
+        try
+        {
+            await LoadGalleryThumbnailsAsync(batch);
+        }
+        finally
+        {
+            _galleryThumbnailBatchLoading = false;
+        }
+
+        // If the user is already near the bottom, keep a small prefetch buffer filled.
+        if (_galleryResultsScrollViewer is not null &&
+            _galleryResultsScrollViewer.Extent.Height - _galleryResultsScrollViewer.Viewport.Height -
+            _galleryResultsScrollViewer.Offset.Y <= _galleryResultsScrollViewer.Viewport.Height * 1.5)
+            await LoadNextGalleryThumbnailBatchAsync();
     }
 
     private async Task LoadGalleryThumbnailsAsync(IReadOnlyList<GalleryPostPreview> posts)
