@@ -83,6 +83,7 @@ public sealed partial class MainWindow : Window
     private IReadOnlyList<GalleryPostPreview> _galleryThumbnailItems = [];
     private ScrollViewer? _galleryResultsScrollViewer;
     private int _galleryThumbnailNextIndex;
+    private int _galleryThumbnailGeneration;
     private bool _galleryThumbnailBatchLoading;
     private bool _galleryThumbnailRestoreLoading;
     private CancellationTokenSource? _galleryTagSuggestionCancellation;
@@ -284,6 +285,9 @@ public sealed partial class MainWindow : Window
         _galleryThumbnailsCancellation?.Cancel();
         _galleryThumbnailsCancellation?.Dispose();
         _galleryThumbnailsCancellation = new CancellationTokenSource();
+        _galleryThumbnailGeneration++;
+        _galleryThumbnailBatchLoading = false;
+        _galleryThumbnailRestoreLoading = false;
         _galleryThumbnailItems = [];
         _galleryThumbnailNextIndex = 0;
         _gallerySearchInProgress = true;
@@ -725,7 +729,7 @@ public sealed partial class MainWindow : Window
         _galleryThumbnailRestoreLoading = true;
         try
         {
-            await LoadGalleryThumbnailsAsync(missing);
+            await LoadGalleryThumbnailsAsync(missing, _galleryThumbnailsCancellation?.Token ?? CancellationToken.None);
         }
         finally
         {
@@ -739,26 +743,31 @@ public sealed partial class MainWindow : Window
             _galleryThumbnailNextIndex >= _galleryThumbnailItems.Count)
             return;
 
+        var generation = _galleryThumbnailGeneration;
+        var items = _galleryThumbnailItems;
+        var token = _galleryThumbnailsCancellation?.Token ?? CancellationToken.None;
         _galleryThumbnailBatchLoading = true;
         try
         {
             // Thumbnail acquisition is a gallery-wide background pipeline. It must not
             // depend on the ScrollViewer position or on whether an item is realized by
             // VirtualizingWrapPanel.
-            while (_galleryThumbnailNextIndex < _galleryThumbnailItems.Count)
+            while (_galleryThumbnailNextIndex < items.Count)
             {
-                _galleryThumbnailsCancellation?.Token.ThrowIfCancellationRequested();
+                token.ThrowIfCancellationRequested();
+                if (generation != _galleryThumbnailGeneration) return;
 
-                var batch = _galleryThumbnailItems
+                var batch = items
                     .Skip(_galleryThumbnailNextIndex)
                     .Take(GalleryThumbnailBatchSize)
                     .ToArray();
 
-                await LoadGalleryThumbnailsAsync(batch);
+                await LoadGalleryThumbnailsAsync(batch, token);
 
+                if (generation != _galleryThumbnailGeneration) return;
                 var batchSettled = batch.All(item => item.ThumbnailLoaded || item.ThumbnailFailed);
-                // Never skip unfinished items. If the gallery was cancelled, the next
-                // search starts a fresh pipeline; otherwise retry this batch on next entry.
+                // Never skip unfinished items. A cancelled or incomplete batch is retried
+                // only by a subsequent pipeline; successful batches advance automatically.
                 if (!batchSettled)
                     break;
 
@@ -771,15 +780,17 @@ public sealed partial class MainWindow : Window
         }
         finally
         {
-            _galleryThumbnailBatchLoading = false;
+            if (generation == _galleryThumbnailGeneration)
+                _galleryThumbnailBatchLoading = false;
         }
     }
 
-    private async Task LoadGalleryThumbnailsAsync(IReadOnlyList<GalleryPostPreview> posts)
+    private async Task LoadGalleryThumbnailsAsync(
+        IReadOnlyList<GalleryPostPreview> posts,
+        CancellationToken token)
     {
         // All batches and viewport restoration share the gallery-scoped token.
         // Starting a visible-window restore must not cancel the background pipeline.
-        var token = _galleryThumbnailsCancellation?.Token ?? CancellationToken.None;
         _galleryThumbnailSettledCount = posts.Count(item => item.Thumbnail is not null || item.ThumbnailFailed);
 
         var channel = Channel.CreateBounded<GalleryPostPreview>(
