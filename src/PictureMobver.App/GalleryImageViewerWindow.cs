@@ -219,11 +219,23 @@ public sealed class GalleryImageViewerWindow : Window
                 throw new InvalidDataException("The viewer could not access the downloaded image buffer.");
             var encodedBytes = encodedSegment.Array;
             var encodedLength = checked((int)memory.Length);
-            var animationMetadata = await Task.Run(
-                () => AnimatedImageDecoder.TryGetMetadata(encodedBytes, encodedLength), token);
-            var isSupportedAnimation = animationMetadata is not null &&
-                (post.FileExtension.Equals(".gif", StringComparison.OrdinalIgnoreCase) ||
-                 post.FileExtension.Equals(".webp", StringComparison.OrdinalIgnoreCase));
+            var isGifOrWebp = post.FileExtension.Equals(".gif", StringComparison.OrdinalIgnoreCase) ||
+                              post.FileExtension.Equals(".webp", StringComparison.OrdinalIgnoreCase);
+            AnimatedImageMetadata? animationMetadata = null;
+            if (isGifOrWebp)
+            {
+                try
+                {
+                    animationMetadata = await Task.Run(
+                        () => AnimatedImageDecoder.TryGetMetadata(encodedBytes, encodedLength), token);
+                }
+                catch (InvalidDataException)
+                {
+                    // Keep the regular Avalonia image path as a fallback for GIF/WebP variants
+                    // that the installed Skia codec cannot inspect as animations.
+                }
+            }
+            var isSupportedAnimation = animationMetadata is not null;
 
             Bitmap bitmap;
             if (isSupportedAnimation)
