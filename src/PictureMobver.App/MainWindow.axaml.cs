@@ -87,6 +87,7 @@ public sealed partial class MainWindow : Window
     private bool _galleryThumbnailBatchLoading;
     private bool _galleryThumbnailRestoreLoading;
     private bool _isSyncingGallerySelection;
+    private readonly HashSet<GalleryPostPreview> _galleryThumbnailViewportPrioritySeen = [];
     private CancellationTokenSource? _galleryTagSuggestionCancellation;
     private CancellationTokenSource? _galleryNegativeTagSuggestionCancellation;
 
@@ -295,6 +296,7 @@ public sealed partial class MainWindow : Window
         _galleryThumbnailRestoreLoading = false;
         _galleryThumbnailItems = [];
         _galleryThumbnailNextIndex = 0;
+        _galleryThumbnailViewportPrioritySeen.Clear();
         _gallerySearchInProgress = true;
         SetGallerySearchUiState(isLoading: true);
         GalleryStatusLabel.Text = $"Loading all results from {selectedProviders.Count} source(s)…";
@@ -781,7 +783,9 @@ public sealed partial class MainWindow : Window
                 // Promote newly visible, not-yet-fetched items ahead of the sequential
                 // background cursor. The same bounded worker pool handles both priorities.
                 var visiblePriority = GetVisibleGalleryThumbnailWindow()
-                    .Where(item => !item.ThumbnailLoaded && !item.ThumbnailFailed)
+                    .Where(item => item.Thumbnail is null &&
+                                   !item.ThumbnailFailed &&
+                                   _galleryThumbnailViewportPrioritySeen.Add(item))
                     .Take(Math.Min(24, GalleryThumbnailBatchSize))
                     .ToArray();
                 var prioritized = visiblePriority.ToHashSet();
