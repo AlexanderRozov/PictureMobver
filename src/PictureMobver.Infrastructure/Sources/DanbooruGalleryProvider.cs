@@ -260,30 +260,38 @@ public sealed class DanbooruGalleryProvider : IGalleryProgressSourceProvider, ID
     private GalleryPost? ParsePost(JsonElement element)
     {
         var id = GetInt64(element, "id");
-        var fileUrl = GetString(element, "file_url");
-        if (id is null || string.IsNullOrWhiteSpace(fileUrl)) return null;
+        if (id is null) return null;
 
-        var absoluteFileUrl = ResolveMediaUrl(fileUrl);
-        if (absoluteFileUrl is null) return null;
-
-        var preview = GetString(element, "preview_file_url") ?? GetString(element, "large_file_url") ?? fileUrl;
-        var previewUrl = ResolveMediaUrl(preview) ?? absoluteFileUrl;
+        // A Danbooru post is still a gallery result when its original file is unavailable.
+        // Keep the post metadata and use the preview/large URL as a reduced-quality fallback.
+        var originalValue = GetString(element, "file_url");
+        var previewValue = GetString(element, "preview_file_url") ??
+                           GetString(element, "large_file_url") ??
+                           originalValue;
+        var originalUrl = string.IsNullOrWhiteSpace(originalValue) ? null : ResolveMediaUrl(originalValue);
+        var previewUrl = string.IsNullOrWhiteSpace(previewValue) ? null : ResolveMediaUrl(previewValue);
+        var mediaUrl = originalUrl ?? previewUrl;
         var tags = GetString(element, "tag_string")?
             .Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries) ?? [];
-        var extension = Path.GetExtension(absoluteFileUrl.AbsolutePath);
+        var extensionSource = mediaUrl?.AbsolutePath ?? string.Empty;
+        var extension = Path.GetExtension(extensionSource);
         if (string.IsNullOrWhiteSpace(extension)) extension = ".jpg";
 
         return new GalleryPost(
             SourceId,
             id.Value,
-            previewUrl.AbsoluteUri,
-            absoluteFileUrl.AbsoluteUri,
+            previewUrl?.AbsoluteUri ?? mediaUrl?.AbsoluteUri ?? string.Empty,
+            mediaUrl?.AbsoluteUri ?? string.Empty,
             tags,
             GetInt32(element, "image_width"),
             GetInt32(element, "image_height"),
             GetInt64(element, "file_size"),
             GetString(element, "rating"),
-            NormalizeExtension(extension));
+            NormalizeExtension(extension))
+        {
+            IsSample = originalUrl is null && previewUrl is not null,
+            SampleUrl = originalUrl is null ? null : previewUrl?.AbsoluteUri
+        };
     }
 
     private Uri? ResolveMediaUrl(string value)
