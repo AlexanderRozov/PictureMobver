@@ -1,0 +1,148 @@
+using System.Text.Json;
+using PictureMobver.Core.Abstractions;
+using PictureMobver.Core.Models;
+
+namespace PictureMobver.Infrastructure.Downloads;
+
+public enum GalleryDownloadStatus { Pending, Downloading, Completed, Failed }
+
+public sealed record GalleryDownloadQueueItem(
+    string SourceId,
+    long PostId,
+    GalleryPost Post,
+    string DestinationDirectory,
+    GalleryDownloadStatus Status,
+    string? DownloadedPath,
+    string? Error,
+    DateTimeOffset AddedAtUtc);
+
+/// <summary>Small persistent queue. Each state transition is flushed to disk for crash recovery.</summary>
+public sealed class GalleryDownloadQueue
+{
+    private readonly string _storagePath;
+    private readonly SemaphoreSlim _gate = new(1, 1);
+    private readonly List<GalleryDownloadQueueItem> _items = [];
+    private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web) { WriteIndented = true };
+
+    public GalleryDownloadQueue(string? storagePath = null)
+    {
+        _storagePath = storagePath ?? Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+            "PictureMobver", "gallery-download-queue.json");
+    }
+
+    public IReadOnlyList<GalleryDownloadQueueItem> Items => _items.ToArray();
+    public int PendingCount => _items.Count(x => x.Status is GalleryDownloadStatus.Pending or GalleryDownloadStatus.Downloading);
+
+    public async Task LoadAsync(CancellationToken cancellationToken = default)
+    {
+        await _gate.WaitAsync(cancellationToken);
+        try
+        {
+            _items.Clear();
+            if (!File.Exists(_storagePath)) return;
+            await using var stream = File.OpenRead(_storagePath);
+            var saved = await JsonSerializer.DeserializeAsync<List<GalleryDownloadQueueItem>>(stream, JsonOptions, cancellationToken);
+            if (saved is not null)
+                _items.AddRange(saved.Select(x => x.Status == GalleryDownloadStatus.Downloading
+                    ? x with { Status = GalleryDownloadStatus.Pending, Error = "Recovered after application restart." }
+                    : x));
+            await SaveUnsafeAsync(cancellationToken);
+        }
+        finally { _gate.Release(); }
+    }
+
+    public async Task<int> EnqueueAsync(IEnumerable<GalleryPost> posts, string destinationDirectory, CancellationToken cancellationToken = default)
+    {
+        await _gate.WaitAsync(cancellationToken);
+        try
+        {
+            var added = 0;
+            foreach (var post in posts)
+            {
+                var existingIndex = _items.FindIndex(x => x.SourceId == post.SourceId && x.PostId == post.Id);
+                if (existingIndex >= 0)
+                {
+                    var existing = _items[existingIndex];
+                    if (existing.Status != GalleryDownloadStatus.Failed) continue;
+                    _items[existingIndex] = existing with
+                    {
+                        Post = post,
+                        DestinationDirectory = destinationDirectory,
+                        Status = GalleryDownloadStatus.Pending,
+                        DownloadedPath = null,
+                        Error = null,
+                        AddedAtUtc = DateTimeOffset.UtcNow
+                    };
+                    added++;
+                    continue;
+                }
+
+                _items.Add(new GalleryDownloadQueueItem(post.SourceId, post.Id, post, destinationDirectory,
+                    GalleryDownloadStatus.Pending, null, null, DateTimeOffset.UtcNow));
+                added++;
+            }
+            if (added > 0) await SaveUnsafeAsync(cancellationToken);
+            return added;
+        }
+        finally { _gate.Release(); }
+    }
+
+    public async Task ProcessPendingAsync(IGallerySourceProvider provider, CancellationToken cancellationToken = default)
+    {
+        while (true)
+        {
+            GalleryDownloadQueueItem? item;
+            await _gate.WaitAsync(cancellationToken);
+            try
+            {
+                var index = _items.FindIndex(x => x.Status == GalleryDownloadStatus.Pending && x.SourceId == provider.SourceId);
+                if (index < 0) return;
+                item = _items[index] with { Status = GalleryDownloadStatus.Downloading, Error = null };
+                _items[index] = item;
+                await SaveUnsafeAsync(cancellationToken);
+            }
+            finally { _gate.Release(); }
+
+            try
+            {
+                var path = await provider.DownloadAsync(item.Post, item.DestinationDirectory, cancellationToken);
+                await UpdateAsync(item, x => x with { Status = GalleryDownloadStatus.Completed, DownloadedPath = path, Error = null }, cancellationToken);
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                await UpdateAsync(item, x => x with { Status = GalleryDownloadStatus.Pending, Error = "Paused." }, CancellationToken.None);
+                throw;
+            }
+            catch (Exception ex)
+            {
+                await UpdateAsync(item, x => x with { Status = GalleryDownloadStatus.Failed, Error = ex.Message }, cancellationToken);
+            }
+        }
+    }
+
+    private async Task UpdateAsync(GalleryDownloadQueueItem original, Func<GalleryDownloadQueueItem, GalleryDownloadQueueItem> update, CancellationToken cancellationToken)
+    {
+        await _gate.WaitAsync(cancellationToken);
+        try
+        {
+            var index = _items.FindIndex(x => x.SourceId == original.SourceId && x.PostId == original.PostId && x.Status == GalleryDownloadStatus.Downloading);
+            if (index >= 0) _items[index] = update(_items[index]);
+            await SaveUnsafeAsync(cancellationToken);
+        }
+        finally { _gate.Release(); }
+    }
+
+    private async Task SaveUnsafeAsync(CancellationToken cancellationToken)
+    {
+        var directory = Path.GetDirectoryName(_storagePath)!;
+        Directory.CreateDirectory(directory);
+        var tempPath = _storagePath + ".tmp";
+        await using (var stream = new FileStream(tempPath, FileMode.Create, FileAccess.Write, FileShare.None, 16 * 1024, FileOptions.Asynchronous))
+        {
+            await JsonSerializer.SerializeAsync(stream, _items, JsonOptions, cancellationToken);
+            await stream.FlushAsync(cancellationToken);
+        }
+        File.Move(tempPath, _storagePath, overwrite: true);
+    }
+}
