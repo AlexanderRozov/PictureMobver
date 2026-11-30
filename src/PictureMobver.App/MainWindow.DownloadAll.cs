@@ -61,6 +61,7 @@ public sealed partial class MainWindow
     private HashSet<string>? _downloadAllScheduledTargets;
     private int _downloadAllPageLimit;
     private int _downloadAllImageLimit;
+    private bool _downloadAllStartingDiscovery;
 
     private sealed record DownloadWorkItem(GalleryPostPreview Preview, int Page);
 
@@ -369,7 +370,11 @@ public sealed partial class MainWindow
                 await QueueDiscoveredDownloadAsync(preview, _galleryPage);
 
             if (restartDiscovery)
-                _ = SearchGalleryAsync(true);
+            {
+                _downloadAllStartingDiscovery = true;
+                try { _ = SearchGalleryAsync(true); }
+                finally { _downloadAllStartingDiscovery = false; }
+            }
             else if (!_gallerySearchInProgress)
                 channel.Writer.TryComplete();
 
