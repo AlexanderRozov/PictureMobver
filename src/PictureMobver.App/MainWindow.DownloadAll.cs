@@ -328,7 +328,7 @@ public sealed partial class MainWindow
                 _downloadAllSettings.Session = CaptureDownloadAllSession(active: true);
                 SaveDownloadAllSettings();
 
-                await WaitForPreviewsAsync(items, page, token);
+                await WaitForPreviewsAsync(items, token);
 
                 if (imageLimit > 0)
                 {
@@ -403,7 +403,7 @@ public sealed partial class MainWindow
     }
 
     /// <summary>Waits until every preview has either loaded successfully or reached its final failed state.</summary>
-    private async Task WaitForPreviewsAsync(IReadOnlyList<GalleryPostPreview> items, int page, CancellationToken token)
+    private async Task WaitForPreviewsAsync(IReadOnlyList<GalleryPostPreview> items, CancellationToken token)
     {
         while (true)
         {
