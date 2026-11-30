@@ -282,6 +282,8 @@ public sealed partial class MainWindow : Window
         }
         if (resetPage) _galleryPage = 1;
         _galleryThumbnailsCancellation?.Cancel();
+        _galleryThumbnailsCancellation?.Dispose();
+        _galleryThumbnailsCancellation = new CancellationTokenSource();
         _galleryThumbnailItems = [];
         _galleryThumbnailNextIndex = 0;
         _gallerySearchInProgress = true;
@@ -464,7 +466,6 @@ public sealed partial class MainWindow : Window
                 pages.Add(summaryPage);
             }
 
-            _galleryThumbnailsCancellation?.Cancel();
             _galleryThumbnailBitmapCache.Clear();
             foreach (var item in _galleryPosts) item.Dispose();
             _galleryPosts.Clear();
@@ -739,41 +740,46 @@ public sealed partial class MainWindow : Window
             return;
 
         _galleryThumbnailBatchLoading = true;
-        var batch = _galleryThumbnailItems
-            .Skip(_galleryThumbnailNextIndex)
-            .Take(GalleryThumbnailBatchSize)
-            .ToArray();
-        var batchSettled = false;
         try
         {
-            await LoadGalleryThumbnailsAsync(batch);
-            batchSettled = batch.All(item => item.ThumbnailLoaded || item.ThumbnailFailed);
-            // Advance only after every item has either a thumbnail or a recorded terminal
-            // thumbnail failure. If the batch was cancelled, the next scroll retries it.
-            if (batchSettled)
+            // Thumbnail acquisition is a gallery-wide background pipeline. It must not
+            // depend on the ScrollViewer position or on whether an item is realized by
+            // VirtualizingWrapPanel.
+            while (_galleryThumbnailNextIndex < _galleryThumbnailItems.Count)
+            {
+                _galleryThumbnailsCancellation?.Token.ThrowIfCancellationRequested();
+
+                var batch = _galleryThumbnailItems
+                    .Skip(_galleryThumbnailNextIndex)
+                    .Take(GalleryThumbnailBatchSize)
+                    .ToArray();
+
+                await LoadGalleryThumbnailsAsync(batch);
+
+                var batchSettled = batch.All(item => item.ThumbnailLoaded || item.ThumbnailFailed);
+                // Never skip unfinished items. If the gallery was cancelled, the next
+                // search starts a fresh pipeline; otherwise retry this batch on next entry.
+                if (!batchSettled)
+                    break;
+
                 _galleryThumbnailNextIndex += batch.Length;
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // A new search replaced this gallery's thumbnail pipeline.
         }
         finally
         {
             _galleryThumbnailBatchLoading = false;
         }
-
-        if (!batchSettled) return;
-
-        // If the user is already near the bottom, keep a small prefetch buffer filled.
-        if (_galleryResultsScrollViewer is not null &&
-            _galleryResultsScrollViewer.Viewport.Height > 0 &&
-            _galleryResultsScrollViewer.Extent.Height - _galleryResultsScrollViewer.Viewport.Height -
-            _galleryResultsScrollViewer.Offset.Y <= _galleryResultsScrollViewer.Viewport.Height * 1.5)
-            await LoadNextGalleryThumbnailBatchAsync();
     }
 
     private async Task LoadGalleryThumbnailsAsync(IReadOnlyList<GalleryPostPreview> posts)
     {
-        _galleryThumbnailsCancellation?.Cancel();
-        _galleryThumbnailsCancellation?.Dispose();
-        _galleryThumbnailsCancellation = new CancellationTokenSource();
-        var token = _galleryThumbnailsCancellation.Token;
+        // All batches and viewport restoration share the gallery-scoped token.
+        // Starting a visible-window restore must not cancel the background pipeline.
+        var token = _galleryThumbnailsCancellation?.Token ?? CancellationToken.None;
         _galleryThumbnailSettledCount = posts.Count(item => item.Thumbnail is not null || item.ThumbnailFailed);
 
         var channel = Channel.CreateBounded<GalleryPostPreview>(
