@@ -296,7 +296,7 @@ public sealed partial class MainWindow : Window
                 var activeQuery = canUseGelbooruCursor
                     ? $"{string.Join(' ', query.Split(' ', StringSplitOptions.RemoveEmptyEntries)
                         .Where(term => !term.StartsWith("sort:", StringComparison.OrdinalIgnoreCase) &&
-                                       !term.StartsWith("order:", StringComparison.OrdinalIgnoreCase)))} sort:id:asc"
+                                       !term.StartsWith("order:", StringComparison.OrdinalIgnoreCase)))} sort:id:desc"
                     : query;
 
                 while (true)
@@ -379,13 +379,13 @@ public sealed partial class MainWindow : Window
                     // If a server truncates search results at a fixed number of pages,
                     // continue after the largest post ID. This is also safe when the
                     // original result set is smaller: the follow-up query simply returns no posts.
-                    var maxPostId = chunkPosts.Count > 0 ? chunkPosts.Max(post => post.Id) : 0;
+                    var minPostId = chunkPosts.Count > 0 ? chunkPosts.Min(post => post.Id) : 0;
                     var reachedGelbooruWindowBoundary =
                         chunkPosts.Count >= gelbooruSearchWindowLimit ||
                         (lastPage?.Page >= 200 && chunkPosts.Count > 0);
                     var shouldContinueById = canUseGelbooruCursor &&
                         reachedGelbooruWindowBoundary &&
-                        maxPostId > 0 &&
+                        minPostId > 0 &&
                         cursorWindows < maxGelbooruCursorWindows;
 
                     if (shouldContinueById)
@@ -393,7 +393,7 @@ public sealed partial class MainWindow : Window
                         var stableTerms = query.Split(' ', StringSplitOptions.RemoveEmptyEntries)
                             .Where(term => !term.StartsWith("sort:", StringComparison.OrdinalIgnoreCase) &&
                                            !term.StartsWith("order:", StringComparison.OrdinalIgnoreCase));
-                        activeQuery = $"{string.Join(' ', stableTerms)} id:>{maxPostId} sort:id:asc";
+                        activeQuery = $"{string.Join(' ', stableTerms)} id:<{minPostId} sort:id:desc";
                         cursorWindows++;
                         continue;
                     }
