@@ -86,6 +86,7 @@ public sealed partial class MainWindow : Window
     private int _galleryThumbnailGeneration;
     private bool _galleryThumbnailBatchLoading;
     private bool _galleryThumbnailRestoreLoading;
+    private bool _isSyncingGallerySelection;
     private CancellationTokenSource? _galleryTagSuggestionCancellation;
     private CancellationTokenSource? _galleryNegativeTagSuggestionCancellation;
 
@@ -136,7 +137,11 @@ public sealed partial class MainWindow : Window
         GalleryResultsList.ItemsSource = _galleryPosts;
         GalleryResultsList.AttachedToVisualTree += (_, _) =>
             Dispatcher.UIThread.Post(AttachGalleryResultsScrollViewer);
-        GalleryResultsList.SelectionChanged += async (_, _) => await ShowGalleryPostAsync();
+        GalleryResultsList.SelectionChanged += async (_, _) =>
+        {
+            SyncGallerySelectionFromList();
+            await ShowGalleryPostAsync();
+        };
         GalleryResultsList.DoubleTapped += async (_, _) => await OpenGalleryImageViewerAsync();
         GallerySearchButton.Click += async (_, _) => await SearchGalleryAsync(true);
         GalleryAddTagButton.Click += (_, _) => AddGalleryTag(GalleryTagInput.Text);
@@ -478,7 +483,12 @@ public sealed partial class MainWindow : Window
                 .GroupBy(post => (post.SourceId, post.Id))
                 .Select(group => group.First())
                 .ToArray();
-            foreach (var post in mergedPosts) _galleryPosts.Add(new GalleryPostPreview(post));
+            foreach (var post in mergedPosts)
+            {
+                var preview = new GalleryPostPreview(post);
+                preview.PropertyChanged += OnGalleryPostPreviewPropertyChanged;
+                _galleryPosts.Add(preview);
+            }
 
             _galleryHasMore = pages.Any(page => page.HasMore);
             GallerySourceStatsPanel.Children.Clear();
@@ -981,6 +991,49 @@ public sealed partial class MainWindow : Window
 
         var viewer = new GalleryImageViewerWindow(_galleryProviders, posts, index);
         await viewer.ShowDialog(this);
+    }
+
+    private void SyncGallerySelectionFromList()
+    {
+        if (_isSyncingGallerySelection) return;
+        _isSyncingGallerySelection = true;
+        try
+        {
+            var selected = GalleryResultsList.SelectedItems?
+                .OfType<GalleryPostPreview>()
+                .ToHashSet() ?? [];
+            foreach (var item in _galleryPosts)
+                item.IsSelected = selected.Contains(item);
+        }
+        finally
+        {
+            _isSyncingGallerySelection = false;
+        }
+    }
+
+    private void OnGalleryPostPreviewPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        if (_isSyncingGallerySelection || e.PropertyName != nameof(GalleryPostPreview.IsSelected) ||
+            sender is not GalleryPostPreview item || GalleryResultsList.SelectedItems is not { } selectedItems)
+            return;
+
+        _isSyncingGallerySelection = true;
+        try
+        {
+            if (item.IsSelected)
+            {
+                if (!selectedItems.Contains(item))
+                    selectedItems.Add(item);
+            }
+            else if (selectedItems.Contains(item))
+            {
+                selectedItems.Remove(item);
+            }
+        }
+        finally
+        {
+            _isSyncingGallerySelection = false;
+        }
     }
 
     private async Task ShowGalleryPostAsync()
