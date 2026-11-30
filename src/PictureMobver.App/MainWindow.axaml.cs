@@ -298,7 +298,6 @@ public sealed partial class MainWindow : Window
                 while (true)
                 {
                     var chunkPosts = new List<GalleryPost>();
-                    GallerySearchPage? firstPage = null;
                     GallerySearchPage? lastPage = null;
                     var stopLoading = false;
                     var reachedSafetyLimit = false;
@@ -322,7 +321,6 @@ public sealed partial class MainWindow : Window
                         for (var pageIndex = 0; pageIndex < pageBatch.Length; pageIndex++)
                         {
                             var page = pageBatch[pageIndex];
-                            firstPage ??= page;
                             summaryMetadataPage ??= page;
                             lastPage = page;
 
