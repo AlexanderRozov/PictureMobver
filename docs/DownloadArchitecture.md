@@ -45,10 +45,15 @@ This is best-effort byte-level resume constrained by the remote server's HTTP be
 
 ## Cache and LRU policy
 
-The gallery's in-memory thumbnail/preview cache uses a 128 MiB weighted LRU budget. Each cached response is weighted by its actual byte-array length; entries above 512 KiB are not admitted. A cache hit moves the entry to the most-recently-used end. New entries evict least-recently-used entries until the byte budget is satisfied.
+The gallery uses two separate in-memory budgets:
+- compressed thumbnail/preview response bytes: 64 MiB weighted LRU; entries above 512 KiB are not admitted;
+- decoded Avalonia thumbnail bitmaps: 128 MiB weighted LRU, weighted by estimated decoded pixel memory (width × height × 4).
+
+A cache hit moves the entry to the most-recently-used end. New entries evict least-recently-used entries until the relevant byte budget is satisfied. The viewport keeps a small window of bitmap entries warm; when the user scrolls back, evicted tiles are decoded again from the compressed-byte cache or fetched if those bytes were also evicted.
 
 LRU is intentionally limited to disposable derived data:
 - thumbnail and preview response bytes: **LRU-evictable**;
+- decoded gallery tile bitmaps: **LRU-evictable**, rehydrated as the viewport moves;
 - decoded image previews: bounded cache in the existing preview decorator;
 - `.part` files and their checkpoints: **not LRU-evictable** while a queue item is pending/downloading;
 - completed user originals: **never LRU-evictable**;
