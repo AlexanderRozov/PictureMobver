@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Globalization;
 using System.Net;
+using System.Net.Http.Headers;
 using System.Text.Json;
 using PictureMobver.Core.Abstractions;
 using PictureMobver.Core.Models;
@@ -12,7 +13,7 @@ namespace PictureMobver.Infrastructure.Sources;
 /// remaining terms are applied locally, following the post-filter approach used by Grabber.
 /// Search pages are cached so navigating forward/backward does not repeat API calls.
 /// </summary>
-public sealed class DanbooruGalleryProvider : IGalleryProgressSourceProvider, IDisposable
+public sealed class DanbooruGalleryProvider : IGalleryProgressSourceProvider, IResumableGalleryDownloadProvider, IDisposable
 {
     private const int ApiPageSize = 200;
     private const int MaximumCachedPostsPerQuery = 10_000;
@@ -43,6 +44,54 @@ public sealed class DanbooruGalleryProvider : IGalleryProgressSourceProvider, ID
 
     public string SourceId => "danbooru";
     public string DisplayName => "Danbooru";
+    public bool SupportsResumableTransfer => true;
+
+    public string GetDownloadFileName(GalleryPost post) =>
+        $"danbooru_{post.Id}{NormalizeExtension(post.FileExtension)}";
+
+    public async Task<GalleryMediaResponse> OpenDownloadAsync(
+        Uri mediaUri, long offset, string? entityTag, DateTimeOffset? lastModified,
+        CancellationToken cancellationToken = default)
+    {
+        if (!mediaUri.IsAbsoluteUri || mediaUri.Scheme != Uri.UriSchemeHttps)
+            throw new InvalidOperationException("Only HTTPS media URLs are allowed.");
+        using var request = new HttpRequestMessage(HttpMethod.Get, mediaUri);
+        request.Headers.Accept.ParseAdd("image/avif,image/webp,image/apng,image/*,*/*;q=0.8");
+        if (offset > 0)
+        {
+            request.Headers.Range = new RangeHeaderValue(offset, null);
+            if (!string.IsNullOrWhiteSpace(entityTag))
+                request.Headers.IfRange = new RangeConditionHeaderValue(EntityTagHeaderValue.Parse(entityTag));
+            else if (lastModified.HasValue)
+                request.Headers.IfRange = new RangeConditionHeaderValue(lastModified.Value);
+        }
+        var response = await _httpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
+        try
+        {
+            var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
+            var mediaType = response.Content.Headers.ContentType?.MediaType;
+            if (mediaType is not null &&
+                (mediaType.Equals("text/html", StringComparison.OrdinalIgnoreCase) ||
+                 mediaType.Equals("application/xhtml+xml", StringComparison.OrdinalIgnoreCase) ||
+                 mediaType.Equals("application/json", StringComparison.OrdinalIgnoreCase) ||
+                 mediaType.Equals("application/xml", StringComparison.OrdinalIgnoreCase)))
+                throw new InvalidDataException($"Media host '{mediaUri.Host}' returned {mediaType} instead of an image.");
+
+            return new GalleryMediaResponse(stream, (int)response.StatusCode,
+                response.Content.Headers.ContentLength,
+                response.Content.Headers.ContentRange?.From,
+                response.Content.Headers.ContentRange?.Length,
+                response.Headers.ETag?.ToString(),
+                response.Content.Headers.LastModified,
+                () => { response.Dispose(); return ValueTask.CompletedTask; });
+        }
+        catch { response.Dispose(); throw; }
+    }
+
+    public Task<string> DownloadResumableAsync(
+        GalleryPost post, string destinationDirectory, IProgress<GalleryDownloadProgress>? progress,
+        CancellationToken cancellationToken = default) =>
+        new ResumableMediaTransferService().DownloadAsync(this, post, destinationDirectory, progress, cancellationToken);
 
     public async Task<GallerySearchPage> SearchAsync(GallerySearchRequest request, CancellationToken cancellationToken = default)
     {
