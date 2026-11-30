@@ -364,11 +364,12 @@ public sealed partial class MainWindow : Window
     {
         GallerySearchProgressBar.IsVisible = isLoading;
         GallerySearchProgressBar.IsIndeterminate = isLoading;
-        GallerySearchButton.IsEnabled = !isLoading;
-        GalleryDownloadCurrentButton.IsEnabled = !isLoading;
-        GalleryDownloadAllButton.IsEnabled = !isLoading;
-        GalleryDownloadAllPagesButton.IsEnabled = !isLoading;
-        GalleryQueueResumeButton.IsEnabled = !isLoading && !_galleryDownloadRunning;
+        GallerySearchButton.IsEnabled = !isLoading && !_downloadAllRunning;
+        GalleryDownloadCurrentButton.IsEnabled = !isLoading && !_downloadAllRunning;
+        GalleryDownloadAllButton.IsEnabled = !isLoading && !_downloadAllRunning;
+        // Keep the button active during Download all's internal page transition so it can be paused.
+        GalleryDownloadAllPagesButton.IsEnabled = !isLoading || _downloadAllRunning;
+        GalleryQueueResumeButton.IsEnabled = !isLoading && !_galleryDownloadRunning && !_downloadAllRunning;
     }
 
     private void AddGalleryTag(string? rawTag, bool negative = false)
