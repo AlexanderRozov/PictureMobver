@@ -590,7 +590,7 @@ public sealed partial class MainWindow : Window
             if (_galleryPosts.Count > 0)
                 _ = LoadNextGalleryThumbnailBatchAsync();
         }
-        catch (OperationCanceledException) when (_downloadAllCancellation?.IsCancellationRequested == true)
+        catch (OperationCanceledException)
         {
             // Download all was paused or stopped; the pipeline will be resumed from the saved search.
         }
