@@ -267,11 +267,49 @@ public sealed partial class MainWindow : Window
         {
             var query = BuildGalleryQuery();
             var pages = new List<GallerySearchPage>(selectedProviders.Count);
+            var batchSize = (int)GalleryPageSizeSlider.Value;
+
             foreach (var provider in selectedProviders)
             {
-                GalleryStatusLabel.Text = $"Searching {provider.DisplayName} · page {_galleryPage}…";
-                pages.Add(await provider.SearchAsync(
-                    new GallerySearchRequest(query, _galleryPage, (int)GalleryPageSizeSlider.Value)));
+                if (_downloadAllNavigating)
+                {
+                    // The background Download all workflow intentionally advances one page at a time.
+                    GalleryStatusLabel.Text = $"Searching {provider.DisplayName} · page {_galleryPage}…";
+                    pages.Add(await provider.SearchAsync(
+                        new GallerySearchRequest(query, _galleryPage, batchSize)));
+                    continue;
+                }
+
+                // Normal gallery search loads every result page so the virtualized grid represents
+                // the complete search, not just the first 12-200 posts.
+                var allProviderPosts = new List<GalleryPost>();
+                GallerySearchPage? firstPage = null;
+                GallerySearchPage? lastPage = null;
+                var maxPages = Math.Max(1, (10_000 + batchSize - 1) / batchSize);
+
+                for (var pageNumber = 1; pageNumber <= maxPages; pageNumber++)
+                {
+                    GalleryStatusLabel.Text = $"Loading {provider.DisplayName} · page {pageNumber} · {allProviderPosts.Count:N0} posts…";
+                    var page = await provider.SearchAsync(new GallerySearchRequest(query, pageNumber, batchSize));
+                    firstPage ??= page;
+                    lastPage = page;
+                    allProviderPosts.AddRange(page.Posts);
+
+                    if (!page.HasMore)
+                        break;
+                }
+
+                var summaryPage = firstPage ?? new GallerySearchPage([], 1, false);
+                pages.Add(new GallerySearchPage(
+                    allProviderPosts
+                        .GroupBy(post => (post.SourceId, post.Id))
+                        .Select(group => group.First())
+                        .ToArray(),
+                    1,
+                    false,
+                    lastPage?.TotalCount ?? summaryPage.TotalCount,
+                    lastPage?.IsTotalCountExact ?? summaryPage.IsTotalCountExact,
+                    lastPage?.TotalPages ?? summaryPage.TotalPages));
             }
 
             _galleryThumbnailsCancellation?.Cancel();
@@ -322,12 +360,16 @@ public sealed partial class MainWindow : Window
                 : knownTotals.Length > 0
                     ? "Some source totals are estimates or unavailable"
                     : "Source totals unavailable";
-            GalleryPageLabel.Text = $"Page {_galleryPage}";
-            GalleryPageInput.Text = _galleryPage.ToString();
+            var completeGalleryLoaded = !_downloadAllNavigating;
+            GalleryPageLabel.Text = completeGalleryLoaded ? "All pages loaded" : $"Page {_galleryPage}";
+            GalleryPageInput.Text = completeGalleryLoaded ? "All" : _galleryPage.ToString();
             GalleryMetadataLabel.Text = $"{_galleryPosts.Count:N0} posts shown · {countSummary}\nQuery: {(string.IsNullOrWhiteSpace(query) ? "(all)" : query)}";
-            GalleryStatusLabel.Text = $"Page {_galleryPage} · {_galleryPosts.Count} results from {selectedProviders.Count} source(s)";
-            GalleryPreviousPageButton.IsEnabled = _galleryPage > 1;
-            GalleryNextPageButton.IsEnabled = _galleryHasMore;
+            GalleryStatusLabel.Text = completeGalleryLoaded
+                ? $"Loaded {_galleryPosts.Count:N0} results from {selectedProviders.Count} source(s)"
+                : $"Page {_galleryPage} · {_galleryPosts.Count} results from {selectedProviders.Count} source(s)";
+            GalleryPreviousPageButton.IsEnabled = !completeGalleryLoaded && _galleryPage > 1;
+            GalleryNextPageButton.IsEnabled = !completeGalleryLoaded && _galleryHasMore;
+            GalleryGoPageButton.IsEnabled = !completeGalleryLoaded;
             GalleryResultsList.SelectedIndex = _galleryPosts.Count > 0 ? 0 : -1;
             if (_galleryPosts.Count > 0) _ = LoadGalleryThumbnailsAsync(_galleryPosts.ToArray());
         }
@@ -339,6 +381,7 @@ public sealed partial class MainWindow : Window
             GalleryPageInput.Text = _galleryPage.ToString();
             GalleryPreviousPageButton.IsEnabled = _galleryPage > 1;
             GalleryNextPageButton.IsEnabled = _galleryHasMore;
+            GalleryGoPageButton.IsEnabled = true;
         }
         finally
         {
