@@ -945,6 +945,7 @@ public sealed partial class MainWindow : Window
     private async Task ShowGalleryPostAsync()
     {
         if (GalleryResultsList.SelectedItem is not GalleryPostPreview selected) return;
+        _galleryThumbnailBitmapCache.Touch(selected);
         var post = selected.Post;
         GallerySelectedPostLabel.Text = $"{post.SourceId} · Post #{post.Id}" + (post.Rating is null ? string.Empty : $" · Rating {post.Rating}");
         GalleryPreviewDetailsLabel.Text = $"{post.DimensionsText} · {post.FileExtension.ToUpperInvariant()} · {post.FileSizeText}";
