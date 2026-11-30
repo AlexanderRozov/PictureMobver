@@ -219,8 +219,9 @@ public sealed class GalleryImageViewerWindow : Window
                 throw new InvalidDataException("The viewer could not access the downloaded image buffer.");
             var encodedBytes = encodedSegment.Array;
             var encodedLength = checked((int)memory.Length);
-            var isGifOrWebp = post.FileExtension.Equals(".gif", StringComparison.OrdinalIgnoreCase) ||
-                              post.FileExtension.Equals(".webp", StringComparison.OrdinalIgnoreCase);
+            var extension = post.FileExtension.TrimStart('.');
+            var isGifOrWebp = extension.Equals("gif", StringComparison.OrdinalIgnoreCase) ||
+                              extension.Equals("webp", StringComparison.OrdinalIgnoreCase);
             AnimatedImageMetadata? animationMetadata = null;
             if (isGifOrWebp)
             {
@@ -235,7 +236,9 @@ public sealed class GalleryImageViewerWindow : Window
                     // that the installed Skia codec cannot inspect as animations.
                 }
             }
-            var isSupportedAnimation = animationMetadata is not null;
+            var isSupportedAnimation = animationMetadata is not null &&
+                (animationMetadata.Format.Equals("Gif", StringComparison.OrdinalIgnoreCase) ||
+                 animationMetadata.Format.Equals("Webp", StringComparison.OrdinalIgnoreCase));
 
             Bitmap bitmap;
             if (isSupportedAnimation)
