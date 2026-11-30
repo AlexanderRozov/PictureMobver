@@ -71,7 +71,7 @@ public sealed class DuplicateScanner : IDuplicateScanner
                         throw;
                     }
                     catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or
-                                                       ArgumentException)
+                                                       ArgumentException or InvalidDataException)
                     {
                         errors.Add(new DuplicateScanError(path, exception.Message));
                         Interlocked.Increment(ref failed);

@@ -242,9 +242,14 @@ public sealed class DuplicateFinderWindow : Window
             }
             else
             {
-                await _repository.SaveLastCompletedScanAsync(result);
+                if (_temporaryRoots.Count == 0)
+                    await _repository.SaveLastCompletedScanAsync(result);
+
                 RenderResults(result);
-                _status.Text = $"Completed · {result.Files.Count:N0} files · " +
+                _status.Text = (_temporaryRoots.Count == 0
+                               ? "Completed"
+                               : "One-time scan completed (results are session-only)") +
+                               $" · {result.Files.Count:N0} files · " +
                                $"{result.ExactGroups.Count:N0} exact groups · " +
                                $"{result.VisualGroups.Count:N0} visual groups · " +
                                $"{result.Errors.Count:N0} file errors · " +
