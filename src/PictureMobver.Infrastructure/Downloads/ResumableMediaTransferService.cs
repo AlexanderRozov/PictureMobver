@@ -16,7 +16,7 @@ public sealed class ResumableMediaTransferService
     private const long CheckpointIntervalBytes = 4L * 1024 * 1024;
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
-    private sealed record Checkpoint(
+    public sealed record Checkpoint(
         string SourceId,
         long PostId,
         string Url,
@@ -143,6 +143,9 @@ public sealed class ResumableMediaTransferService
                 post.SourceId, post.Id, mediaUri.AbsoluteUri,
                 response.EntityTag, response.LastModified, totalLength);
 
+            // Persist the validator before the first body byte. This also covers a hard
+            // process termination before the first periodic 4 MiB checkpoint.
+            await WriteCheckpointAsync(checkpointPath, currentCheckpoint, cancellationToken);
             var mode = append ? FileMode.Append : FileMode.Create;
             await using (var target = new FileStream(partPath, mode, FileAccess.Write, FileShare.Read,
                 BufferSize, FileOptions.Asynchronous | FileOptions.SequentialScan))
@@ -161,6 +164,7 @@ public sealed class ResumableMediaTransferService
                         if (received - lastCheckpoint >= CheckpointIntervalBytes)
                         {
                             await target.FlushAsync(cancellationToken);
+                            target.Flush(flushToDisk: true);
                             await WriteCheckpointAsync(checkpointPath, currentCheckpoint, cancellationToken);
                             lastCheckpoint = received;
                         }
@@ -172,12 +176,14 @@ public sealed class ResumableMediaTransferService
                     }
 
                     await target.FlushAsync(cancellationToken);
+                    target.Flush(flushToDisk: true);
                     await WriteCheckpointAsync(checkpointPath, currentCheckpoint, cancellationToken);
                 }
                 catch
                 {
                     // Flush the bytes already received before the worker releases the item.
                     await target.FlushAsync(CancellationToken.None);
+                    target.Flush(flushToDisk: true);
                     if (target.Length > 0 && HasValidator(currentCheckpoint))
                         await WriteCheckpointAsync(checkpointPath, currentCheckpoint, CancellationToken.None);
                     throw;
@@ -249,6 +255,7 @@ public sealed class ResumableMediaTransferService
         {
             await JsonSerializer.SerializeAsync(stream, checkpoint, JsonOptions, cancellationToken);
             await stream.FlushAsync(cancellationToken);
+            stream.Flush(flushToDisk: true);
         }
         File.Move(temporaryPath, path, overwrite: true);
     }
