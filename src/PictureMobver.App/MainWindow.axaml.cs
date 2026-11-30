@@ -396,6 +396,8 @@ public sealed partial class MainWindow : Window
             GalleryTagSuggestions.IsVisible = false;
         }
         RenderGallerySelectedTags();
+        if (GalleryResultsList.SelectedItem is GalleryPostPreview selected)
+            RenderGalleryPostTags(selected.Post);
     }
 
     private void RemoveGalleryTag(string tag, bool negative = false)
@@ -752,10 +754,10 @@ public sealed partial class MainWindow : Window
                     alreadyIncluded ? "#A7E3BC" : alreadyExcluded ? "#F0B8B8" : "#D8DDE7")),
                 BorderThickness = new Thickness(0),
                 CornerRadius = new CornerRadius(5),
-                ToolTip.Tip = alreadyIncluded
-                    ? $"Already included: {tag}"
-                    : alreadyExcluded ? $"Currently excluded: {tag}" : $"Add '{tag}' to included search tags"
             };
+            ToolTip.SetTip(chip, alreadyIncluded
+                ? $"Already included: {tag}"
+                : alreadyExcluded ? $"Currently excluded: {tag}" : $"Add '{tag}' to included search tags");
             chip.Click += (_, _) =>
             {
                 AddGalleryTag(tag);
