@@ -308,7 +308,8 @@ public sealed class DuplicateFinderWindow : Window
                                : "One-time scan completed (results are session-only)") +
                                $" · {result.Files.Count:N0} files · " +
                                $"{result.ExactGroups.Count:N0} exact groups · " +
-                               $"{result.VisualGroups.Count:N0} visual groups · " +
+                               $"{result.VisualGroups.Count:N0} visual groups " +
+                               $"(pHash ≤ {result.PHashDistanceThreshold}, dHash ≤ {result.DHashDistanceThreshold}) · " +
                                $"{result.Errors.Count:N0} file errors · " +
                                $"recoverable {FormatBytes(result.ExactGroups.Concat(result.VisualGroups).Sum(group => group.WastedBytes))}";
             }
