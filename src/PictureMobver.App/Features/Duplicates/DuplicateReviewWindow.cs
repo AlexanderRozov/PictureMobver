@@ -1,7 +1,6 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media.Imaging;
-using Avalonia.Platform;
 using Microsoft.VisualBasic.FileIO;
 using PictureMobver.Core.Duplicates;
 using SkiaSharp;
@@ -127,7 +126,7 @@ public sealed class DuplicateReviewWindow : Window
             var height = Math.Max(1, (int)Math.Round(decoded.Height * scale));
             using var thumbnail = decoded.Resize(
                 new SKImageInfo(width, height, SKColorType.Bgra8888, SKAlphaType.Premul),
-                SKFilterQuality.Medium);
+                new SKSamplingOptions(SKFilterMode.Linear, SKMipmapMode.Linear));
             if (thumbnail is null)
                 throw new InvalidDataException("Could not create thumbnail.");
 
@@ -172,7 +171,7 @@ public sealed class DuplicateReviewWindow : Window
             return;
         }
 
-        var remaining = _items.Length - selected.Length;
+        var remaining = _items.Count - selected.Length;
         if (remaining < 1)
         {
             _status.Text = "Safety rule: at least one file from this duplicate group must remain.";
