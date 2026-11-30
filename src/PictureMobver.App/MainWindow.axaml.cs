@@ -74,7 +74,9 @@ public sealed partial class MainWindow : Window
     private bool _galleryDownloadRunning;
     private readonly List<string> _gallerySelectedTags = [];
     private readonly List<string> _galleryExcludedTags = [];
-    private readonly ConcurrentDictionary<string, byte[]> _galleryThumbnailCache = new(StringComparer.OrdinalIgnoreCase);
+    // Byte-bounded LRU: only disposable thumbnail/preview bytes live here; user originals never do.
+    private readonly WeightedLruCache<string, byte[]> _galleryThumbnailCache =
+        new(128L * 1024 * 1024);
     private IReadOnlyList<GalleryPostPreview> _galleryThumbnailItems = [];
     private ScrollViewer? _galleryResultsScrollViewer;
     private int _galleryThumbnailNextIndex;
@@ -677,16 +679,22 @@ public sealed partial class MainWindow : Window
             .Skip(_galleryThumbnailNextIndex)
             .Take(GalleryThumbnailBatchSize)
             .ToArray();
-        _galleryThumbnailNextIndex += batch.Length;
-
+        var batchSettled = false;
         try
         {
             await LoadGalleryThumbnailsAsync(batch);
+            batchSettled = batch.All(item => item.Thumbnail is not null || item.ThumbnailFailed);
+            // Advance only after every item has either a thumbnail or a recorded terminal
+            // thumbnail failure. If the batch was cancelled, the next scroll retries it.
+            if (batchSettled)
+                _galleryThumbnailNextIndex += batch.Length;
         }
         finally
         {
             _galleryThumbnailBatchLoading = false;
         }
+
+        if (!batchSettled) return;
 
         // If the user is already near the bottom, keep a small prefetch buffer filled.
         if (_galleryResultsScrollViewer is not null &&
@@ -810,7 +818,7 @@ public sealed partial class MainWindow : Window
 
         foreach (var candidateUrl in thumbnailCandidates)
         {
-            if (_galleryThumbnailCache.TryGetValue(candidateUrl, out imageBytes))
+            if (_galleryThumbnailCache.TryGet(candidateUrl, out imageBytes))
                 break;
 
             try
@@ -830,8 +838,8 @@ public sealed partial class MainWindow : Window
                 _galleryQueue.ReportProviderRequestSuccess(sourceId);
 
                 // Bounded in-memory cache: used for back/forward navigation and by the large preview.
-                if (imageBytes.Length <= 512 * 1024 && _galleryThumbnailCache.Count < 400)
-                    _galleryThumbnailCache.TryAdd(candidateUrl, imageBytes);
+                if (imageBytes.Length <= 512 * 1024)
+                    _galleryThumbnailCache.Set(candidateUrl, imageBytes, imageBytes.Length);
                 break;
             }
             catch (OperationCanceledException) { throw; }
@@ -896,7 +904,7 @@ public sealed partial class MainWindow : Window
                     throw new InvalidDataException("The provider returned an invalid or non-HTTPS media URL.");
 
                 byte[] bytes;
-                if (_galleryThumbnailCache.TryGetValue(url, out var cachedBytes))
+                if (_galleryThumbnailCache.TryGet(url, out var cachedBytes))
                 {
                     bytes = cachedBytes;
                 }
@@ -908,8 +916,8 @@ public sealed partial class MainWindow : Window
                     bytes = await ReadGalleryImageBytesAsync(input, 32 * 1024 * 1024, token);
                     if (LooksLikeHtmlResponse(bytes))
                         throw new InvalidDataException("The server returned HTML instead of an image (possible hotlink protection or access challenge).");
-                    if (bytes.Length <= 512 * 1024 && _galleryThumbnailCache.Count < 400)
-                        _galleryThumbnailCache.TryAdd(url, bytes);
+                    if (bytes.Length <= 512 * 1024)
+                        _galleryThumbnailCache.Set(url, bytes, bytes.Length);
                 }
 
                 using var memory = new MemoryStream(bytes, writable: false);
