@@ -360,6 +360,9 @@ public sealed partial class MainWindow : Window
                          firstPageNumber <= GallerySearchSafetyPageLimit && !stopLoading;
                          firstPageNumber += GallerySearchPageConcurrency)
                     {
+                        if (_downloadAllRunning)
+                            _downloadAllCancellation?.Token.ThrowIfCancellationRequested();
+
                         var pageNumbers = Enumerable.Range(firstPageNumber, GallerySearchPageConcurrency)
                             .Where(pageNumber => pageNumber <= GallerySearchSafetyPageLimit)
                             .ToArray();
@@ -370,6 +373,8 @@ public sealed partial class MainWindow : Window
                             SearchGalleryPageWithRetriesAsync(
                                 provider, new GallerySearchRequest(activeQuery, pageNumber, batchSize)));
                         var pageBatch = await Task.WhenAll(pageTasks);
+                        if (_downloadAllRunning)
+                            _downloadAllCancellation?.Token.ThrowIfCancellationRequested();
 
                         for (var pageIndex = 0; pageIndex < pageBatch.Length; pageIndex++)
                         {
