@@ -383,11 +383,58 @@ public sealed class GalleryBrowserTests
             };
         }));
         using var provider = new Rule34GalleryProvider(client);
+        provider.SetCredentials("test-api-key", "12345");
 
         var page = await provider.SearchAsync(new GallerySearchRequest("cat", PageSize: 10));
 
         Assert.Equal("rule34", Assert.Single(page.Posts).SourceId);
         Assert.Contains("api.rule34.xxx/index.php", requestedUrl);
+        Assert.Contains("api_key=test-api-key", requestedUrl);
+        Assert.Contains("user_id=12345", requestedUrl);
+    }
+
+    [Fact]
+    public async Task Rule34Provider_DoesNotFallbackToBlockedHtmlAfterApi403()
+    {
+        var requestCount = 0;
+        using var client = new HttpClient(new StubHandler(_ =>
+        {
+            requestCount++;
+            return new HttpResponseMessage(HttpStatusCode.Forbidden)
+            {
+                Content = new StringContent("Forbidden")
+            };
+        }));
+        using var provider = new Rule34GalleryProvider(client);
+        provider.SetCredentials("valid-looking-key", "12345");
+
+        var error = await Assert.ThrowsAsync<HttpRequestException>(() =>
+            provider.SearchAsync(new GallerySearchRequest("cat")));
+
+        Assert.Equal(HttpStatusCode.Forbidden, error.StatusCode);
+        Assert.Contains("Rule34 rejected the API credentials", error.Message);
+        Assert.Equal(1, requestCount);
+    }
+
+    [Fact]
+    public async Task Rule34Provider_RequiresCredentialsBeforeMakingRequests()
+    {
+        var requestCount = 0;
+        using var client = new HttpClient(new StubHandler(_ =>
+        {
+            requestCount++;
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent("""{"post":[]}""", Encoding.UTF8, "application/json")
+            };
+        }));
+        using var provider = new Rule34GalleryProvider(client);
+
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            provider.SearchAsync(new GallerySearchRequest("cat")));
+
+        Assert.Contains("API credentials", error.Message);
+        Assert.Equal(0, requestCount);
     }
 
     [Fact]
@@ -598,18 +645,37 @@ public sealed class GalleryBrowserTests
         const string json = """
         [{"id":93,"file_url":"https://files.yande.re/image/93.jpg","preview_url":"https://files.yande.re/sample/93.jpg","tags":"landscape sky","width":1920,"height":1080,"file_size":7654,"rating":"s","file_ext":"jpg"}]
         """;
-        using var client = new HttpClient(new StubHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)
-        {
-            Content = new StringContent(json, Encoding.UTF8, "application/json")
-        }));
+        var directory = Path.Combine(Path.GetTempPath(), "PictureMobverTests", Guid.NewGuid().ToString("N"));
+        using var client = new HttpClient(new StubHandler(request =>
+            request.RequestUri!.AbsolutePath.EndsWith("/post.json", StringComparison.Ordinal)
+                ? new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent(json, Encoding.UTF8, "application/json")
+                }
+                : new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new ByteArrayContent([1, 2, 3, 4])
+                }));
         using var provider = new YandereGalleryProvider(client);
 
-        var page = await provider.SearchAsync(new GallerySearchRequest("landscape", PageSize: 10));
+        try
+        {
+            var page = await provider.SearchAsync(new GallerySearchRequest("landscape", PageSize: 10));
 
-        var post = Assert.Single(page.Posts);
-        Assert.Equal("yandere", post.SourceId);
-        Assert.Equal(93, post.Id);
-        Assert.Equal(new[] { "landscape", "sky" }, post.Tags);
+            var post = Assert.Single(page.Posts);
+            Assert.Equal("yandere", post.SourceId);
+            Assert.Equal(93, post.Id);
+            Assert.Equal(new[] { "landscape", "sky" }, post.Tags);
+            Assert.Equal(".jpg", post.FileExtension);
+
+            var downloadedPath = await provider.DownloadAsync(post, directory);
+            Assert.EndsWith("yandere_93.jpg", downloadedPath);
+            Assert.Equal(new byte[] { 1, 2, 3, 4 }, await File.ReadAllBytesAsync(downloadedPath));
+        }
+        finally
+        {
+            if (Directory.Exists(directory)) Directory.Delete(directory, recursive: true);
+        }
     }
 
     [Fact]
