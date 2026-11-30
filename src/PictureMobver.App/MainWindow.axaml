@@ -269,7 +269,7 @@
 
 	<!-- TAB 3: Download manager -->
 	<TabItem Header="Downloads">
-	  <Grid RowDefinitions="Auto,Auto,Auto,*,Auto" Margin="18">
+	  <Grid RowDefinitions="Auto,Auto,Auto,Auto,*,Auto" Margin="18">
 		<Grid ColumnDefinitions="*,Auto">
 		  <StackPanel Spacing="4"><TextBlock Text="DOWNLOAD MANAGER" FontSize="18" FontWeight="Bold"/><TextBlock Text="Persistent queue · per-file progress · live throughput" Foreground="#9299A6" FontSize="11"/></StackPanel>
 		  <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center"><TextBlock Text="UI" Foreground="#9299A6" VerticalAlignment="Center" FontSize="10"/><Slider x:Name="UiScaleDownloadsSlider" Minimum="0.8" Maximum="1.2" Value="1" Width="90"/></StackPanel>
@@ -291,8 +291,8 @@
 			<TextBlock x:Name="GalleryQueueProgressDetailLabel" Grid.Row="2" Text="No active file" Foreground="#9299A6" FontSize="10"/>
 		  </Grid>
 		</Border>
-		<ListBox Grid.Row="3" x:Name="GalleryQueueList" SelectionMode="Multiple" Background="#1C1F25" BorderThickness="0" FontSize="11"><ListBox.ItemTemplate><DataTemplate DataType="downloads:GalleryDownloadQueueItem"><TextBlock Text="{Binding DisplayLabel}" TextTrimming="CharacterEllipsis" Margin="8,5"/></DataTemplate></ListBox.ItemTemplate></ListBox>
-		<TextBlock Grid.Row="4" x:Name="GalleryQueueFooterLabel" Text="Queue is saved automatically and restored when the application starts." Foreground="#727B8A" FontSize="10" Margin="0,10,0,0"/>
+		<ListBox Grid.Row="4" x:Name="GalleryQueueList" SelectionMode="Multiple" Background="#1C1F25" BorderThickness="0" FontSize="11"><ListBox.ItemTemplate><DataTemplate DataType="downloads:GalleryDownloadQueueItem"><TextBlock Text="{Binding DisplayLabel}" TextTrimming="CharacterEllipsis" Margin="8,5"/></DataTemplate></ListBox.ItemTemplate></ListBox>
+		<TextBlock Grid.Row="5" x:Name="GalleryQueueFooterLabel" Text="Queue is saved automatically and restored when the application starts." Foreground="#727B8A" FontSize="10" Margin="0,10,0,0"/>
 	  </Grid>
 	</TabItem>
   </TabControl>
