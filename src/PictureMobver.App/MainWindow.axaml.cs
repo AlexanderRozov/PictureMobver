@@ -290,6 +290,8 @@ public sealed partial class MainWindow : Window
                 var seenPostIds = new HashSet<long>();
                 var cursorWindows = 0;
                 GallerySearchPage? summaryMetadataPage = null;
+                long estimatedCountAcrossWindows = 0;
+                var allWindowsHaveEstimatedCount = true;
                 var canUseGelbooruCursor = provider.SourceId.Equals("gelbooru", StringComparison.OrdinalIgnoreCase) &&
                     !query.Split(' ', StringSplitOptions.RemoveEmptyEntries)
                         .Any(term => term.StartsWith("id:", StringComparison.OrdinalIgnoreCase));
@@ -303,6 +305,7 @@ public sealed partial class MainWindow : Window
                 {
                     var chunkPosts = new List<GalleryPost>();
                     GallerySearchPage? lastPage = null;
+                    GallerySearchPage? windowFirstPage = null;
                     var stopLoading = false;
                     var reachedSafetyLimit = false;
                     string? earlyTerminationReason = null;
@@ -326,6 +329,7 @@ public sealed partial class MainWindow : Window
                         {
                             var page = pageBatch[pageIndex];
                             summaryMetadataPage ??= page;
+                            windowFirstPage ??= page;
                             lastPage = page;
 
                             foreach (var post in page.Posts)
@@ -368,6 +372,11 @@ public sealed partial class MainWindow : Window
                         (lastPage.HasMore ||
                          (lastPage.TotalPages.HasValue && lastPage.Page < lastPage.TotalPages.Value)))
                         reachedSafetyLimit = true;
+
+                    if (windowFirstPage is { IsTotalCountExact: false, TotalCount: long windowEstimate })
+                        estimatedCountAcrossWindows += windowEstimate;
+                    else if (windowFirstPage is { IsTotalCountExact: false })
+                        allWindowsHaveEstimatedCount = false;
 
                     if (reachedSafetyLimit)
                     {
@@ -417,13 +426,17 @@ public sealed partial class MainWindow : Window
                     break;
                 }
 
+                var hasExactTotal = summaryMetadataPage?.IsTotalCountExact == true;
+                var aggregateTotal = hasExactTotal
+                    ? summaryMetadataPage?.TotalCount
+                    : allWindowsHaveEstimatedCount ? estimatedCountAcrossWindows : null;
                 var summaryPage = new GallerySearchPage(
                     allProviderPosts.ToArray(),
                     1,
                     false,
-                    summaryMetadataPage?.TotalCount,
-                    summaryMetadataPage?.IsTotalCountExact ?? false,
-                    summaryMetadataPage?.TotalPages);
+                    aggregateTotal,
+                    hasExactTotal,
+                    null);
                 pages.Add(summaryPage);
             }
 
