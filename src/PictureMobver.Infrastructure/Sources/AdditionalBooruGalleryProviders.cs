@@ -338,32 +338,25 @@ public class GelbooruGalleryProvider : BooruGalleryProviderBase
         // The HTML site has a fixed 42-thumbnail page; keep that page boundary so
         // changing the UI page-size slider cannot create gaps or duplicate offsets.
         // Pagination offsets can provide an upper-bound estimate, not an exact result count.
-        long? estimatedCount = null;
-        var pagination = System.Text.RegularExpressions.Regex.Match(html,
-            "<div[^>]*class=[\"'][^\"']*pagination[^\"']*[\"'][^>]*>(?<content>.*?)</div>",
-            System.Text.RegularExpressions.RegexOptions.Singleline | System.Text.RegularExpressions.RegexOptions.IgnoreCase);
-        if (pagination.Success)
-        {
-            var offsets = System.Text.RegularExpressions.Regex.Matches(pagination.Groups["content"].Value,
-                @"[?&]pid=(?<offset>\d+)",
+        // Pagination markup differs between Gelbooru themes and can contain nested wrappers.
+        // Read page offsets from the whole HTML document rather than relying on one shallow div match.
+        var offsets = System.Text.RegularExpressions.Regex.Matches(
+                html, @"[?&]pid=(?<offset>\d+)",
                 System.Text.RegularExpressions.RegexOptions.IgnoreCase)
-                .Select(match => long.TryParse(match.Groups["offset"].Value, out var value) ? (long?)value : null)
-                .Where(value => value.HasValue)
-                .Select(value => value!.Value)
-                .ToArray();
-            if (offsets.Length > 0)
-                estimatedCount = offsets.Max() + htmlPageSize;
-        }
+            .Select(match => long.TryParse(match.Groups["offset"].Value, out var value) ? (long?)value : null)
+            .Where(value => value.HasValue)
+            .Select(value => value!.Value)
+            .Distinct()
+            .ToArray();
 
-        var estimatedPages = pagination.Success && estimatedCount.HasValue
+        long? estimatedCount = offsets.Length > 0
+            ? offsets.Max() + htmlPageSize
+            : null;
+        var estimatedPages = estimatedCount.HasValue
             ? Math.Max(1, (int)Math.Ceiling(estimatedCount.Value / (double)htmlPageSize))
             : (int?)null;
         var hasNextPage = results.Count >= htmlPageSize ||
-            (pagination.Success && System.Text.RegularExpressions.Regex.Matches(
-                pagination.Groups["content"].Value, @"[?&]pid=(?<offset>\d+)",
-                System.Text.RegularExpressions.RegexOptions.IgnoreCase)
-                .Select(match => long.TryParse(match.Groups["offset"].Value, out var value) ? (long?)value : null)
-                .Any(value => value.HasValue && value.Value > offset));
+            offsets.Any(value => value > offset);
         if (html.Contains("Just a moment", StringComparison.OrdinalIgnoreCase) ||
             html.Contains("cf-chl-", StringComparison.OrdinalIgnoreCase) ||
             html.Contains("Access denied", StringComparison.OrdinalIgnoreCase))
