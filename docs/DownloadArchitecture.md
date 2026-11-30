@@ -63,7 +63,9 @@ A future disk thumbnail cache should have its own quota and access-time index. I
 
 ## Scheduling and order
 
-The application-wide file-transfer ceiling remains three active downloads, regardless of how many providers are registered. Provider request budgets remain separate so search/thumbnail API traffic can be throttled independently.
+The persistent queue and the page-based "Download all" workflow both route Booru/Danbooru media through the same resumable transfer engine. Download all persists its current search/page session, skips completed output files (including reduced-quality sample files and gallery directories), and resumes a current .part file when the provider can validate a byte range. The two UI workflows are prevented from running simultaneously so they cannot race on the same output or partial file.
+
+The persistent queue's application-wide file-transfer ceiling remains three active downloads, regardless of how many providers are registered. Provider request budgets remain separate so search/thumbnail API traffic can be throttled independently. Download all retains its own per-source lane limits and adaptive back-off.
 
 Queue order is persisted:
 - Oldest first
