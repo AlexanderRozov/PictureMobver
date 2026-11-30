@@ -1342,7 +1342,6 @@ public sealed partial class MainWindow : Window
             ModeComboBox.IsKeyboardFocusWithin ||
             GalleryTagInput.IsKeyboardFocusWithin ||
             GallerySearchBox.IsKeyboardFocusWithin ||
-            GalleryPageInput.IsKeyboardFocusWithin ||
             GalleryDownloadStartPageInput.IsKeyboardFocusWithin ||
             GalleryDownloadImageLimitInput.IsKeyboardFocusWithin ||
             GalleryTagSuggestions.IsKeyboardFocusWithin)
