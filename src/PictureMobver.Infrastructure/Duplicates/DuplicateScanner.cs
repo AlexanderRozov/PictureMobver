@@ -115,7 +115,9 @@ public sealed class DuplicateScanner : IDuplicateScanner
             fileResults,
             exactGroups,
             visualGroups,
-            errors.OrderBy(error => error.Path, StringComparer.OrdinalIgnoreCase).ToArray());
+            errors.OrderBy(error => error.Path, StringComparer.OrdinalIgnoreCase).ToArray(),
+            options.PHashDistanceThreshold,
+            options.DHashDistanceThreshold);
     }
 
     private async Task<DuplicateFileRecord> TryGetCachedOrHashAsync(
