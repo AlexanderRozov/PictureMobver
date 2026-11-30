@@ -34,10 +34,10 @@ internal sealed class GalleryDownloadAllSession
 internal sealed partial class GalleryDownloadAllJsonContext : JsonSerializerContext { }
 
 /// <summary>
-/// "Download all": walks the search result page by page and uses bounded per-source lanes. Each post is
-/// retried independently; Booru/Danbooru providers use the shared resumable transfer engine. A pause or
-/// process restart reopens the saved page, skips completed outputs and resumes validated partial files.
-/// Per page it first waits for ~90% of previews, then opens the next page.
+/// "Download all" attaches bounded download workers to the live gallery discovery stream. Posts are
+/// queued as search pages arrive; thumbnail acquisition runs independently. A bounded channel applies
+/// backpressure, while per-source gates, retries and resumable checkpoints protect the remote services
+/// and local files. Resume restarts discovery from the beginning and skips completed outputs.
 /// </summary>
 public sealed partial class MainWindow
 {
@@ -329,8 +329,9 @@ public sealed partial class MainWindow
         _stopDownloadAllRequested = false;
         _downloadAllDiscoveryFailed = false;
         _galleryPage = 1;
-        _downloadAllSettings.Session = CaptureDownloadAllSession(active: true);
-        _downloadAllSettings.Session.Page = 1;
+        var activeSession = CaptureDownloadAllSession(active: true);
+        activeSession.Page = 1;
+        _downloadAllSettings.Session = activeSession;
         SaveDownloadAllSettings();
         GalleryDownloadAllProgressBar.IsIndeterminate = false;
         GalleryDownloadAllProgressBar.Value = 0;
