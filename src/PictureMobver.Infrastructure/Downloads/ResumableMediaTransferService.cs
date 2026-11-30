@@ -115,6 +115,9 @@ public sealed class ResumableMediaTransferService
                     continue;
                 }
 
+                if (response.StatusCode >= 400)
+                    throw new HttpRequestException($"Media range request failed with HTTP {response.StatusCode}.",
+                        null, (HttpStatusCode)response.StatusCode);
                 if (response.StatusCode != (int)HttpStatusCode.OK)
                     throw new HttpRequestException($"Unexpected HTTP status {response.StatusCode} for media range.");
 
@@ -209,13 +212,17 @@ public sealed class ResumableMediaTransferService
 
     private static bool ValidatorsMatch(Checkpoint checkpoint, GalleryMediaResponse response)
     {
-        if (!string.IsNullOrWhiteSpace(checkpoint.EntityTag))
+        if (IsStrongEntityTag(checkpoint.EntityTag))
             return string.Equals(checkpoint.EntityTag, response.EntityTag, StringComparison.Ordinal);
         return checkpoint.LastModified.HasValue && checkpoint.LastModified == response.LastModified;
     }
 
     private static bool HasValidator(Checkpoint checkpoint) =>
-        !string.IsNullOrWhiteSpace(checkpoint.EntityTag) || checkpoint.LastModified.HasValue;
+        IsStrongEntityTag(checkpoint.EntityTag) || checkpoint.LastModified.HasValue;
+
+    private static bool IsStrongEntityTag(string? entityTag) =>
+        !string.IsNullOrWhiteSpace(entityTag) &&
+        !entityTag.StartsWith("W/", StringComparison.OrdinalIgnoreCase);
 
     private static Task<string> FinalizeAsync(
         string partPath, string checkpointPath, string destination, long length,
