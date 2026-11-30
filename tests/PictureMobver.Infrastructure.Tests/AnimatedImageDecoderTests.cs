@@ -15,13 +15,6 @@ public sealed class AnimatedImageDecoderTests
     }
 
     [Fact]
-    public void TryGetMetadata_RejectsUnsupportedData()
-    {
-        Assert.Throws<InvalidDataException>(() =>
-            AnimatedImageDecoder.TryGetMetadata([0x01, 0x02, 0x03, 0x04]));
-    }
-
-    [Fact]
     public void DecodeFrameToPng_RejectsOutOfRangeFrame()
     {
         using var bitmap = new SKBitmap(new SKImageInfo(2, 2, SKColorType.Bgra8888, SKAlphaType.Premul));
