@@ -31,10 +31,10 @@ public sealed class WeightedLruCache<TKey, TValue> where TKey : notnull
     public void Set(TKey key, TValue value, long weight)
     {
         if (weight <= 0) throw new ArgumentOutOfRangeException(nameof(weight));
-        if (weight > _capacity) return;
         lock (_gate)
         {
             RemoveCore(key);
+            if (weight > _capacity) return;
             var entry = new Entry(value, weight);
             var node = _lru.AddFirst((key, entry));
             _map.Add(key, node);
