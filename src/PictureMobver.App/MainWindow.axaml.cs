@@ -823,6 +823,7 @@ public sealed partial class MainWindow : Window
         var seen = new HashSet<(string SourceId, long Id)>();
         var query = BuildGalleryQuery();
         var scanComplete = true;
+        var scanWarnings = new List<string>();
 
         GalleryDownloadAllButton.IsEnabled = false;
         try
@@ -833,8 +834,21 @@ public sealed partial class MainWindow : Window
                 {
                     if (imageLimit > 0 && allPosts.Count >= imageLimit) break;
                     GalleryStatusLabel.Text = $"Building list · {provider.DisplayName} · page {pageNumber} · {allPosts.Count:N0}/{(imageLimit == 0 ? "all" : imageLimit.ToString("N0"))} collected…";
-                    var page = await SearchGalleryPageWithRetriesAsync(
-                        provider, new GallerySearchRequest(query, pageNumber, pageSize));
+                    GallerySearchPage page;
+                    try
+                    {
+                        page = await SearchGalleryPageWithRetriesAsync(
+                            provider, new GallerySearchRequest(query, pageNumber, pageSize));
+                    }
+                    catch (Exception ex)
+                    {
+                        // Keep already collected complete pages. Stop this source at the failed
+                        // page rather than silently jumping over it or discarding the whole manifest.
+                        scanComplete = false;
+                        scanWarnings.Add($"{provider.DisplayName}, page {pageNumber}: {ex.Message}");
+                        break;
+                    }
+
                     foreach (var post in page.Posts)
                     {
                         if (seen.Add((post.SourceId, post.Id)))
@@ -865,7 +879,8 @@ public sealed partial class MainWindow : Window
                 .Select(group => $"{group.Key}: {group.Count():N0} unique")
                 .ToArray();
             var confirmation = await ShowGalleryQueueConfirmationAsync(
-                allPosts.Count, alreadyQueued, newCandidates, sourceBreakdown, startPage, maxPages, requestedPageLimit > 0, scanComplete);
+                allPosts.Count, alreadyQueued, newCandidates, sourceBreakdown, startPage, maxPages,
+                requestedPageLimit > 0, scanComplete, scanWarnings);
             if (!confirmation)
             {
                 GalleryStatusLabel.Text = $"List preview cancelled · {allPosts.Count:N0} collected · queue unchanged";
@@ -876,11 +891,13 @@ public sealed partial class MainWindow : Window
                 ? 0
                 : await _galleryQueue.EnqueueAsync(allPosts, _galleryDestination!);
             RefreshGalleryQueueView();
-            GalleryStatusLabel.Text = scanComplete
-                ? $"List added · {allPosts.Count:N0} unique · {alreadyQueued:N0} already queued · {added:N0} new · downloads not started"
-                : requestedPageLimit > 0
-                    ? $"Limited list added · {allPosts.Count:N0} unique · {added:N0} new · stopped at {maxPages:N0} pages per source"
-                    : $"Partial list added · {allPosts.Count:N0} unique · {alreadyQueued:N0} already queued · {added:N0} new · safety limit reached";
+            GalleryStatusLabel.Text = scanWarnings.Count > 0
+                ? $"Partial list added · {allPosts.Count:N0} unique · {added:N0} new · stopped at source page errors"
+                : scanComplete
+                    ? $"List added · {allPosts.Count:N0} unique · {alreadyQueued:N0} already queued · {added:N0} new · downloads not started"
+                    : requestedPageLimit > 0
+                        ? $"Limited list added · {allPosts.Count:N0} unique · {added:N0} new · stopped at {maxPages:N0} pages per source"
+                        : $"Partial list added · {allPosts.Count:N0} unique · {alreadyQueued:N0} already queued · {added:N0} new · safety limit reached";
             MainTabs.SelectedIndex = 2;
         }
         catch (Exception ex)
@@ -901,7 +918,8 @@ public sealed partial class MainWindow : Window
         int startPage,
         int maxPagesPerSource,
         bool userSelectedPageLimit,
-        bool scanComplete)
+        bool scanComplete,
+        IReadOnlyList<string> scanWarnings)
     {
         var dialog = new Window
         {
@@ -949,15 +967,28 @@ public sealed partial class MainWindow : Window
             TextWrapping = TextWrapping.Wrap
         });
         if (!scanComplete)
+        {
             content.Children.Add(new TextBlock
             {
-                Text = userSelectedPageLimit
-                    ? "The requested page limit was reached for at least one source. Results beyond this depth were not scanned."
-                    : "Warning: at least one source reached the safety limit. This list may be incomplete.",
+                Text = scanWarnings.Count > 0
+                    ? "One or more source pages could not be read after retries. Complete pages collected before the error are preserved; later pages for the affected source were not skipped."
+                    : userSelectedPageLimit
+                        ? "The requested page limit was reached for at least one source. Results beyond this depth were not scanned."
+                        : "Warning: at least one source reached the safety limit. This list may be incomplete.",
                 FontSize = 11,
                 Foreground = new SolidColorBrush(Color.Parse("#F0C080")),
                 TextWrapping = TextWrapping.Wrap
             });
+
+            foreach (var warning in scanWarnings.Take(5))
+                content.Children.Add(new TextBlock
+                {
+                    Text = warning,
+                    FontSize = 10,
+                    Foreground = new SolidColorBrush(Color.Parse("#D0A8A8")),
+                    TextWrapping = TextWrapping.Wrap
+                });
+        }
 
         var buttons = new StackPanel
         {
