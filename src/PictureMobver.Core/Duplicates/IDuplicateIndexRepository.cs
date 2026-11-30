@@ -11,4 +11,6 @@ public interface IDuplicateIndexRepository
     Task SaveCachedFilesAsync(
         IReadOnlyCollection<DuplicateFileRecord> files,
         CancellationToken cancellationToken = default);
+    Task<DuplicateScanResult?> LoadLastCompletedScanAsync(CancellationToken cancellationToken = default);
+    Task SaveLastCompletedScanAsync(DuplicateScanResult result, CancellationToken cancellationToken = default);
 }

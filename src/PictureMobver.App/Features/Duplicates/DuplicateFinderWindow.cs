@@ -142,6 +142,13 @@ public sealed class DuplicateFinderWindow : Window
             var roots = await _repository.GetPersistentRootsAsync();
             _persistentRoots.Clear();
             foreach (var root in roots) _persistentRoots.Add(root.Path);
+
+            var previousScan = await _repository.LoadLastCompletedScanAsync();
+            if (previousScan is not null)
+            {
+                RenderResults(previousScan);
+                _status.Text = $"Showing last completed scan from {previousScan.CompletedAtUtc.LocalDateTime:g}. Start a new scan when ready.";
+            }
         }
         catch (Exception exception)
         {
@@ -223,19 +230,26 @@ public sealed class DuplicateFinderWindow : Window
                 progress,
                 _scanCancellation.Token);
 
-            _results.Clear();
-            foreach (var group in result.ExactGroups) AddResultGroup("EXACT", group);
-            foreach (var group in result.VisualGroups) AddResultGroup("VISUAL", group);
-
-            _status.Text = $"Completed · {result.Files.Count:N0} files · " +
-                           $"{result.ExactGroups.Count:N0} exact groups · " +
-                           $"{result.VisualGroups.Count:N0} visual groups · " +
-                           $"{result.Errors.Count:N0} errors · " +
-                           $"recoverable {FormatBytes(result.ExactGroups.Concat(result.VisualGroups).Sum(group => group.WastedBytes))}";
-            foreach (var error in result.Errors.Take(20))
-                _results.Add($"[SCAN ERROR] {error.Path} — {error.Message}");
-            if (result.Errors.Count > 20)
-                _results.Add($"… and {result.Errors.Count - 20:N0} more scan errors.");
+            var selectedRoots = directories.Select(Path.GetFullPath)
+                .ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var unavailableRoot = result.Errors.Any(error => selectedRoots.Contains(Path.GetFullPath(error.Path)));
+            if (unavailableRoot)
+            {
+                _status.Text = "Scan incomplete: at least one selected folder was unavailable. " +
+                               "The last completed results were retained; accessible file hashes were cached.";
+                foreach (var error in result.Errors.Take(20))
+                    _results.Add($"[SCAN ERROR] {error.Path} — {error.Message}");
+            }
+            else
+            {
+                await _repository.SaveLastCompletedScanAsync(result);
+                RenderResults(result);
+                _status.Text = $"Completed · {result.Files.Count:N0} files · " +
+                               $"{result.ExactGroups.Count:N0} exact groups · " +
+                               $"{result.VisualGroups.Count:N0} visual groups · " +
+                               $"{result.Errors.Count:N0} file errors · " +
+                               $"recoverable {FormatBytes(result.ExactGroups.Concat(result.VisualGroups).Sum(group => group.WastedBytes))}";
+            }
         }
         catch (OperationCanceledException)
         {
@@ -251,6 +265,17 @@ public sealed class DuplicateFinderWindow : Window
             _scanCancellation = null;
             SetScanningState(false);
         }
+    }
+
+    private void RenderResults(DuplicateScanResult result)
+    {
+        _results.Clear();
+        foreach (var group in result.ExactGroups) AddResultGroup("EXACT", group);
+        foreach (var group in result.VisualGroups) AddResultGroup("VISUAL", group);
+        foreach (var error in result.Errors.Take(20))
+            _results.Add($"[SCAN ERROR] {error.Path} — {error.Message}");
+        if (result.Errors.Count > 20)
+            _results.Add($"… and {result.Errors.Count - 20:N0} more scan errors.");
     }
 
     private void AddResultGroup(string kind, DuplicateGroup group)

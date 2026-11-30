@@ -1,11 +1,12 @@
+using System.Text.Json;
 using Microsoft.Data.Sqlite;
 using PictureMobver.Core.Duplicates;
 
 namespace PictureMobver.Infrastructure.Duplicates;
 
 /// <summary>
-/// Stores persistent scan roots and reusable file hashes. Cached hashes are only
-/// reused when both file length and last-write timestamp match; ForceRescan bypasses them.
+/// Stores permanent roots, reusable file hashes, and the last completed result snapshot.
+/// Cached hashes are reused only when file length and last-write timestamp match.
 /// </summary>
 public sealed class SqliteDuplicateIndexRepository : IDuplicateIndexRepository
 {
@@ -32,8 +33,7 @@ public sealed class SqliteDuplicateIndexRepository : IDuplicateIndexRepository
         }.ToString();
     }
 
-    public async Task<IReadOnlyList<DuplicateRoot>> GetPersistentRootsAsync(
-        CancellationToken cancellationToken = default)
+    public async Task<IReadOnlyList<DuplicateRoot>> GetPersistentRootsAsync(CancellationToken cancellationToken = default)
     {
         await EnsureInitializedAsync(cancellationToken).ConfigureAwait(false);
         var roots = new List<DuplicateRoot>();
@@ -42,9 +42,7 @@ public sealed class SqliteDuplicateIndexRepository : IDuplicateIndexRepository
         command.CommandText = "SELECT path, added_at_utc FROM duplicate_roots ORDER BY path COLLATE NOCASE;";
         await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
         while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
-            roots.Add(new DuplicateRoot(
-                reader.GetString(0),
-                DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(1))));
+            roots.Add(new DuplicateRoot(reader.GetString(0), DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(1))));
         return roots;
     }
 
@@ -55,8 +53,7 @@ public sealed class SqliteDuplicateIndexRepository : IDuplicateIndexRepository
         await using var connection = await OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
         await using var command = connection.CreateCommand();
         command.CommandText = """
-            INSERT INTO duplicate_roots(path, added_at_utc)
-            VALUES($path, $added)
+            INSERT INTO duplicate_roots(path, added_at_utc) VALUES($path, $added)
             ON CONFLICT(path) DO NOTHING;
             """;
         command.Parameters.AddWithValue("$path", fullPath);
@@ -66,15 +63,13 @@ public sealed class SqliteDuplicateIndexRepository : IDuplicateIndexRepository
 
     public async Task RemovePersistentRootAsync(string path, CancellationToken cancellationToken = default)
     {
-        var fullPath = Path.GetFullPath(path);
         await EnsureInitializedAsync(cancellationToken).ConfigureAwait(false);
         await using var connection = await OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
         await using var command = connection.CreateCommand();
         command.CommandText = "DELETE FROM duplicate_roots WHERE path=$path;";
-        command.Parameters.AddWithValue("$path", fullPath);
+        command.Parameters.AddWithValue("$path", Path.GetFullPath(path));
         await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
-        // Hash rows are intentionally retained: another configured root may overlap this one,
-        // and deleting a root must never trigger destructive filesystem actions.
+        // Hash rows remain available to overlapping roots and are never tied to file deletion.
     }
 
     public async Task<DuplicateFileRecord?> GetCachedFileAsync(
@@ -95,18 +90,11 @@ public sealed class SqliteDuplicateIndexRepository : IDuplicateIndexRepository
         command.Parameters.AddWithValue("$version", HashVersion);
         await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
         if (!await reader.ReadAsync(cancellationToken).ConfigureAwait(false)) return null;
-
         return new DuplicateFileRecord(
-            Path.GetFullPath(path),
-            sizeBytes,
-            lastWriteTimeUtc,
-            reader.GetString(0),
+            Path.GetFullPath(path), sizeBytes, lastWriteTimeUtc, reader.GetString(0),
             reader.IsDBNull(1) ? null : Convert.ToUInt64(reader.GetString(1), 16),
             reader.IsDBNull(2) ? null : Convert.ToUInt64(reader.GetString(2), 16),
-            reader.GetInt32(3) != 0,
-            reader.GetInt32(4),
-            reader.GetInt32(5),
-            reader.GetString(6));
+            reader.GetInt32(3) != 0, reader.GetInt32(4), reader.GetInt32(5), reader.GetString(6));
     }
 
     public async Task SaveCachedFilesAsync(
@@ -129,19 +117,13 @@ public sealed class SqliteDuplicateIndexRepository : IDuplicateIndexRepository
                     INSERT INTO duplicate_file_hashes(
                         path, size_bytes, last_write_ticks, sha256, phash, dhash,
                         is_animated, width, height, format, hash_version)
-                    VALUES($path, $size, $ticks, $sha, $phash, $dhash,
-                           $animated, $width, $height, $format, $version)
+                    VALUES($path, $size, $ticks, $sha, $phash, $dhash, $animated,
+                           $width, $height, $format, $version)
                     ON CONFLICT(path) DO UPDATE SET
-                        size_bytes=excluded.size_bytes,
-                        last_write_ticks=excluded.last_write_ticks,
-                        sha256=excluded.sha256,
-                        phash=excluded.phash,
-                        dhash=excluded.dhash,
-                        is_animated=excluded.is_animated,
-                        width=excluded.width,
-                        height=excluded.height,
-                        format=excluded.format,
-                        hash_version=excluded.hash_version;
+                        size_bytes=excluded.size_bytes, last_write_ticks=excluded.last_write_ticks,
+                        sha256=excluded.sha256, phash=excluded.phash, dhash=excluded.dhash,
+                        is_animated=excluded.is_animated, width=excluded.width,
+                        height=excluded.height, format=excluded.format, hash_version=excluded.hash_version;
                     """;
                 command.Parameters.AddWithValue("$path", Path.GetFullPath(file.FullPath));
                 command.Parameters.AddWithValue("$size", file.SizeBytes);
@@ -156,13 +138,41 @@ public sealed class SqliteDuplicateIndexRepository : IDuplicateIndexRepository
                 command.Parameters.AddWithValue("$version", HashVersion);
                 await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
             }
-
             await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
         }
-        finally
+        finally { _gate.Release(); }
+    }
+
+    public async Task<DuplicateScanResult?> LoadLastCompletedScanAsync(CancellationToken cancellationToken = default)
+    {
+        await EnsureInitializedAsync(cancellationToken).ConfigureAwait(false);
+        await using var connection = await OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+        await using var command = connection.CreateCommand();
+        command.CommandText = "SELECT result_json FROM duplicate_last_scan WHERE id=1;";
+        var json = await command.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false) as string;
+        return string.IsNullOrWhiteSpace(json) ? null : JsonSerializer.Deserialize<DuplicateScanResult>(json);
+    }
+
+    public async Task SaveLastCompletedScanAsync(
+        DuplicateScanResult result,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(result);
+        var json = JsonSerializer.Serialize(result);
+        await EnsureInitializedAsync(cancellationToken).ConfigureAwait(false);
+        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
         {
-            _gate.Release();
+            await using var connection = await OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+            await using var command = connection.CreateCommand();
+            command.CommandText = """
+                INSERT INTO duplicate_last_scan(id, result_json) VALUES(1, $json)
+                ON CONFLICT(id) DO UPDATE SET result_json=excluded.result_json;
+                """;
+            command.Parameters.AddWithValue("$json", json);
+            await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
         }
+        finally { _gate.Release(); }
     }
 
     private async Task EnsureInitializedAsync(CancellationToken cancellationToken)
@@ -193,16 +203,16 @@ public sealed class SqliteDuplicateIndexRepository : IDuplicateIndexRepository
                     format TEXT NOT NULL,
                     hash_version INTEGER NOT NULL
                 );
-                CREATE INDEX IF NOT EXISTS ix_duplicate_hashes_sha256
-                    ON duplicate_file_hashes(sha256);
+                CREATE INDEX IF NOT EXISTS ix_duplicate_hashes_sha256 ON duplicate_file_hashes(sha256);
+                CREATE TABLE IF NOT EXISTS duplicate_last_scan (
+                    id INTEGER PRIMARY KEY CHECK(id=1),
+                    result_json TEXT NOT NULL
+                );
                 """;
             await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
             _initialized = true;
         }
-        finally
-        {
-            _gate.Release();
-        }
+        finally { _gate.Release(); }
     }
 
     private async Task<SqliteConnection> OpenConnectionAsync(CancellationToken cancellationToken)
