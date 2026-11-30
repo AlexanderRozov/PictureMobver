@@ -1,6 +1,7 @@
 using System.Collections.ObjectModel;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Platform.Storage;
 using PictureMobver.Core.Duplicates;
 using PictureMobver.Infrastructure.Duplicates;
