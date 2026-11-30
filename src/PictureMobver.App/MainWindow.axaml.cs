@@ -276,7 +276,7 @@ public sealed partial class MainWindow : Window
     private async Task SearchGalleryAsync(bool resetPage, int? fallbackPage = null)
     {
         if (_gallerySearchInProgress) return;
-        if (_downloadAllRunning && !_downloadAllNavigating)
+        if (_downloadAllRunning && !_downloadAllNavigating && _downloadAllDiscoveryChannel is null)
         {
             GalleryStatusLabel.Text = "Stop Download all before changing the search or page";
             return;
@@ -499,11 +499,6 @@ public sealed partial class MainWindow : Window
                 pages.Add(summaryPage);
             }
 
-            var mergedPosts = pages.SelectMany(page => page.Posts)
-                .Where(post => !GalleryPostTagFilter.IsExcludedByTags(post, _galleryExcludedTags))
-                .GroupBy(post => (post.SourceId, post.Id))
-                .Select(group => group.First())
-                .ToArray();
 
             _galleryHasMore = pages.Any(page => page.HasMore);
             GallerySourceStatsPanel.Children.Clear();
@@ -594,7 +589,7 @@ public sealed partial class MainWindow : Window
         GalleryDownloadCurrentButton.IsEnabled = !isLoading && !_downloadAllRunning;
         GalleryDownloadAllButton.IsEnabled = !isLoading && !_downloadAllRunning;
         // Keep the button active during Download all's internal page transition so it can be paused.
-        GalleryDownloadAllPagesButton.IsEnabled = !isLoading || _downloadAllRunning;
+        GalleryDownloadAllPagesButton.IsEnabled = !isLoading || _downloadAllRunning || _galleryPosts.Count > 0;
         GalleryQueueResumeButton.IsEnabled = !isLoading && !_galleryDownloadRunning && !_downloadAllRunning;
     }
 
