@@ -380,61 +380,67 @@ public class GelbooruGalleryProvider : BooruGalleryProviderBase
         IProgress<GalleryDownloadProgress>? progress,
         CancellationToken cancellationToken = default)
     {
-        var candidates = await ResolveOriginalMediaUrlsAsync(post, cancellationToken);
-        HttpRequestException? lastNotFound = null;
-        foreach (var candidate in candidates)
+        try
         {
-            var correctedPost = post with
-            {
-                FileUrl = candidate.AbsoluteUri,
-                FileExtension = Path.GetExtension(candidate.AbsolutePath) is { Length: > 1 } extension
-                    ? extension
-                    : post.FileExtension
-            };
-            try
-            {
-                return await base.DownloadWithProgressAsync(correctedPost, destinationDirectory, progress, cancellationToken);
-            }
-            catch (HttpRequestException ex) when (ex.StatusCode == HttpStatusCode.NotFound)
-            {
-                lastNotFound = ex;
-            }
+            return await base.DownloadWithProgressAsync(post, destinationDirectory, progress, cancellationToken);
         }
-
-        if (!string.IsNullOrWhiteSpace(post.SampleUrl) &&
-            Uri.TryCreate(post.SampleUrl, UriKind.Absolute, out var sampleUri) &&
-            sampleUri.Scheme == Uri.UriSchemeHttps &&
-            !candidates.Any(x => string.Equals(x.AbsoluteUri, sampleUri.AbsoluteUri, StringComparison.OrdinalIgnoreCase)))
+        catch (HttpRequestException ex) when (ex.StatusCode == HttpStatusCode.NotFound)
         {
-            var samplePost = post with
+            var candidates = await ResolveOriginalMediaUrlsAsync(post, cancellationToken);
+            HttpRequestException lastNotFound = ex;
+            foreach (var candidate in candidates)
             {
-                FileUrl = sampleUri.AbsoluteUri,
-                FileExtension = Path.GetExtension(sampleUri.AbsolutePath) is { Length: > 1 } sampleExtension
-                    ? sampleExtension
-                    : post.FileExtension,
-                IsSample = true
-            };
-            try
-            {
-                return await base.DownloadWithProgressAsync(samplePost, destinationDirectory, progress, cancellationToken);
+                var correctedPost = post with
+                {
+                    FileUrl = candidate.AbsoluteUri,
+                    FileExtension = Path.GetExtension(candidate.AbsolutePath) is { Length: > 1 } extension
+                        ? extension
+                        : post.FileExtension
+                };
+                try
+                {
+                    return await base.DownloadWithProgressAsync(correctedPost, destinationDirectory, progress, cancellationToken);
+                }
+                catch (HttpRequestException retryError) when (retryError.StatusCode == HttpStatusCode.NotFound)
+                {
+                    lastNotFound = retryError;
+                }
             }
-            catch (HttpRequestException ex) when (ex.StatusCode == HttpStatusCode.NotFound) { lastNotFound = ex; }
-        }
 
-        throw new HttpRequestException(
-            $"Gelbooru post #{post.Id}: all original media URLs and the sample returned 404. Indexed URL: {post.FileUrl}",
-            lastNotFound, HttpStatusCode.NotFound);
+            if (!string.IsNullOrWhiteSpace(post.SampleUrl) &&
+                Uri.TryCreate(post.SampleUrl, UriKind.Absolute, out var sampleUri) &&
+                sampleUri.Scheme == Uri.UriSchemeHttps &&
+                !string.Equals(sampleUri.AbsoluteUri, post.FileUrl, StringComparison.OrdinalIgnoreCase))
+            {
+                var samplePost = post with
+                {
+                    FileUrl = sampleUri.AbsoluteUri,
+                    FileExtension = Path.GetExtension(sampleUri.AbsolutePath) is { Length: > 1 } sampleExtension
+                        ? sampleExtension
+                        : post.FileExtension,
+                    IsSample = true
+                };
+                try
+                {
+                    return await base.DownloadWithProgressAsync(samplePost, destinationDirectory, progress, cancellationToken);
+                }
+                catch (HttpRequestException sampleError) when (sampleError.StatusCode == HttpStatusCode.NotFound)
+                {
+                    lastNotFound = sampleError;
+                }
+            }
+
+            throw new HttpRequestException(
+                $"Gelbooru post #{post.Id}: the indexed original, post-page candidates and sample returned 404. Indexed URL: {post.FileUrl}",
+                lastNotFound, HttpStatusCode.NotFound);
+        }
     }
 
-    /// <summary>Returns the indexed media URL followed by candidates discovered on the post page.</summary>
+    /// <summary>Returns alternative original-media URLs discovered on the post page after the indexed URL fails.</summary>
     public override async Task<IReadOnlyList<Uri>> ResolveOriginalMediaUrlsAsync(
         GalleryPost post, CancellationToken cancellationToken = default)
     {
         var candidates = new List<Uri>();
-        if (Uri.TryCreate(post.FileUrl, UriKind.Absolute, out var indexed) &&
-            indexed.Scheme == Uri.UriSchemeHttps)
-            candidates.Add(indexed);
-
         var detailHtml = await GetTextAsync(
             $"index.php?page=post&s=view&id={post.Id}", cancellationToken);
         var imageElement = System.Text.RegularExpressions.Regex.Match(detailHtml,
@@ -469,6 +475,7 @@ public class GelbooruGalleryProvider : BooruGalleryProviderBase
             var originalUrl = System.Net.WebUtility.HtmlDecode(value.Groups["url"].Value);
             if (!Uri.TryCreate(BaseUri, originalUrl, out var originalUri) ||
                 originalUri.Scheme != Uri.UriSchemeHttps ||
+                string.Equals(originalUri.AbsoluteUri, post.FileUrl, StringComparison.OrdinalIgnoreCase) ||
                 candidates.Any(x => string.Equals(x.AbsoluteUri, originalUri.AbsoluteUri, StringComparison.OrdinalIgnoreCase)))
                 continue;
             candidates.Add(originalUri);
