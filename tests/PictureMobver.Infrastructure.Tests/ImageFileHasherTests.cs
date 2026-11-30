@@ -84,4 +84,75 @@ public sealed class ImageFileHasherTests
         Assert.Equal(SKColors.Yellow, oriented.GetPixel(1, 1));
         Assert.Equal(SKColors.Green, oriented.GetPixel(2, 1));
     }
+
+    [Fact]
+    public async Task HashAsync_ExifRotatedJpeg_MatchesPhysicallyRotatedPixels()
+    {
+        var exifPath = Path.Combine(Path.GetTempPath(), $"duplicate-exif-{Guid.NewGuid():N}.jpg");
+        var rotatedPath = Path.Combine(Path.GetTempPath(), $"duplicate-rotated-{Guid.NewGuid():N}.jpg");
+        try
+        {
+            using var source = new SKBitmap(new SKImageInfo(80, 48, SKColorType.Bgra8888, SKAlphaType.Premul));
+            for (var y = 0; y < source.Height; y++)
+            for (var x = 0; x < source.Width; x++)
+            {
+                source.SetPixel(x, y, new SKColor(
+                    (byte)(x * 3),
+                    (byte)(y * 5),
+                    (byte)((x * 7 + y * 11) % 256)));
+            }
+            using (var canvas = new SKCanvas(source))
+            using (var paint = new SKPaint { Color = SKColors.Black })
+            {
+                canvas.DrawRect(new SKRect(8, 7, 24, 19), paint);
+                canvas.Flush();
+            }
+
+            var sourceJpeg = EncodeJpeg(source);
+            await File.WriteAllBytesAsync(exifPath, AddExifOrientation(sourceJpeg, 6));
+
+            using var physicallyRotated = ImageFileHasher.ApplyOrientation(source, SKEncodedOrigin.RightTop);
+            await File.WriteAllBytesAsync(rotatedPath, EncodeJpeg(physicallyRotated));
+
+            var hasher = new ImageFileHasher();
+            var exifHash = await hasher.HashAsync(exifPath);
+            var rotatedHash = await hasher.HashAsync(rotatedPath);
+
+            Assert.InRange(DuplicateMatcher.HammingDistance(exifHash.PHash!.Value, rotatedHash.PHash!.Value), 0, 8);
+            Assert.InRange(DuplicateMatcher.HammingDistance(exifHash.DHash!.Value, rotatedHash.DHash!.Value), 0, 10);
+        }
+        finally
+        {
+            if (File.Exists(exifPath)) File.Delete(exifPath);
+            if (File.Exists(rotatedPath)) File.Delete(rotatedPath);
+        }
+    }
+
+    private static byte[] EncodeJpeg(SKBitmap bitmap)
+    {
+        using var image = SKImage.FromBitmap(bitmap);
+        using var encoded = image.Encode(SKEncodedImageFormat.Jpeg, 95);
+        return encoded.ToArray();
+    }
+
+    private static byte[] AddExifOrientation(byte[] jpeg, ushort orientation)
+    {
+        // Minimal big-endian EXIF/TIFF APP1 segment with one Orientation tag (0x0112).
+        var payload = Convert.FromHexString("4578696600004D4D002A00000008000101120003000000010000000000000000");
+        payload[24] = (byte)(orientation >> 8);
+        payload[25] = (byte)orientation;
+
+        var segmentLength = payload.Length + 2;
+        var result = new byte[jpeg.Length + payload.Length + 4];
+        result[0] = jpeg[0];
+        result[1] = jpeg[1];
+        result[2] = 0xFF;
+        result[3] = 0xE1;
+        result[4] = (byte)(segmentLength >> 8);
+        result[5] = (byte)segmentLength;
+        Buffer.BlockCopy(payload, 0, result, 6, payload.Length);
+        Buffer.BlockCopy(jpeg, 2, result, 6 + payload.Length, jpeg.Length - 2);
+        return result;
+    }
+
 }
