@@ -187,6 +187,7 @@ public sealed partial class MainWindow : Window
         GalleryDownloadAllStopButton.Click += (_, _) => StopDownloadAll();
         GalleryQueuePauseButton.Click += (_, _) => PauseGalleryDownloads();
         GalleryQueueResumeButton.Click += async (_, _) => await ResumeGalleryDownloadsAsync();
+        GalleryQueueOrderComboBox.SelectionChanged += async (_, _) => await ChangeGalleryQueueOrderAsync();
         GalleryQueueRetryButton.Click += async (_, _) => await RetryFailedGalleryDownloadsAsync();
         GalleryQueueRemoveSelectedButton.Click += async (_, _) => await RemoveSelectedGalleryQueueItemsAsync();
         GalleryQueueClearCompletedButton.Click += async (_, _) => await ClearCompletedGalleryQueueItemsAsync();
@@ -1340,6 +1341,20 @@ public sealed partial class MainWindow : Window
         content.Children.Add(buttons);
         dialog.Content = new ScrollViewer { Content = content };
         return await dialog.ShowDialog<bool>(this);
+    }
+
+    private async Task ChangeGalleryQueueOrderAsync()
+    {
+        var order = GalleryQueueOrderComboBox.SelectedIndex switch
+        {
+            1 => GalleryDownloadOrder.NewestFirst,
+            2 => GalleryDownloadOrder.PostIdAscending,
+            3 => GalleryDownloadOrder.PostIdDescending,
+            _ => GalleryDownloadOrder.OldestFirst
+        };
+        await _galleryQueueInitialization;
+        await _galleryQueue.SetOrderAsync(order);
+        GalleryQueueFooterLabel.Text = $"Queue order saved · {GalleryQueueOrderComboBox.SelectedItem}";
     }
 
     private async Task ResumeGalleryDownloadsAsync()
