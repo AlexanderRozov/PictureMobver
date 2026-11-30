@@ -49,8 +49,10 @@ Thumbnail acquisition is a gallery-wide background pipeline, separate from tile 
 
 - Once search results are assembled, the app starts prefetching immediately and returns control to the UI.
 - The pipeline processes the complete result set in bounded batches of 80 with up to 8 concurrent requests; it does not wait for the user to scroll.
-- The search-scoped cancellation token is shared by batch loading and viewport restoration. Restoring visible tiles must never cancel the background prefetch.
+- The search-scoped cancellation token is created when a search starts and remains active after results are assembled. It is cancelled only when a newer search replaces the gallery or the window closes.
+- Batch loading and viewport restoration share that token. Restoring visible tiles must never cancel the background prefetch.
 - A generation guard prevents a previous search from advancing the new search's cursor or clearing its running state.
+- Progress counts each gallery item only once; restoring an LRU-evicted bitmap does not inflate the completed count.
 - The virtualized viewport controls only which decoded bitmaps should be resident. It is not the source of truth for whether a thumbnail should be fetched.
 - The 64 MiB compressed-byte cache and 128 MiB decoded-bitmap LRU continue to bound memory. Evicted tiles can be restored when they become visible.
 
