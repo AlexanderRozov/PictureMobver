@@ -36,6 +36,18 @@ public sealed class WeightedLruCacheTests
     }
 
     [Fact]
+    public void OversizedReplacementRemovesTheStaleCachedValue()
+    {
+        var cache = new WeightedLruCache<string, string>(capacity: 8);
+        cache.Set("same", "old", weight: 4);
+
+        cache.Set("same", "new", weight: 9);
+
+        Assert.False(cache.TryGet("same", out _));
+        Assert.Equal(0, cache.CurrentWeight);
+    }
+
+    [Fact]
     public void DoesNotCacheAnEntryLargerThanTheEntireBudget()
     {
         var cache = new WeightedLruCache<string, string>(capacity: 8);
