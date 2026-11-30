@@ -10,7 +10,7 @@ namespace PictureMobver.Infrastructure.Duplicates;
 /// </summary>
 public sealed class SqliteDuplicateIndexRepository : IDuplicateIndexRepository
 {
-    private const int HashVersion = 1;
+    private const int HashVersion = 2;
     private readonly string _connectionString;
     private readonly SemaphoreSlim _gate = new(1, 1);
     private bool _initialized;
