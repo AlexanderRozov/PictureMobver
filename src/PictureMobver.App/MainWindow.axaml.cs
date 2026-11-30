@@ -865,7 +865,7 @@ public sealed partial class MainWindow : Window
         var settled = Interlocked.Increment(ref _galleryThumbnailSettledCount);
         GallerySearchProgressBar.IsVisible = true;
         GallerySearchProgressBar.IsIndeterminate = false;
-        GallerySearchProgressBar.Value = total == 0 ? 100 : settled * 100d / total;
+        GallerySearchProgressBar.Value = total == 0 ? 100 : Math.Clamp(settled * 100d / total, 0d, 100d);
         GalleryStatusLabel.Text = $"Loading gallery thumbnails · {settled:N0}/{total:N0} settled";
     }
 
