@@ -21,6 +21,7 @@ using PictureMobver.Infrastructure.Imaging;
 using PictureMobver.Infrastructure.Caching;
 using PictureMobver.Infrastructure.Sources;
 using PictureMobver.App.Features.Retouch.Views;
+using PictureMobver.App.Features.Duplicates;
 
 namespace PictureMobver.App;
 
@@ -190,6 +191,7 @@ public sealed partial class MainWindow : Window
         UndoButton.Click += async (_, _) => await Undo();
         RetouchButton.Click += (_, _) => OpenRetouchWindow();
         RetouchSelectedButton.Click += (_, _) => OpenRetouchWindow();
+        DuplicateFinderButton.Click += (_, _) => OpenDuplicateFinderWindow();
         KeyDown += HandleWindowKeyDown;
         ImageList.SelectionChanged += async (_, _) =>
         {
@@ -201,6 +203,12 @@ public sealed partial class MainWindow : Window
         };
         UpdateControls();
         LoadDownloadAllSettings();
+    }
+
+    private void OpenDuplicateFinderWindow()
+    {
+        var window = new DuplicateFinderWindow();
+        window.Show(this);
     }
 
     private sealed record GallerySourceOption(string Id, string Name)
