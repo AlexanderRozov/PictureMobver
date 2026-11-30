@@ -1434,6 +1434,11 @@ public sealed partial class MainWindow : Window
 
     private async Task ResumeGalleryDownloadsAsync()
     {
+        if (_downloadAllRunning)
+        {
+            GalleryStatusLabel.Text = "Pause Download all before starting the persistent queue";
+            return;
+        }
         if (_gallerySearchInProgress) { GalleryStatusLabel.Text = "Wait until the gallery finishes loading before starting downloads"; return; }
         await _galleryQueueInitialization;
         if (_galleryDownloadRunning) return;
