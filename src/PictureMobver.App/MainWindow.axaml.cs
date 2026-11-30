@@ -288,12 +288,16 @@ public sealed partial class MainWindow : Window
                 const int maxGelbooruCursorWindows = 100;
                 var allProviderPosts = new List<GalleryPost>();
                 var seenPostIds = new HashSet<long>();
-                var activeQuery = query;
                 var cursorWindows = 0;
                 GallerySearchPage? summaryMetadataPage = null;
                 var canUseGelbooruCursor = provider.SourceId.Equals("gelbooru", StringComparison.OrdinalIgnoreCase) &&
                     !query.Split(' ', StringSplitOptions.RemoveEmptyEntries)
                         .Any(term => term.StartsWith("id:", StringComparison.OrdinalIgnoreCase));
+                var activeQuery = canUseGelbooruCursor
+                    ? $"{string.Join(' ', query.Split(' ', StringSplitOptions.RemoveEmptyEntries)
+                        .Where(term => !term.StartsWith("sort:", StringComparison.OrdinalIgnoreCase) &&
+                                       !term.StartsWith("order:", StringComparison.OrdinalIgnoreCase)))} sort:id:asc"
+                    : query;
 
                 while (true)
                 {
