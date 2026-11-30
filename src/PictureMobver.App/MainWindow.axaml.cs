@@ -287,6 +287,8 @@ public sealed partial class MainWindow : Window
             GalleryStatusLabel.Text = "Select at least one gallery source";
             return;
         }
+        if (!_downloadAllRunning)
+            _downloadAllSearchCancellationRequested = false;
         if (resetPage) _galleryPage = 1;
         _galleryThumbnailsCancellation?.Cancel();
         _galleryThumbnailsCancellation?.Dispose();
@@ -363,6 +365,8 @@ public sealed partial class MainWindow : Window
                          firstPageNumber <= providerPageLimit && !stopLoading;
                          firstPageNumber += GallerySearchPageConcurrency)
                     {
+                        if (_downloadAllSearchCancellationRequested)
+                            throw new OperationCanceledException();
                         if (_downloadAllRunning)
                             _downloadAllCancellation?.Token.ThrowIfCancellationRequested();
 
@@ -376,6 +380,8 @@ public sealed partial class MainWindow : Window
                             SearchGalleryPageWithRetriesAsync(
                                 provider, new GallerySearchRequest(activeQuery, pageNumber, batchSize)));
                         var pageBatch = await Task.WhenAll(pageTasks);
+                        if (_downloadAllSearchCancellationRequested)
+                            throw new OperationCanceledException();
                         if (_downloadAllRunning)
                             _downloadAllCancellation?.Token.ThrowIfCancellationRequested();
 
