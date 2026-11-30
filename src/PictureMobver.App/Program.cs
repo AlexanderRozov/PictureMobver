@@ -1,5 +1,4 @@
 using Avalonia;
-using Avalonia.Win32;
 
 namespace PictureMobver.App;
 
@@ -18,7 +17,7 @@ internal static class Program
             {
                 RenderingMode = new[]
                 {
-                    Win32RenderingMode.Software
+                    Win32RenderingMode.Vulkan
                 }
             })
             .WithInterFont()
