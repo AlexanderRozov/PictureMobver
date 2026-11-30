@@ -330,11 +330,13 @@ public sealed partial class MainWindow : Window
                 var imageCount = page.TotalCount.HasValue
                     ? $"{(page.IsTotalCountExact ? string.Empty : "≈")}{page.TotalCount.Value:N0} images"
                     : "image total unknown";
-                var pageCount = page.TotalPages.HasValue
-                    ? $"page {_galleryPage:N0} of {(page.IsTotalCountExact ? string.Empty : "≈")}{page.TotalPages.Value:N0}"
-                    : page.HasMore
-                        ? $"page {_galleryPage:N0} · more pages available, total unknown"
-                        : $"page {_galleryPage:N0} · last page reached, total unknown";
+                var pageCount = !_downloadAllNavigating
+                    ? $"{page.Posts.Count:N0} posts loaded"
+                    : page.TotalPages.HasValue
+                        ? $"page {_galleryPage:N0} of {(page.IsTotalCountExact ? string.Empty : "≈")}{page.TotalPages.Value:N0}"
+                        : page.HasMore
+                            ? $"page {_galleryPage:N0} · more pages available, total unknown"
+                            : $"page {_galleryPage:N0} · last page reached, total unknown";
                 var row = new Border
                 {
                     Background = new SolidColorBrush(Color.Parse("#202329")),
