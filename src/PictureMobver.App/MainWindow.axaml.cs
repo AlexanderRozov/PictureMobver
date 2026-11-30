@@ -483,8 +483,13 @@ public sealed partial class MainWindow : Window
                     var reachedGelbooruWindowBoundary =
                         chunkPosts.Count >= gelbooruSearchWindowLimit ||
                         (lastPage?.Page >= 200 && chunkPosts.Count > 0);
+                    var imageLimitReached = _downloadAllRunning &&
+                        _downloadAllImageLimit > 0 &&
+                        _downloadAllPipelineState is { } stateAtLimit &&
+                        Volatile.Read(ref stateAtLimit.Total) >= _downloadAllImageLimit;
                     var shouldContinueById = canUseGelbooruCursor &&
                         !(_downloadAllRunning && _downloadAllPageLimit > 0) &&
+                        !imageLimitReached &&
                         reachedGelbooruWindowBoundary &&
                         minPostId > 0 &&
                         cursorWindows < maxGelbooruCursorWindows;
