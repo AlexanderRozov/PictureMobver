@@ -43,6 +43,9 @@ public sealed class SqliteDuplicateIndexRepositoryTests
             var restored = await repository.LoadLastCompletedScanAsync();
             Assert.NotNull(restored);
             Assert.Equal(file.FullPath, Assert.Single(restored.Files).FullPath);
+
+            await repository.ClearLastCompletedScanAsync();
+            Assert.Null(await repository.LoadLastCompletedScanAsync());
         }
         finally
         {
