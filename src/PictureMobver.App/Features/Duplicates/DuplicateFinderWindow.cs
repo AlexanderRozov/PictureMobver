@@ -15,6 +15,7 @@ public sealed class DuplicateFinderWindow : Window
     private readonly ObservableCollection<string> _persistentRoots = [];
     private readonly ObservableCollection<string> _temporaryRoots = [];
     private readonly ObservableCollection<string> _results = [];
+    private readonly List<Button> _rootManagementButtons = [];
     private readonly ListBox _persistentList;
     private readonly ListBox _temporaryList;
     private readonly ListBox _resultsList;
@@ -105,7 +106,7 @@ public sealed class DuplicateFinderWindow : Window
     private static ListBox CreateList(ObservableCollection<string> items) =>
         new() { ItemsSource = items, SelectionMode = SelectionMode.Single, MinHeight = 100 };
 
-    private static Border BuildRootPanel(
+    private Border BuildRootPanel(
         string title,
         ListBox list,
         params (string Label, Func<Task> Action)[] actions)
@@ -123,6 +124,7 @@ public sealed class DuplicateFinderWindow : Window
         {
             var button = new Button { Content = label, MinHeight = 30 };
             button.Click += async (_, _) => await action();
+            _rootManagementButtons.Add(button);
             buttons.Children.Add(button);
         }
         panel.Children.Add(buttons);
@@ -305,6 +307,7 @@ public sealed class DuplicateFinderWindow : Window
         _cancelButton.IsEnabled = scanning;
         _persistentList.IsEnabled = !scanning;
         _temporaryList.IsEnabled = !scanning;
+        foreach (var button in _rootManagementButtons) button.IsEnabled = !scanning;
     }
 
     private static string FormatBytes(long bytes)
