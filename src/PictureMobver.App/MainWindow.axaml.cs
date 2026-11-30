@@ -275,8 +275,8 @@ public sealed partial class MainWindow : Window
                 {
                     // The background Download all workflow intentionally advances one page at a time.
                     GalleryStatusLabel.Text = $"Searching {provider.DisplayName} · page {_galleryPage}…";
-                    pages.Add(await provider.SearchAsync(
-                        new GallerySearchRequest(query, _galleryPage, batchSize)));
+                    pages.Add(await SearchGalleryPageWithRetriesAsync(
+                        provider, new GallerySearchRequest(query, _galleryPage, batchSize)));
                     continue;
                 }
 
@@ -290,7 +290,8 @@ public sealed partial class MainWindow : Window
                 for (var pageNumber = 1; pageNumber <= maxPages; pageNumber++)
                 {
                     GalleryStatusLabel.Text = $"Loading {provider.DisplayName} · page {pageNumber} · {allProviderPosts.Count:N0} posts…";
-                    var page = await provider.SearchAsync(new GallerySearchRequest(query, pageNumber, batchSize));
+                    var page = await SearchGalleryPageWithRetriesAsync(
+                        provider, new GallerySearchRequest(query, pageNumber, batchSize));
                     firstPage ??= page;
                     lastPage = page;
                     allProviderPosts.AddRange(page.Posts);
