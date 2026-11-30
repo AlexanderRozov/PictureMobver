@@ -427,8 +427,12 @@ public sealed partial class MainWindow : Window
                 : knownTotals.Length > 0
                     ? "Some source totals are estimates or unavailable"
                     : "Source totals unavailable";
-            var completeGalleryLoaded = !_downloadAllNavigating;
-            GalleryPageLabel.Text = completeGalleryLoaded ? "All pages loaded" : $"Page {_galleryPage}";
+            var completeGalleryLoaded = !_downloadAllNavigating && incompleteSources.Count == 0;
+            GalleryPageLabel.Text = completeGalleryLoaded
+                ? "All pages loaded"
+                : incompleteSources.Count > 0
+                    ? "Partial results · safety limit reached"
+                    : $"Page {_galleryPage}";
             GalleryMetadataLabel.Text = $"{_galleryPosts.Count:N0} posts shown · {countSummary}\nQuery: {(string.IsNullOrWhiteSpace(query) ? "(all)" : query)}";
             GalleryStatusLabel.Text = completeGalleryLoaded
                 ? $"Loaded {_galleryPosts.Count:N0} results from {selectedProviders.Count} source(s)"
