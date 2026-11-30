@@ -46,7 +46,7 @@
 				</DataTemplate>
 			  </ListBox.ItemTemplate>
 			</ListBox>
-			<StackPanel Grid.Row="10" Spacing="5" Margin="4,10,4,2">
+			<StackPanel Grid.Row="4" Spacing="5" Margin="4,10,4,2">
 			  <TextBlock x:Name="QueueLabel" Text="0 images" Foreground="#AAB0BC"/>
 			  <StackPanel Orientation="Horizontal" Spacing="8">
 				<TextBlock Text="List size" Foreground="#9299A6" VerticalAlignment="Center" FontSize="10"/>
@@ -135,9 +135,9 @@
               <TextBox x:Name="GalleryNegativeTagInput" Watermark="Exclude tag (e.g. watermark)" MinHeight="36"/>
               <Button Grid.Column="1" x:Name="GalleryAddNegativeTagButton" Content="Add" MinWidth="54"/>
             </Grid>
-            <ListBox Grid.Row="10" x:Name="GalleryNegativeTagSuggestions" MaxHeight="100" Background="#15171B"
+            <ListBox Grid.Row="4" x:Name="GalleryNegativeTagSuggestions" MaxHeight="100" Background="#15171B"
                      BorderThickness="0" IsVisible="False"/>
-            <StackPanel Grid.Row="10" Spacing="5" Margin="2,8,2,8">
+            <StackPanel Grid.Row="5" Spacing="5" Margin="2,8,2,8">
               <TextBlock Text="Include · all tags required" Foreground="#9299A6" FontSize="10"/>
               <WrapPanel x:Name="GallerySelectedTags" Orientation="Horizontal"/>
               <TextBlock Text="Exclude · any matching tag removes the post" Foreground="#D58A8A" FontSize="10" Margin="0,5,0,0"/>
@@ -147,8 +147,8 @@
               <TextBlock Text="Use ~tag for OR groups, rating:safe, order:score, id:123. Exclusions can be added above."
                          Foreground="#727B8A" FontSize="9" TextWrapping="Wrap"/>
             </StackPanel>
-            <Button Grid.Row="10" x:Name="GallerySearchButton" Content="Search" HorizontalAlignment="Stretch" MinHeight="38"/>
-            <StackPanel Grid.Row="10" Spacing="7" Margin="2,10,2,2">
+            <Button Grid.Row="6" x:Name="GallerySearchButton" Content="Search" HorizontalAlignment="Stretch" MinHeight="38"/>
+            <StackPanel Grid.Row="8" Spacing="7" Margin="2,10,2,2">
               <TextBlock x:Name="GalleryMetadataLabel" Text="Results: 0 posts" Foreground="#AAB0BC"
                          FontSize="11" TextWrapping="Wrap" MaxHeight="48"/>
               <Border Background="#15171B" CornerRadius="5" Padding="7" MaxHeight="118">
@@ -291,7 +291,7 @@
 		  </Grid>
 		</Border>
 		<ListBox Grid.Row="3" x:Name="GalleryQueueList" SelectionMode="Multiple" Background="#1C1F25" BorderThickness="0" FontSize="11"><ListBox.ItemTemplate><DataTemplate DataType="downloads:GalleryDownloadQueueItem"><TextBlock Text="{Binding DisplayLabel}" TextTrimming="CharacterEllipsis" Margin="8,5"/></DataTemplate></ListBox.ItemTemplate></ListBox>
-		<TextBlock Grid.Row="10" x:Name="GalleryQueueFooterLabel" Text="Queue is saved automatically and restored when the application starts." Foreground="#727B8A" FontSize="10" Margin="0,10,0,0"/>
+		<TextBlock Grid.Row="4" x:Name="GalleryQueueFooterLabel" Text="Queue is saved automatically and restored when the application starts." Foreground="#727B8A" FontSize="10" Margin="0,10,0,0"/>
 	  </Grid>
 	</TabItem>
   </TabControl>
