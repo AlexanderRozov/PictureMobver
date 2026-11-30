@@ -20,12 +20,15 @@ public static class AnimatedImageDecoder
     private const int MaximumFrameCount = 1000;
     private const long MaximumDecodedFrameBytes = 256L * 1024 * 1024;
 
-    public static AnimatedImageMetadata? TryGetMetadata(byte[] encodedImage)
-    {
-        ArgumentNullException.ThrowIfNull(encodedImage);
-        if (encodedImage.Length == 0) return null;
+    public static AnimatedImageMetadata? TryGetMetadata(byte[] encodedImage) =>
+        TryGetMetadata(encodedImage, encodedImage?.Length ?? 0);
 
-        using var codec = CreateCodec(encodedImage);
+    public static AnimatedImageMetadata? TryGetMetadata(byte[] encodedImage, int encodedLength)
+    {
+        ValidateBuffer(encodedImage, encodedLength);
+        if (encodedLength == 0) return null;
+
+        using var codec = CreateCodec(encodedImage, encodedLength);
         var frameCount = codec.FrameCount;
         if (frameCount <= 1) return null;
         if (frameCount > MaximumFrameCount)
@@ -51,12 +54,15 @@ public static class AnimatedImageDecoder
             frames);
     }
 
-    public static byte[] DecodeFrameToPng(byte[] encodedImage, int frameIndex)
-    {
-        ArgumentNullException.ThrowIfNull(encodedImage);
-        if (encodedImage.Length == 0) throw new InvalidDataException("The encoded image is empty.");
+    public static byte[] DecodeFrameToPng(byte[] encodedImage, int frameIndex) =>
+        DecodeFrameToPng(encodedImage, encodedImage?.Length ?? 0, frameIndex);
 
-        using var codec = CreateCodec(encodedImage);
+    public static byte[] DecodeFrameToPng(byte[] encodedImage, int encodedLength, int frameIndex)
+    {
+        ValidateBuffer(encodedImage, encodedLength);
+        if (encodedLength == 0) throw new InvalidDataException("The encoded image is empty.");
+
+        using var codec = CreateCodec(encodedImage, encodedLength);
         if (frameIndex < 0 || frameIndex >= codec.FrameCount)
             throw new ArgumentOutOfRangeException(nameof(frameIndex));
 
@@ -83,11 +89,18 @@ public static class AnimatedImageDecoder
         return png.ToArray();
     }
 
-    private static SKCodec CreateCodec(byte[] encodedImage)
+    private static SKCodec CreateCodec(byte[] encodedImage, int encodedLength)
     {
-        var stream = new MemoryStream(encodedImage, writable: false);
+        var stream = new MemoryStream(encodedImage, 0, encodedLength, writable: false);
         return SKCodec.Create(stream)
             ?? throw new InvalidDataException("The image format is not supported by the Skia decoder.");
+    }
+
+    private static void ValidateBuffer(byte[] encodedImage, int encodedLength)
+    {
+        ArgumentNullException.ThrowIfNull(encodedImage);
+        if (encodedLength < 0 || encodedLength > encodedImage.Length)
+            throw new ArgumentOutOfRangeException(nameof(encodedLength));
     }
 
     private static void ValidateDimensions(int width, int height)
