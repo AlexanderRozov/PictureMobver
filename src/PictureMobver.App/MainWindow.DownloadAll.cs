@@ -33,10 +33,10 @@ internal sealed class GalleryDownloadAllSession
 internal sealed partial class GalleryDownloadAllJsonContext : JsonSerializerContext { }
 
 /// <summary>
-/// "Download all": walks the search result page by page and downloads image after image, strictly one at a
-/// time (no queue, no slots). Per image: up to 5 attempts one second apart, then on to the next image; an
-/// image that still failed gets a red frame and a line in download-all-failed.log. Per page it first waits
-/// for ~90% of the previews, then opens the next page. A rerun skips files that are already on disk.
+/// "Download all": walks the search result page by page and uses bounded per-source lanes. Each post is
+/// retried independently; Booru/Danbooru providers use the shared resumable transfer engine. A pause or
+/// process restart reopens the saved page, skips completed outputs and resumes validated partial files.
+/// Per page it first waits for ~90% of previews, then opens the next page.
 /// </summary>
 public sealed partial class MainWindow
 {
@@ -278,6 +278,11 @@ public sealed partial class MainWindow
 
     private async Task RunDownloadAllAsync()
     {
+        if (_galleryDownloadRunning)
+        {
+            GalleryStatusLabel.Text = "Pause the persistent queue before starting Download all";
+            return;
+        }
         if (_gallerySearchInProgress)
         {
             GalleryStatusLabel.Text = "Wait until all gallery pages are loaded before starting Download all";
@@ -461,7 +466,7 @@ public sealed partial class MainWindow
         var stems = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         try
         {
-            foreach (var path in Directory.EnumerateFiles(directory))
+            foreach (var path in Directory.EnumerateFileSystemEntries(directory))
                 stems.Add(Path.GetFileNameWithoutExtension(path));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
@@ -494,7 +499,9 @@ public sealed partial class MainWindow
         var pending = new List<int>(items.Length);
         for (var i = 0; i < items.Length; i++)
         {
-            if (existing.Contains($"{items[i].Post.SourceId}_{items[i].Post.Id}"))
+            var postStem = $"{items[i].Post.SourceId}_{items[i].Post.Id}";
+            if (existing.Contains(postStem) ||
+                existing.Contains(postStem + GalleryFileNaming.SampleSuffix))
             {
                 items[i].SetDownloadState(GalleryDownloadState.Done, message: "Already downloaded");
                 state.Skipped++;

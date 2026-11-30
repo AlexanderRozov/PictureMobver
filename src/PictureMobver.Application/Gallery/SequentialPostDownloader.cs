@@ -50,9 +50,12 @@ public sealed class SequentialPostDownloader(
             {
                 var path = provider is IGallerySingleImageProvider singleImage
                     ? await singleImage.DownloadSingleImageAsync(post, destinationDirectory, attemptCancellation.Token)
-                    : provider is IGalleryProgressSourceProvider progressProvider
-                        ? await progressProvider.DownloadWithProgressAsync(post, destinationDirectory, transferProgress, attemptCancellation.Token)
-                        : await provider.DownloadAsync(post, destinationDirectory, attemptCancellation.Token);
+                    : provider is IResumableGalleryDownloadProvider resumableProvider &&
+                      resumableProvider.SupportsResumableTransfer
+                        ? await resumableProvider.DownloadResumableAsync(post, destinationDirectory, transferProgress, attemptCancellation.Token)
+                        : provider is IGalleryProgressSourceProvider progressProvider
+                            ? await progressProvider.DownloadWithProgressAsync(post, destinationDirectory, transferProgress, attemptCancellation.Token)
+                            : await provider.DownloadAsync(post, destinationDirectory, attemptCancellation.Token);
                 return new PostDownloadResult(true, path, attempt, null);
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)

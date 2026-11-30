@@ -1,13 +1,15 @@
 using System.Collections.Concurrent;
 using System.Net;
+using System.Net.Http.Headers;
 using System.Text.Json;
 using PictureMobver.Core.Abstractions;
 using PictureMobver.Core.Models;
+using PictureMobver.Infrastructure.Downloads;
 
 namespace PictureMobver.Infrastructure.Sources;
 
 /// <summary>Common HTTP and media handling for booru APIs with provider-specific JSON contracts.</summary>
-public abstract class BooruGalleryProviderBase : IGalleryProgressSourceProvider, IDisposable
+public abstract class BooruGalleryProviderBase : IGalleryProgressSourceProvider, IResumableGalleryDownloadProvider, IDisposable
 {
     private readonly HttpClient _client;
     private readonly bool _ownsClient;
@@ -39,6 +41,64 @@ public abstract class BooruGalleryProviderBase : IGalleryProgressSourceProvider,
 
     public string SourceId { get; }
     public string DisplayName { get; }
+    public virtual bool SupportsResumableTransfer => true;
+
+    public virtual string GetDownloadFileName(GalleryPost post)
+    {
+        var extension = post.FileExtension?.Trim().ToLowerInvariant() ?? string.Empty;
+        if (!extension.StartsWith(".", StringComparison.Ordinal)) extension = "." + extension;
+        if (extension.Length is < 2 or > 12 || !extension[1..].All(char.IsAsciiLetterOrDigit))
+            extension = ".jpg";
+        var sampleSuffix = post.IsSample ? GalleryFileNaming.SampleSuffix : string.Empty;
+        return $"{SourceId}_{post.Id}{sampleSuffix}{extension}";
+    }
+
+    public virtual async Task<GalleryMediaResponse> OpenDownloadAsync(
+        Uri mediaUri, long offset, string? entityTag, DateTimeOffset? lastModified,
+        CancellationToken cancellationToken = default)
+    {
+        if (!mediaUri.IsAbsoluteUri || mediaUri.Scheme != Uri.UriSchemeHttps)
+            throw new InvalidOperationException("Only HTTPS media URLs are allowed.");
+        await BeforeRequestAsync(cancellationToken);
+        using var request = new HttpRequestMessage(HttpMethod.Get, mediaUri);
+        request.Headers.Accept.ParseAdd("image/avif,image/webp,image/apng,image/*,*/*;q=0.8");
+        if (offset > 0)
+        {
+            request.Headers.Range = new RangeHeaderValue(offset, null);
+            if (!string.IsNullOrWhiteSpace(entityTag) &&
+                !entityTag.StartsWith("W/", StringComparison.OrdinalIgnoreCase))
+                request.Headers.IfRange = new RangeConditionHeaderValue(EntityTagHeaderValue.Parse(entityTag));
+            else if (lastModified.HasValue)
+                request.Headers.IfRange = new RangeConditionHeaderValue(lastModified.Value);
+        }
+        ConfigureRequest(request);
+        var response = await _client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
+        try
+        {
+            var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
+            var mediaType = response.Content.Headers.ContentType?.MediaType;
+            if (response.IsSuccessStatusCode && mediaType is not null &&
+                (mediaType.Equals("text/html", StringComparison.OrdinalIgnoreCase) ||
+                 mediaType.Equals("application/xhtml+xml", StringComparison.OrdinalIgnoreCase) ||
+                 mediaType.Equals("application/json", StringComparison.OrdinalIgnoreCase) ||
+                 mediaType.Equals("application/xml", StringComparison.OrdinalIgnoreCase)))
+                throw new InvalidDataException($"Media host '{mediaUri.Host}' returned {mediaType} instead of an image.");
+
+            return new GalleryMediaResponse(stream, (int)response.StatusCode,
+                response.Content.Headers.ContentLength,
+                response.Content.Headers.ContentRange?.From,
+                response.Content.Headers.ContentRange?.Length,
+                response.Headers.ETag?.ToString(),
+                response.Content.Headers.LastModified,
+                () => { response.Dispose(); return ValueTask.CompletedTask; });
+        }
+        catch { response.Dispose(); throw; }
+    }
+
+    public virtual Task<string> DownloadResumableAsync(
+        GalleryPost post, string destinationDirectory, IProgress<GalleryDownloadProgress>? progress,
+        CancellationToken cancellationToken = default) =>
+        new ResumableMediaTransferService().DownloadAsync(this, post, destinationDirectory, progress, cancellationToken);
 
     public abstract Task<GallerySearchPage> SearchAsync(GallerySearchRequest request, CancellationToken cancellationToken = default);
     public abstract Task<IReadOnlyList<string>> SuggestTagsAsync(string prefix, CancellationToken cancellationToken = default);
@@ -338,38 +398,91 @@ public class GelbooruGalleryProvider : BooruGalleryProviderBase
         // The HTML site has a fixed 42-thumbnail page; keep that page boundary so
         // changing the UI page-size slider cannot create gaps or duplicate offsets.
         // Pagination offsets can provide an upper-bound estimate, not an exact result count.
-        long? estimatedCount = null;
-        var pagination = System.Text.RegularExpressions.Regex.Match(html,
-            "<div[^>]*class=[\"'][^\"']*pagination[^\"']*[\"'][^>]*>(?<content>.*?)</div>",
-            System.Text.RegularExpressions.RegexOptions.Singleline | System.Text.RegularExpressions.RegexOptions.IgnoreCase);
-        if (pagination.Success)
-        {
-            var offsets = System.Text.RegularExpressions.Regex.Matches(pagination.Groups["content"].Value,
-                @"[?&]pid=(?<offset>\d+)",
+        // Pagination markup differs between Gelbooru themes and can contain nested wrappers.
+        // Read page offsets from the whole HTML document rather than relying on one shallow div match.
+        var offsets = System.Text.RegularExpressions.Regex.Matches(
+                html, @"[?&]pid=(?<offset>\d+)",
                 System.Text.RegularExpressions.RegexOptions.IgnoreCase)
-                .Select(match => long.TryParse(match.Groups["offset"].Value, out var value) ? (long?)value : null)
-                .Where(value => value.HasValue)
-                .Select(value => value!.Value)
-                .ToArray();
-            if (offsets.Length > 0)
-                estimatedCount = offsets.Max() + htmlPageSize;
-        }
+            .Select(match => long.TryParse(match.Groups["offset"].Value, out var value) ? (long?)value : null)
+            .Where(value => value.HasValue)
+            .Select(value => value!.Value)
+            .Distinct()
+            .ToArray();
 
-        var estimatedPages = pagination.Success && estimatedCount.HasValue
+        long? estimatedCount = offsets.Length > 0
+            ? offsets.Max() + htmlPageSize
+            : null;
+        var estimatedPages = estimatedCount.HasValue
             ? Math.Max(1, (int)Math.Ceiling(estimatedCount.Value / (double)htmlPageSize))
             : (int?)null;
         var hasNextPage = results.Count >= htmlPageSize ||
-            (pagination.Success && System.Text.RegularExpressions.Regex.Matches(
-                pagination.Groups["content"].Value, @"[?&]pid=(?<offset>\d+)",
-                System.Text.RegularExpressions.RegexOptions.IgnoreCase)
-                .Select(match => long.TryParse(match.Groups["offset"].Value, out var value) ? (long?)value : null)
-                .Any(value => value.HasValue && value.Value > offset));
+            offsets.Any(value => value > offset) ||
+            (estimatedPages.HasValue && page < estimatedPages.Value);
         if (html.Contains("Just a moment", StringComparison.OrdinalIgnoreCase) ||
             html.Contains("cf-chl-", StringComparison.OrdinalIgnoreCase) ||
             html.Contains("Access denied", StringComparison.OrdinalIgnoreCase))
             throw new InvalidDataException("Gelbooru returned an access challenge instead of search results. Try again later or use an authenticated API key.");
         return new GallerySearchPage(results, page, hasNextPage,
             estimatedCount, IsTotalCountExact: false, TotalPages: estimatedPages);
+    }
+
+    public override async Task<string> DownloadResumableAsync(
+        GalleryPost post,
+        string destinationDirectory,
+        IProgress<GalleryDownloadProgress>? progress,
+        CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            return await base.DownloadResumableAsync(post, destinationDirectory, progress, cancellationToken);
+        }
+        catch (HttpRequestException ex) when (ex.StatusCode == HttpStatusCode.NotFound)
+        {
+            var candidates = await ResolveOriginalMediaUrlsAsync(post, cancellationToken);
+            HttpRequestException lastNotFound = ex;
+            foreach (var candidate in candidates)
+            {
+                var correctedPost = post with
+                {
+                    FileUrl = candidate.AbsoluteUri,
+                    FileExtension = Path.GetExtension(candidate.AbsolutePath) is { Length: > 1 } extension
+                        ? extension : post.FileExtension
+                };
+                try
+                {
+                    return await base.DownloadResumableAsync(correctedPost, destinationDirectory, progress, cancellationToken);
+                }
+                catch (HttpRequestException retryError) when (retryError.StatusCode == HttpStatusCode.NotFound)
+                {
+                    lastNotFound = retryError;
+                }
+            }
+
+            if (!string.IsNullOrWhiteSpace(post.SampleUrl) &&
+                Uri.TryCreate(post.SampleUrl, UriKind.Absolute, out var sampleUri) &&
+                sampleUri.Scheme == Uri.UriSchemeHttps &&
+                !string.Equals(sampleUri.AbsoluteUri, post.FileUrl, StringComparison.OrdinalIgnoreCase))
+            {
+                var samplePost = post with
+                {
+                    FileUrl = sampleUri.AbsoluteUri,
+                    FileExtension = Path.GetExtension(sampleUri.AbsolutePath) is { Length: > 1 } sampleExtension
+                        ? sampleExtension : post.FileExtension,
+                    IsSample = true
+                };
+                try
+                {
+                    return await base.DownloadResumableAsync(samplePost, destinationDirectory, progress, cancellationToken);
+                }
+                catch (HttpRequestException sampleError) when (sampleError.StatusCode == HttpStatusCode.NotFound)
+                {
+                    lastNotFound = sampleError;
+                }
+            }
+            throw new HttpRequestException(
+                $"Gelbooru post #{post.Id}: indexed original, alternate URLs and sample returned 404. URL: {post.FileUrl}",
+                lastNotFound, HttpStatusCode.NotFound);
+        }
     }
 
     public override async Task<string> DownloadWithProgressAsync(
@@ -847,6 +960,8 @@ public sealed class EHentaiGalleryProvider(HttpClient? client = null)
     private readonly Dictionary<string, Dictionary<int, string>> _searchPageUrls = new(StringComparer.Ordinal);
     private readonly SemaphoreSlim _requestGate = new(1, 1);
     private long _lastRequestTimestamp;
+
+    public override bool SupportsResumableTransfer => false;
 
     protected override async ValueTask BeforeRequestAsync(CancellationToken cancellationToken)
     {

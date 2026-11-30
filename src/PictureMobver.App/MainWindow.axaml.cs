@@ -12,6 +12,7 @@ using Avalonia.Input;
 using Avalonia.Platform;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using PictureMobver.Core;
 using PictureMobver.Application.Catalog;
 using PictureMobver.Application.Sources;
@@ -21,6 +22,7 @@ using PictureMobver.Infrastructure.Imaging;
 using PictureMobver.Infrastructure.Caching;
 using PictureMobver.Infrastructure.Sources;
 using PictureMobver.App.Features.Retouch.Views;
+using PictureMobver.App.Features.Duplicates;
 
 namespace PictureMobver.App;
 
@@ -29,6 +31,9 @@ public sealed partial class MainWindow : Window
     private const int ScanBatchSize = 128;
     private const int MaxGalleryPreviewItems = 100;
     private const int GalleryThumbnailConcurrency = 8;
+    private const int GalleryThumbnailBatchSize = 80;
+    private const int GallerySearchPageConcurrency = 4;
+    private const int GallerySearchSafetyPageLimit = 2_500;
     private const int GalleryPreviewMaxAttempts = 3;
     private readonly LocalFolderImageSourceProvider _sourceProvider = new();
     private readonly StreamImageCatalog _catalog;
@@ -67,9 +72,22 @@ public sealed partial class MainWindow : Window
     private bool _galleryHasMore;
     private bool _gallerySearchInProgress;
     private bool _galleryDownloadRunning;
+    private bool _isApplyingQueueOrder;
     private readonly List<string> _gallerySelectedTags = [];
     private readonly List<string> _galleryExcludedTags = [];
-    private readonly ConcurrentDictionary<string, byte[]> _galleryThumbnailCache = new(StringComparer.OrdinalIgnoreCase);
+    // Byte-bounded LRU: only disposable thumbnail/preview bytes live here; user originals never do.
+    private readonly WeightedLruCache<string, byte[]> _galleryThumbnailCache =
+        new(64L * 1024 * 1024);
+    private readonly GalleryThumbnailBitmapLru _galleryThumbnailBitmapCache =
+        new(128L * 1024 * 1024);
+    private IReadOnlyList<GalleryPostPreview> _galleryThumbnailItems = [];
+    private ScrollViewer? _galleryResultsScrollViewer;
+    private int _galleryThumbnailNextIndex;
+    private int _galleryThumbnailGeneration;
+    private bool _galleryThumbnailBatchLoading;
+    private bool _galleryThumbnailRestoreLoading;
+    private bool _isSyncingGallerySelection;
+    private readonly HashSet<GalleryPostPreview> _galleryThumbnailViewportPrioritySeen = [];
     private CancellationTokenSource? _galleryTagSuggestionCancellation;
     private CancellationTokenSource? _galleryNegativeTagSuggestionCancellation;
 
@@ -118,7 +136,13 @@ public sealed partial class MainWindow : Window
         _previewProvider = new CachedImagePreviewProvider(new SkiaImagePreviewProvider(_sourceProvider, maxConcurrentDecodes: 2));
         ImageList.ItemsSource = _images;
         GalleryResultsList.ItemsSource = _galleryPosts;
-        GalleryResultsList.SelectionChanged += async (_, _) => await ShowGalleryPostAsync();
+        GalleryResultsList.AttachedToVisualTree += (_, _) =>
+            Dispatcher.UIThread.Post(AttachGalleryResultsScrollViewer);
+        GalleryResultsList.SelectionChanged += async (_, _) =>
+        {
+            SyncGallerySelectionFromList();
+            await ShowGalleryPostAsync();
+        };
         GalleryResultsList.DoubleTapped += async (_, _) => await OpenGalleryImageViewerAsync();
         GallerySearchButton.Click += async (_, _) => await SearchGalleryAsync(true);
         GalleryAddTagButton.Click += (_, _) => AddGalleryTag(GalleryTagInput.Text);
@@ -174,6 +198,7 @@ public sealed partial class MainWindow : Window
         GalleryDownloadAllStopButton.Click += (_, _) => StopDownloadAll();
         GalleryQueuePauseButton.Click += (_, _) => PauseGalleryDownloads();
         GalleryQueueResumeButton.Click += async (_, _) => await ResumeGalleryDownloadsAsync();
+        GalleryQueueOrderComboBox.SelectionChanged += async (_, _) => await ChangeGalleryQueueOrderAsync();
         GalleryQueueRetryButton.Click += async (_, _) => await RetryFailedGalleryDownloadsAsync();
         GalleryQueueRemoveSelectedButton.Click += async (_, _) => await RemoveSelectedGalleryQueueItemsAsync();
         GalleryQueueClearCompletedButton.Click += async (_, _) => await ClearCompletedGalleryQueueItemsAsync();
@@ -190,6 +215,7 @@ public sealed partial class MainWindow : Window
         UndoButton.Click += async (_, _) => await Undo();
         RetouchButton.Click += (_, _) => OpenRetouchWindow();
         RetouchSelectedButton.Click += (_, _) => OpenRetouchWindow();
+        DuplicateFinderButton.Click += (_, _) => OpenDuplicateFinderWindow();
         KeyDown += HandleWindowKeyDown;
         ImageList.SelectionChanged += async (_, _) =>
         {
@@ -203,6 +229,12 @@ public sealed partial class MainWindow : Window
         LoadDownloadAllSettings();
     }
 
+    private void OpenDuplicateFinderWindow()
+    {
+        var window = new DuplicateFinderWindow();
+        window.Show(this);
+    }
+
     private sealed record GallerySourceOption(string Id, string Name)
     {
         public override string ToString() => Name;
@@ -210,8 +242,25 @@ public sealed partial class MainWindow : Window
 
     private async Task LoadGalleryQueueAsync()
     {
-        try { await _galleryQueue.LoadAsync(); RefreshGalleryQueueView(); }
-        catch (Exception ex) { GalleryStatusLabel.Text = $"Queue restore failed: {ex.Message}"; }
+        try
+        {
+            await _galleryQueue.LoadAsync();
+            _isApplyingQueueOrder = true;
+            GalleryQueueOrderComboBox.SelectedIndex = _galleryQueue.QueueOrder switch
+            {
+                GalleryDownloadOrder.NewestFirst => 1,
+                GalleryDownloadOrder.PostIdAscending => 2,
+                GalleryDownloadOrder.PostIdDescending => 3,
+                _ => 0
+            };
+            _isApplyingQueueOrder = false;
+            RefreshGalleryQueueView();
+        }
+        catch (Exception ex)
+        {
+            _isApplyingQueueOrder = false;
+            GalleryStatusLabel.Text = $"Queue restore failed: {ex.Message}";
+        }
     }
 
     private string BuildGalleryQuery()
@@ -239,6 +288,15 @@ public sealed partial class MainWindow : Window
             return;
         }
         if (resetPage) _galleryPage = 1;
+        _galleryThumbnailsCancellation?.Cancel();
+        _galleryThumbnailsCancellation?.Dispose();
+        _galleryThumbnailsCancellation = new CancellationTokenSource();
+        _galleryThumbnailGeneration++;
+        _galleryThumbnailBatchLoading = false;
+        _galleryThumbnailRestoreLoading = false;
+        _galleryThumbnailItems = [];
+        _galleryThumbnailNextIndex = 0;
+        _galleryThumbnailViewportPrioritySeen.Clear();
         _gallerySearchInProgress = true;
         SetGallerySearchUiState(isLoading: true);
         GalleryStatusLabel.Text = $"Loading all results from {selectedProviders.Count} source(s)…";
@@ -246,6 +304,7 @@ public sealed partial class MainWindow : Window
         {
             var query = BuildGalleryQuery();
             var pages = new List<GallerySearchPage>(selectedProviders.Count);
+            var incompleteSources = new List<string>();
             var batchSize = (int)GalleryPageSizeSlider.Value;
 
             foreach (var provider in selectedProviders)
@@ -259,40 +318,166 @@ public sealed partial class MainWindow : Window
                     continue;
                 }
 
-                // Normal gallery search loads every result page so the virtualized grid represents
-                // the complete search, not just the first 12-200 posts.
+                // Gelbooru limits a single search window on some deployments even when
+                // the site contains more matching posts. Walk the result set in stable ID
+                // ranges so searches larger than the server window are not silently truncated.
+                const int gelbooruSearchWindowLimit = 8_400; // 42 HTML posts × 200 pages
+                const int maxGelbooruCursorWindows = 100;
                 var allProviderPosts = new List<GalleryPost>();
-                GallerySearchPage? firstPage = null;
-                GallerySearchPage? lastPage = null;
-                var maxPages = Math.Max(1, (10_000 + batchSize - 1) / batchSize);
+                var seenPostIds = new HashSet<long>();
+                var cursorWindows = 0;
+                GallerySearchPage? summaryMetadataPage = null;
+                long estimatedCountAcrossWindows = 0;
+                var allWindowsHaveEstimatedCount = true;
+                var canUseGelbooruCursor = provider.SourceId.Equals("gelbooru", StringComparison.OrdinalIgnoreCase) &&
+                    !query.Split(' ', StringSplitOptions.RemoveEmptyEntries)
+                        .Any(term => term.StartsWith("id:", StringComparison.OrdinalIgnoreCase));
+                var activeQuery = canUseGelbooruCursor
+                    ? $"{string.Join(' ', query.Split(' ', StringSplitOptions.RemoveEmptyEntries)
+                        .Where(term => !term.StartsWith("sort:", StringComparison.OrdinalIgnoreCase) &&
+                                       !term.StartsWith("order:", StringComparison.OrdinalIgnoreCase)))} sort:id:desc"
+                    : query;
 
-                for (var pageNumber = 1; pageNumber <= maxPages; pageNumber++)
+                while (true)
                 {
-                    GalleryStatusLabel.Text = $"Loading gallery · {provider.DisplayName} · page {pageNumber} · {allProviderPosts.Count:N0} posts collected…";
-                    var page = await SearchGalleryPageWithRetriesAsync(
-                        provider, new GallerySearchRequest(query, pageNumber, batchSize));
-                    firstPage ??= page;
-                    lastPage = page;
-                    allProviderPosts.AddRange(page.Posts);
+                    var chunkPosts = new List<GalleryPost>();
+                    GallerySearchPage? lastPage = null;
+                    GallerySearchPage? windowFirstPage = null;
+                    var stopLoading = false;
+                    var reachedSafetyLimit = false;
+                    string? earlyTerminationReason = null;
 
-                    if (!page.HasMore)
+                    for (var firstPageNumber = 1;
+                         firstPageNumber <= GallerySearchSafetyPageLimit && !stopLoading;
+                         firstPageNumber += GallerySearchPageConcurrency)
+                    {
+                        var pageNumbers = Enumerable.Range(firstPageNumber, GallerySearchPageConcurrency)
+                            .Where(pageNumber => pageNumber <= GallerySearchSafetyPageLimit)
+                            .ToArray();
+                        GalleryStatusLabel.Text =
+                            $"Loading gallery · {provider.DisplayName} · pages {pageNumbers[0]}–{pageNumbers[^1]} · {allProviderPosts.Count:N0} posts collected…";
+
+                        var pageTasks = pageNumbers.Select(pageNumber =>
+                            SearchGalleryPageWithRetriesAsync(
+                                provider, new GallerySearchRequest(activeQuery, pageNumber, batchSize)));
+                        var pageBatch = await Task.WhenAll(pageTasks);
+
+                        for (var pageIndex = 0; pageIndex < pageBatch.Length; pageIndex++)
+                        {
+                            var page = pageBatch[pageIndex];
+                            summaryMetadataPage ??= page;
+                            windowFirstPage ??= page;
+                            lastPage = page;
+
+                            foreach (var post in page.Posts)
+                            {
+                                if (seenPostIds.Add(post.Id))
+                                {
+                                    chunkPosts.Add(post);
+                                    allProviderPosts.Add(post);
+                                }
+                            }
+
+                            var providerStillHasPages = page.TotalPages.HasValue && page.Page < page.TotalPages.Value;
+                            if (page.Posts.Count == 0)
+                            {
+                                if (providerStillHasPages)
+                                    earlyTerminationReason =
+                                        $"page {page.Page} was empty although the source reports {page.TotalPages:N0} pages";
+                                stopLoading = true;
+                                break;
+                            }
+
+                            if (!page.HasMore && !providerStillHasPages)
+                            {
+                                stopLoading = true;
+                                break;
+                            }
+
+                            if (page.TotalPages.HasValue && page.Page >= page.TotalPages.Value)
+                            {
+                                stopLoading = true;
+                                break;
+                            }
+                        }
+
+                        if (!stopLoading && firstPageNumber + pageNumbers.Length > GallerySearchSafetyPageLimit)
+                            reachedSafetyLimit = true;
+                    }
+
+                    if (!stopLoading && lastPage is not null &&
+                        (lastPage.HasMore ||
+                         (lastPage.TotalPages.HasValue && lastPage.Page < lastPage.TotalPages.Value)))
+                        reachedSafetyLimit = true;
+
+                    if (windowFirstPage?.TotalCount is long windowEstimate)
+                        estimatedCountAcrossWindows += windowEstimate;
+                    else
+                        allWindowsHaveEstimatedCount = false;
+
+                    if (reachedSafetyLimit)
+                    {
+                        incompleteSources.Add(
+                            $"{provider.DisplayName}: safety limit reached ({GallerySearchSafetyPageLimit:N0} pages in one ID range)");
                         break;
+                    }
+
+                    // If a server truncates search results at a fixed number of pages,
+                    // continue after the largest post ID. This is also safe when the
+                    // original result set is smaller: the follow-up query simply returns no posts.
+                    var minPostId = chunkPosts.Count > 0 ? chunkPosts.Min(post => post.Id) : 0;
+                    var reachedGelbooruWindowBoundary =
+                        chunkPosts.Count >= gelbooruSearchWindowLimit ||
+                        (lastPage?.Page >= 200 && chunkPosts.Count > 0);
+                    var shouldContinueById = canUseGelbooruCursor &&
+                        reachedGelbooruWindowBoundary &&
+                        minPostId > 0 &&
+                        cursorWindows < maxGelbooruCursorWindows;
+
+                    if (shouldContinueById)
+                    {
+                        var stableTerms = query.Split(' ', StringSplitOptions.RemoveEmptyEntries)
+                            .Where(term => !term.StartsWith("sort:", StringComparison.OrdinalIgnoreCase) &&
+                                           !term.StartsWith("order:", StringComparison.OrdinalIgnoreCase));
+                        activeQuery = $"{string.Join(' ', stableTerms)} id:<{minPostId} sort:id:desc";
+                        cursorWindows++;
+                        continue;
+                    }
+
+                    if (cursorWindows > 0 && chunkPosts.Count == 0 &&
+                        !(summaryMetadataPage is { IsTotalCountExact: true, TotalCount: long exactTotal } &&
+                          exactTotal <= allProviderPosts.Count))
+                    {
+                        incompleteSources.Add(
+                            $"{provider.DisplayName}: the ID continuation returned no new posts; results beyond the server search window could not be verified");
+                    }
+
+                    if (earlyTerminationReason is not null)
+                        incompleteSources.Add($"{provider.DisplayName}: {earlyTerminationReason}");
+
+                    if (canUseGelbooruCursor && reachedGelbooruWindowBoundary &&
+                        cursorWindows >= maxGelbooruCursorWindows)
+                        incompleteSources.Add(
+                            $"{provider.DisplayName}: reached {maxGelbooruCursorWindows} ID-range windows");
+
+                    break;
                 }
 
-                var summaryPage = firstPage ?? new GallerySearchPage([], 1, false);
-                pages.Add(new GallerySearchPage(
-                    allProviderPosts
-                        .GroupBy(post => (post.SourceId, post.Id))
-                        .Select(group => group.First())
-                        .ToArray(),
+                var hasExactTotal = summaryMetadataPage?.IsTotalCountExact == true;
+                var aggregateTotal = hasExactTotal
+                    ? summaryMetadataPage?.TotalCount
+                    : allWindowsHaveEstimatedCount ? estimatedCountAcrossWindows : null;
+                var summaryPage = new GallerySearchPage(
+                    allProviderPosts.ToArray(),
                     1,
                     false,
-                    lastPage?.TotalCount ?? summaryPage.TotalCount,
-                    lastPage?.IsTotalCountExact ?? summaryPage.IsTotalCountExact,
-                    lastPage?.TotalPages ?? summaryPage.TotalPages));
+                    aggregateTotal,
+                    hasExactTotal,
+                    null);
+                pages.Add(summaryPage);
             }
 
-            _galleryThumbnailsCancellation?.Cancel();
+            _galleryThumbnailBitmapCache.Clear();
             foreach (var item in _galleryPosts) item.Dispose();
             _galleryPosts.Clear();
             var mergedPosts = pages.SelectMany(page => page.Posts)
@@ -300,7 +485,12 @@ public sealed partial class MainWindow : Window
                 .GroupBy(post => (post.SourceId, post.Id))
                 .Select(group => group.First())
                 .ToArray();
-            foreach (var post in mergedPosts) _galleryPosts.Add(new GalleryPostPreview(post));
+            foreach (var post in mergedPosts)
+            {
+                var preview = new GalleryPostPreview(post);
+                preview.PropertyChanged += OnGalleryPostPreviewPropertyChanged;
+                _galleryPosts.Add(preview);
+            }
 
             _galleryHasMore = pages.Any(page => page.HasMore);
             GallerySourceStatsPanel.Children.Clear();
@@ -342,16 +532,28 @@ public sealed partial class MainWindow : Window
                 : knownTotals.Length > 0
                     ? "Some source totals are estimates or unavailable"
                     : "Source totals unavailable";
-            var completeGalleryLoaded = !_downloadAllNavigating;
-            GalleryPageLabel.Text = completeGalleryLoaded ? "All pages loaded" : $"Page {_galleryPage}";
+            var completeGalleryLoaded = !_downloadAllNavigating && incompleteSources.Count == 0;
+            GalleryPageLabel.Text = completeGalleryLoaded
+                ? "All pages loaded"
+                : incompleteSources.Count > 0
+                    ? "Partial results · safety limit reached"
+                    : $"Page {_galleryPage}";
             GalleryMetadataLabel.Text = $"{_galleryPosts.Count:N0} posts shown · {countSummary}\nQuery: {(string.IsNullOrWhiteSpace(query) ? "(all)" : query)}";
             GalleryStatusLabel.Text = completeGalleryLoaded
                 ? $"Loaded {_galleryPosts.Count:N0} results from {selectedProviders.Count} source(s)"
                 : $"Page {_galleryPage} · {_galleryPosts.Count} results from {selectedProviders.Count} source(s)";
             GalleryResultsList.SelectedIndex = _galleryPosts.Count > 0 ? 0 : -1;
+            // Keep the search-scoped token alive: the new gallery prefetch pipeline
+            // must use the token created at search start, not an already-cancelled one.
+            _galleryThumbnailItems = _galleryPosts.ToArray();
+            _galleryThumbnailNextIndex = 0;
+            _galleryThumbnailSettledCount = _galleryThumbnailItems.Count(
+                item => item.ThumbnailLoaded || item.ThumbnailFailed);
+            GalleryStatusLabel.Text = incompleteSources.Count == 0
+                ? $"Loaded {_galleryPosts.Count:N0} results from {selectedProviders.Count} source(s)"
+                : $"Loaded {_galleryPosts.Count:N0} results, but some sources may be incomplete: {string.Join("; ", incompleteSources)}";
             if (_galleryPosts.Count > 0)
-                await LoadGalleryThumbnailsAsync(_galleryPosts.ToArray());
-            GalleryStatusLabel.Text = $"Loaded {_galleryPosts.Count:N0} results from {selectedProviders.Count} source(s)";
+                _ = LoadNextGalleryThumbnailBatchAsync();
         }
         catch (Exception ex)
         {
@@ -488,13 +690,172 @@ public sealed partial class MainWindow : Window
         }
     }
 
-    private async Task LoadGalleryThumbnailsAsync(IReadOnlyList<GalleryPostPreview> posts)
+    private void AttachGalleryResultsScrollViewer()
     {
-        _galleryThumbnailsCancellation?.Cancel();
-        _galleryThumbnailsCancellation?.Dispose();
-        _galleryThumbnailsCancellation = new CancellationTokenSource();
-        var token = _galleryThumbnailsCancellation.Token;
-        _galleryThumbnailSettledCount = posts.Count(item => item.Thumbnail is not null || item.ThumbnailFailed);
+        if (_galleryResultsScrollViewer is not null) return;
+        _galleryResultsScrollViewer = GalleryResultsList.GetVisualDescendants()
+            .OfType<ScrollViewer>()
+            .FirstOrDefault();
+        if (_galleryResultsScrollViewer is not null)
+            _galleryResultsScrollViewer.ScrollChanged += OnGalleryResultsScrollChanged;
+    }
+
+    private async void OnGalleryResultsScrollChanged(object? sender, ScrollChangedEventArgs e)
+    {
+        if (_galleryResultsScrollViewer is null || _galleryResultsScrollViewer.Viewport.Height <= 0)
+            return;
+
+        // The gallery-wide scheduler already owns every pending item. Scrolling only
+        // requests restoration of evicted visible bitmaps; it must not start a second
+        // producer or compete with the background batch pipeline.
+        await RestoreVisibleGalleryThumbnailWindowAsync();
+    }
+
+    private GalleryPostPreview[] GetVisibleGalleryThumbnailWindow()
+    {
+        if (_galleryResultsScrollViewer is null ||
+            _galleryResultsScrollViewer.Viewport.Height <= 0 ||
+            _galleryThumbnailItems.Count == 0)
+            return [];
+
+        // Keep the estimate aligned with the VirtualizingWrapPanel's configured item size.
+        const double itemWidth = 182d;
+        const double itemHeight = 226d;
+        var columns = Math.Max(1, (int)(_galleryResultsScrollViewer.Viewport.Width / itemWidth));
+        var firstVisibleRow = Math.Max(0, (int)(_galleryResultsScrollViewer.Offset.Y / itemHeight));
+        var visibleRows = Math.Max(1, (int)Math.Ceiling(_galleryResultsScrollViewer.Viewport.Height / itemHeight));
+        var firstIndex = Math.Max(0, (firstVisibleRow - 2) * columns);
+        var itemCount = Math.Min(_galleryThumbnailItems.Count - firstIndex, (visibleRows + 4) * columns);
+        return itemCount <= 0
+            ? []
+            : _galleryThumbnailItems.Skip(firstIndex).Take(itemCount).ToArray();
+    }
+
+    private async Task RestoreVisibleGalleryThumbnailWindowAsync()
+    {
+        if (_galleryThumbnailRestoreLoading || _galleryThumbnailBatchLoading ||
+            _galleryResultsScrollViewer is null || _galleryThumbnailItems.Count == 0)
+            return;
+
+        // Keep the visible window warm after LRU eviction. Fetching is still performed
+        // through the same bounded loader; the background scheduler owns initial acquisition.
+        var window = GetVisibleGalleryThumbnailWindow();
+        if (window.Length == 0) return;
+        foreach (var item in window)
+            _galleryThumbnailBitmapCache.Touch(item);
+
+        var missing = window
+            .Where(item => item.Thumbnail is null && !item.ThumbnailFailed)
+            .ToArray();
+        if (missing.Length == 0) return;
+
+        _galleryThumbnailRestoreLoading = true;
+        try
+        {
+            await LoadGalleryThumbnailsAsync(missing, _galleryThumbnailsCancellation?.Token ?? CancellationToken.None);
+        }
+        finally
+        {
+            _galleryThumbnailRestoreLoading = false;
+        }
+    }
+
+    private async Task LoadNextGalleryThumbnailBatchAsync()
+    {
+        if (_galleryThumbnailBatchLoading || _galleryThumbnailRestoreLoading ||
+            _galleryThumbnailNextIndex >= _galleryThumbnailItems.Count)
+            return;
+
+        var generation = _galleryThumbnailGeneration;
+        var items = _galleryThumbnailItems;
+        var token = _galleryThumbnailsCancellation?.Token ?? CancellationToken.None;
+        _galleryThumbnailBatchLoading = true;
+        try
+        {
+            // Thumbnail acquisition is a gallery-wide background pipeline. It must not
+            // depend on the ScrollViewer position or on whether an item is realized by
+            // VirtualizingWrapPanel.
+            while (_galleryThumbnailNextIndex < items.Count)
+            {
+                token.ThrowIfCancellationRequested();
+                if (generation != _galleryThumbnailGeneration) return;
+
+                // Promote newly visible, not-yet-fetched items ahead of the sequential
+                // background cursor. The same bounded worker pool handles both priorities.
+                var visiblePriority = GetVisibleGalleryThumbnailWindow()
+                    .Where(item => item.Thumbnail is null &&
+                                   !item.ThumbnailFailed &&
+                                   _galleryThumbnailViewportPrioritySeen.Add(item))
+                    .Take(Math.Min(24, GalleryThumbnailBatchSize))
+                    .ToArray();
+                var prioritized = visiblePriority.ToHashSet();
+                var background = items
+                    .Skip(_galleryThumbnailNextIndex)
+                    .Where(item => !prioritized.Contains(item) &&
+                                   !item.ThumbnailLoaded && !item.ThumbnailFailed)
+                    .Take(GalleryThumbnailBatchSize - visiblePriority.Length);
+                var batch = visiblePriority.Concat(background).Distinct().ToArray();
+
+                if (batch.Length == 0)
+                {
+                    while (_galleryThumbnailNextIndex < items.Count &&
+                           (items[_galleryThumbnailNextIndex].ThumbnailLoaded ||
+                            items[_galleryThumbnailNextIndex].ThumbnailFailed))
+                        _galleryThumbnailNextIndex++;
+                    if (_galleryThumbnailNextIndex >= items.Count)
+                        break;
+
+                    // A non-settled item remains at the cursor; do not silently skip it.
+                    batch = [items[_galleryThumbnailNextIndex]];
+                }
+
+                await LoadGalleryThumbnailsAsync(batch, token);
+
+                if (generation != _galleryThumbnailGeneration) return;
+                var batchSettled = batch.All(item => item.ThumbnailLoaded || item.ThumbnailFailed);
+                if (!batchSettled)
+                    break;
+
+                while (_galleryThumbnailNextIndex < items.Count &&
+                       (items[_galleryThumbnailNextIndex].ThumbnailLoaded ||
+                        items[_galleryThumbnailNextIndex].ThumbnailFailed))
+                    _galleryThumbnailNextIndex++;
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // A new search replaced this gallery's thumbnail pipeline.
+        }
+        finally
+        {
+            if (generation == _galleryThumbnailGeneration)
+                _galleryThumbnailBatchLoading = false;
+        }
+
+        // The pipeline may have evicted bitmaps that are currently in the viewport.
+        // Rehydrate that small visible window once background acquisition has settled.
+        if (generation == _galleryThumbnailGeneration && !token.IsCancellationRequested)
+        {
+            await RestoreVisibleGalleryThumbnailWindowAsync();
+            if (_galleryThumbnailNextIndex >= items.Count &&
+                string.Equals(GalleryStatusLabel.Text?.Split('·')[0].Trim(),
+                    "Loading gallery thumbnails", StringComparison.Ordinal))
+            {
+                GalleryStatusLabel.Text = $"Gallery thumbnails processed · {items.Count:N0}/{items.Count:N0}";
+            }
+        }
+    }
+
+    private async Task LoadGalleryThumbnailsAsync(
+        IReadOnlyList<GalleryPostPreview> posts,
+        CancellationToken token)
+    {
+        // All batches and viewport restoration share the gallery-scoped token.
+        // Starting a visible-window restore must not cancel the background pipeline.
+        // Count settled items across the entire gallery, not just this batch or
+        // the viewport restoration window. This keeps progress monotonic and meaningful.
+        _galleryThumbnailSettledCount = _galleryThumbnailItems.Count(
+            item => item.ThumbnailLoaded || item.ThumbnailFailed);
 
         var channel = Channel.CreateBounded<GalleryPostPreview>(
             new BoundedChannelOptions(GalleryThumbnailConcurrency * 2)
@@ -539,8 +900,12 @@ public sealed partial class MainWindow : Window
                                 if (token.IsCancellationRequested) bitmap.Dispose();
                                 else
                                 {
+                                    var wasSettled = item.ThumbnailLoaded || item.ThumbnailFailed;
                                     item.Thumbnail = bitmap;
-                                    ReportGalleryThumbnailProgress(posts.Count);
+                                    item.ThumbnailLoaded = true;
+                                    _galleryThumbnailBitmapCache.Touch(item);
+                                    if (!wasSettled)
+                                        ReportGalleryThumbnailProgress(_galleryThumbnailItems.Count);
                                 }
                             });
                             break;
@@ -555,8 +920,10 @@ public sealed partial class MainWindow : Window
                             // Keep the result usable even if its thumbnail is unavailable.
                             await Dispatcher.UIThread.InvokeAsync(() =>
                             {
+                                var wasSettled = item.ThumbnailLoaded || item.ThumbnailFailed;
                                 item.ThumbnailFailed = true;
-                                ReportGalleryThumbnailProgress(posts.Count);
+                                if (!wasSettled)
+                                    ReportGalleryThumbnailProgress(_galleryThumbnailItems.Count);
                             });
                         }
                     }
@@ -584,7 +951,7 @@ public sealed partial class MainWindow : Window
         var settled = Interlocked.Increment(ref _galleryThumbnailSettledCount);
         GallerySearchProgressBar.IsVisible = true;
         GallerySearchProgressBar.IsIndeterminate = false;
-        GallerySearchProgressBar.Value = total == 0 ? 100 : settled * 100d / total;
+        GallerySearchProgressBar.Value = total == 0 ? 100 : Math.Clamp(settled * 100d / total, 0d, 100d);
         GalleryStatusLabel.Text = $"Loading gallery thumbnails · {settled:N0}/{total:N0} settled";
     }
 
@@ -602,7 +969,7 @@ public sealed partial class MainWindow : Window
 
         foreach (var candidateUrl in thumbnailCandidates)
         {
-            if (_galleryThumbnailCache.TryGetValue(candidateUrl, out imageBytes))
+            if (_galleryThumbnailCache.TryGet(candidateUrl, out imageBytes))
                 break;
 
             try
@@ -622,8 +989,8 @@ public sealed partial class MainWindow : Window
                 _galleryQueue.ReportProviderRequestSuccess(sourceId);
 
                 // Bounded in-memory cache: used for back/forward navigation and by the large preview.
-                if (imageBytes.Length <= 512 * 1024 && _galleryThumbnailCache.Count < 400)
-                    _galleryThumbnailCache.TryAdd(candidateUrl, imageBytes);
+                if (imageBytes.Length <= 512 * 1024)
+                    _galleryThumbnailCache.Set(candidateUrl, imageBytes, imageBytes.Length);
                 break;
             }
             catch (OperationCanceledException) { throw; }
@@ -649,6 +1016,7 @@ public sealed partial class MainWindow : Window
     {
         if (GalleryResultsList.SelectedItem is not GalleryPostPreview selected || _galleryPosts.Count == 0)
             return;
+        _galleryThumbnailBitmapCache.Touch(selected);
 
         var posts = _galleryPosts.Select(item => item.Post).ToArray();
         var index = Array.FindIndex(posts, post =>
@@ -660,9 +1028,53 @@ public sealed partial class MainWindow : Window
         await viewer.ShowDialog(this);
     }
 
+    private void SyncGallerySelectionFromList()
+    {
+        if (_isSyncingGallerySelection) return;
+        _isSyncingGallerySelection = true;
+        try
+        {
+            var selected = GalleryResultsList.SelectedItems?
+                .OfType<GalleryPostPreview>()
+                .ToHashSet() ?? [];
+            foreach (var item in _galleryPosts)
+                item.IsSelected = selected.Contains(item);
+        }
+        finally
+        {
+            _isSyncingGallerySelection = false;
+        }
+    }
+
+    private void OnGalleryPostPreviewPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        if (_isSyncingGallerySelection || e.PropertyName != nameof(GalleryPostPreview.IsSelected) ||
+            sender is not GalleryPostPreview item || GalleryResultsList.SelectedItems is not { } selectedItems)
+            return;
+
+        _isSyncingGallerySelection = true;
+        try
+        {
+            if (item.IsSelected)
+            {
+                if (!selectedItems.Contains(item))
+                    selectedItems.Add(item);
+            }
+            else if (selectedItems.Contains(item))
+            {
+                selectedItems.Remove(item);
+            }
+        }
+        finally
+        {
+            _isSyncingGallerySelection = false;
+        }
+    }
+
     private async Task ShowGalleryPostAsync()
     {
         if (GalleryResultsList.SelectedItem is not GalleryPostPreview selected) return;
+        _galleryThumbnailBitmapCache.Touch(selected);
         var post = selected.Post;
         GallerySelectedPostLabel.Text = $"{post.SourceId} · Post #{post.Id}" + (post.Rating is null ? string.Empty : $" · Rating {post.Rating}");
         GalleryPreviewDetailsLabel.Text = $"{post.DimensionsText} · {post.FileExtension.ToUpperInvariant()} · {post.FileSizeText}";
@@ -688,7 +1100,7 @@ public sealed partial class MainWindow : Window
                     throw new InvalidDataException("The provider returned an invalid or non-HTTPS media URL.");
 
                 byte[] bytes;
-                if (_galleryThumbnailCache.TryGetValue(url, out var cachedBytes))
+                if (_galleryThumbnailCache.TryGet(url, out var cachedBytes))
                 {
                     bytes = cachedBytes;
                 }
@@ -700,8 +1112,8 @@ public sealed partial class MainWindow : Window
                     bytes = await ReadGalleryImageBytesAsync(input, 32 * 1024 * 1024, token);
                     if (LooksLikeHtmlResponse(bytes))
                         throw new InvalidDataException("The server returned HTML instead of an image (possible hotlink protection or access challenge).");
-                    if (bytes.Length <= 512 * 1024 && _galleryThumbnailCache.Count < 400)
-                        _galleryThumbnailCache.TryAdd(url, bytes);
+                    if (bytes.Length <= 512 * 1024)
+                        _galleryThumbnailCache.Set(url, bytes, bytes.Length);
                 }
 
                 using var memory = new MemoryStream(bytes, writable: false);
@@ -905,12 +1317,12 @@ public sealed partial class MainWindow : Window
         if (!int.TryParse(GalleryDownloadPageLimitInput.Text, out var requestedPageLimit) ||
             requestedPageLimit < 0 || requestedPageLimit > 100_000)
         {
-            GalleryStatusLabel.Text = "Page limit must be between 0 and 100000 (0 = automatic, up to 1000 pages)";
+            GalleryStatusLabel.Text = "Page limit must be between 0 and 100000 (0 = automatic, up to 2500 pages)";
             return;
         }
 
         const int pageSize = 100;
-        const int safetyMaxPages = 1000;
+        const int safetyMaxPages = GallerySearchSafetyPageLimit;
         var maxPages = requestedPageLimit == 0 ? safetyMaxPages : requestedPageLimit;
         var allPosts = new List<GalleryPost>(imageLimit > 0 ? Math.Min(imageLimit, 10_000) : 4096);
         var seen = new HashSet<(string SourceId, long Id)>();
@@ -923,40 +1335,65 @@ public sealed partial class MainWindow : Window
         {
             foreach (var provider in providers)
             {
-                for (var pageNumber = startPage; pageNumber < startPage + maxPages; pageNumber++)
+                var stopSource = false;
+                var reachedPageLimit = false;
+                for (var firstPageNumber = startPage;
+                     firstPageNumber < startPage + maxPages && !stopSource;
+                     firstPageNumber += GallerySearchPageConcurrency)
                 {
                     if (imageLimit > 0 && allPosts.Count >= imageLimit) break;
-                    GalleryStatusLabel.Text = $"Building list · {provider.DisplayName} · page {pageNumber} · {allPosts.Count:N0}/{(imageLimit == 0 ? "all" : imageLimit.ToString("N0"))} collected…";
-                    GallerySearchPage page;
+
+                    var pageNumbers = Enumerable.Range(firstPageNumber, GallerySearchPageConcurrency)
+                        .Where(pageNumber => pageNumber < startPage + maxPages)
+                        .ToArray();
+                    GalleryStatusLabel.Text =
+                        $"Building list · {provider.DisplayName} · pages {pageNumbers[0]}–{pageNumbers[^1]} · " +
+                        $"{allPosts.Count:N0}/{(imageLimit == 0 ? "all" : imageLimit.ToString("N0"))} collected…";
+
+                    GallerySearchPage[] pageBatch;
                     try
                     {
-                        page = await SearchGalleryPageWithRetriesAsync(
-                            provider, new GallerySearchRequest(query, pageNumber, pageSize));
+                        pageBatch = await Task.WhenAll(pageNumbers.Select(pageNumber =>
+                            SearchGalleryPageWithRetriesAsync(
+                                provider, new GallerySearchRequest(query, pageNumber, pageSize))));
                     }
                     catch (Exception ex)
                     {
-                        // Keep already collected complete pages. Stop this source at the failed
-                        // page rather than silently jumping over it or discarding the whole manifest.
+                        // Do not jump over a failed page. Keep complete earlier batches for review.
                         scanComplete = false;
-                        scanWarnings.Add($"{provider.DisplayName}, page {pageNumber}: {ex.Message}");
+                        scanWarnings.Add($"{provider.DisplayName}, pages {pageNumbers[0]}–{pageNumbers[^1]}: {ex.Message}");
                         break;
                     }
 
-                    foreach (var post in page.Posts)
+                    for (var pageIndex = 0; pageIndex < pageBatch.Length; pageIndex++)
                     {
-                        if (seen.Add((post.SourceId, post.Id)))
-                            allPosts.Add(post);
-                        if (imageLimit > 0 && allPosts.Count >= imageLimit) break;
+                        var page = pageBatch[pageIndex];
+                        foreach (var post in page.Posts)
+                        {
+                            if (seen.Add((post.SourceId, post.Id)))
+                                allPosts.Add(post);
+                            if (imageLimit > 0 && allPosts.Count >= imageLimit) break;
+                        }
+
+                        if ((imageLimit > 0 && allPosts.Count >= imageLimit) ||
+                            !page.HasMore || page.Posts.Count == 0)
+                        {
+                            stopSource = true;
+                            break;
+                        }
                     }
 
-                    if ((imageLimit > 0 && allPosts.Count >= imageLimit) || !page.HasMore || page.Posts.Count == 0) break;
-                    if (pageNumber == startPage + maxPages - 1 && page.HasMore)
-                    {
-                        scanComplete = false;
-                        GalleryStatusLabel.Text = requestedPageLimit == 0
-                            ? $"Safety limit reached for {provider.DisplayName} ({maxPages:N0} pages from start page)"
-                            : $"Requested page limit reached for {provider.DisplayName} ({maxPages:N0} pages)";
-                    }
+                    if (!stopSource && firstPageNumber + pageNumbers.Length >= startPage + maxPages &&
+                        pageBatch[^1].HasMore)
+                        reachedPageLimit = true;
+                }
+
+                if (reachedPageLimit)
+                {
+                    scanComplete = false;
+                    scanWarnings.Add(requestedPageLimit == 0
+                        ? $"{provider.DisplayName}: safety limit reached ({maxPages:N0} pages from start page)"
+                        : $"{provider.DisplayName}: requested page limit reached ({maxPages:N0} pages)");
                 }
             }
 
@@ -1101,8 +1538,35 @@ public sealed partial class MainWindow : Window
         return await dialog.ShowDialog<bool>(this);
     }
 
+    private async Task ChangeGalleryQueueOrderAsync()
+    {
+        if (_isApplyingQueueOrder) return;
+        var order = GalleryQueueOrderComboBox.SelectedIndex switch
+        {
+            1 => GalleryDownloadOrder.NewestFirst,
+            2 => GalleryDownloadOrder.PostIdAscending,
+            3 => GalleryDownloadOrder.PostIdDescending,
+            _ => GalleryDownloadOrder.OldestFirst
+        };
+        await _galleryQueueInitialization;
+        await _galleryQueue.SetOrderAsync(order);
+        var label = GalleryQueueOrderComboBox.SelectedIndex switch
+        {
+            1 => "newest first · from end",
+            2 => "post ID ascending",
+            3 => "post ID descending",
+            _ => "oldest first"
+        };
+        GalleryQueueFooterLabel.Text = $"Queue order saved · {label}";
+    }
+
     private async Task ResumeGalleryDownloadsAsync()
     {
+        if (_downloadAllRunning)
+        {
+            GalleryStatusLabel.Text = "Pause Download all before starting the persistent queue";
+            return;
+        }
         if (_gallerySearchInProgress) { GalleryStatusLabel.Text = "Wait until the gallery finishes loading before starting downloads"; return; }
         await _galleryQueueInitialization;
         if (_galleryDownloadRunning) return;
@@ -1623,6 +2087,7 @@ public sealed partial class MainWindow : Window
         _galleryPreviewCancellation?.Dispose();
         _galleryThumbnailsCancellation?.Cancel();
         _galleryThumbnailsCancellation?.Dispose();
+        _galleryThumbnailBitmapCache.Clear();
         foreach (var item in _galleryPosts) item.Dispose();
         _galleryPreviewBitmap?.Dispose();
         _galleryDownloadCancellation?.Cancel();

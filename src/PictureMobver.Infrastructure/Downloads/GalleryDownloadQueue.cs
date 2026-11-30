@@ -11,6 +11,8 @@ namespace PictureMobver.Infrastructure.Downloads;
 
 public enum GalleryDownloadStatus { Pending, Downloading, Completed, Failed, Unavailable }
 
+public enum GalleryDownloadOrder { OldestFirst, NewestFirst, PostIdAscending, PostIdDescending }
+
 public sealed record GalleryDownloadQueueItem(
     string SourceId,
     long PostId,
@@ -42,6 +44,9 @@ public sealed class GalleryDownloadQueue
     // One application-wide cap; per-provider workers must not multiply the download slots.
     private readonly AdaptiveConcurrencyController _globalDownloadController = new(initialLimit: 3, maximumLimit: 3);
     private bool _initialized;
+    private GalleryDownloadOrder _queueOrder = GalleryDownloadOrder.OldestFirst;
+
+    public GalleryDownloadOrder QueueOrder => _queueOrder;
 
     public GalleryDownloadQueue(string? storagePath = null)
     {
@@ -108,11 +113,22 @@ public sealed class GalleryDownloadQueue
                         content_sha256 TEXT PRIMARY KEY,
                         file_path TEXT NOT NULL
                     );
+                    CREATE TABLE IF NOT EXISTS gallery_queue_settings (
+                        setting_key TEXT PRIMARY KEY,
+                        setting_value TEXT NOT NULL
+                    );
                     """;
                 await command.ExecuteNonQueryAsync(cancellationToken);
             }
 
             await MigrateLegacyJsonAsync(connection, cancellationToken);
+            await using (var settingsCommand = connection.CreateCommand())
+            {
+                settingsCommand.CommandText = "SELECT setting_value FROM gallery_queue_settings WHERE setting_key='order';";
+                var savedOrder = await settingsCommand.ExecuteScalarAsync(cancellationToken) as string;
+                if (Enum.TryParse<GalleryDownloadOrder>(savedOrder, ignoreCase: true, out var parsedOrder))
+                    _queueOrder = parsedOrder;
+            }
             _items.Clear();
             var recoveredItems = new List<GalleryDownloadQueueItem>();
             await using (var command = connection.CreateCommand())
@@ -152,9 +168,7 @@ public sealed class GalleryDownloadQueue
             foreach (var recovered in recoveredItems)
                 await UpsertAsync(connection, recovered, cancellationToken);
 
-            _pendingBySource.Clear();
-            foreach (var pending in _items.Values.Where(x => x.Status == GalleryDownloadStatus.Pending).OrderBy(x => x.AddedAtUtc))
-                EnqueuePendingKey(pending.SourceId, pending.PostId);
+            RebuildPendingQueues();
 
             _contentHashPaths.Clear();
             var staleHashPaths = new List<string>();
@@ -235,7 +249,6 @@ public sealed class GalleryDownloadQueue
                     };
                     await UpsertAsync(connection, transaction, updated, cancellationToken);
                     _items[key] = updated;
-                    EnqueuePendingKey(updated.SourceId, updated.PostId);
                     added++;
                     continue;
                 }
@@ -244,11 +257,34 @@ public sealed class GalleryDownloadQueue
                     destinationDirectory, GalleryDownloadStatus.Pending, null, null, DateTimeOffset.UtcNow);
                 await UpsertAsync(connection, transaction, item, cancellationToken);
                 _items[key] = item;
-                EnqueuePendingKey(item.SourceId, item.PostId);
                 added++;
             }
             await transaction.CommitAsync(cancellationToken);
+            RebuildPendingQueues();
             return added;
+        }
+        finally { _gate.Release(); }
+    }
+
+    public async Task SetOrderAsync(
+        GalleryDownloadOrder order,
+        CancellationToken cancellationToken = default)
+    {
+        if (!_initialized) await LoadAsync(cancellationToken);
+        await _gate.WaitAsync(cancellationToken);
+        try
+        {
+            _queueOrder = order;
+            await using var connection = await OpenConnectionAsync(cancellationToken);
+            await using var command = connection.CreateCommand();
+            command.CommandText = """
+                INSERT INTO gallery_queue_settings(setting_key, setting_value)
+                VALUES('order', $value)
+                ON CONFLICT(setting_key) DO UPDATE SET setting_value=excluded.setting_value;
+                """;
+            command.Parameters.AddWithValue("$value", order.ToString());
+            await command.ExecuteNonQueryAsync(cancellationToken);
+            RebuildPendingQueues();
         }
         finally { _gate.Release(); }
     }
@@ -436,9 +472,12 @@ public sealed class GalleryDownloadQueue
             await using var globalLease = await _globalDownloadController.AcquireAsync(cancellationToken);
             try
             {
-                var path = provider is IGalleryProgressSourceProvider progressProvider
-                    ? await progressProvider.DownloadWithProgressAsync(item.Post, item.DestinationDirectory, progress, cancellationToken)
-                    : await provider.DownloadAsync(item.Post, item.DestinationDirectory, cancellationToken);
+                var path = provider is IResumableGalleryDownloadProvider resumableProvider &&
+                           resumableProvider.SupportsResumableTransfer
+                    ? await resumableProvider.DownloadResumableAsync(item.Post, item.DestinationDirectory, progress, cancellationToken)
+                    : provider is IGalleryProgressSourceProvider progressProvider
+                        ? await progressProvider.DownloadWithProgressAsync(item.Post, item.DestinationDirectory, progress, cancellationToken)
+                        : await provider.DownloadAsync(item.Post, item.DestinationDirectory, cancellationToken);
                 controller.ReportSuccess();
                 return path;
             }
@@ -515,18 +554,30 @@ public sealed class GalleryDownloadQueue
                 var updated = update(current);
                 _items[key] = updated;
                 if (updated.Status == GalleryDownloadStatus.Pending)
-                    EnqueuePendingKey(updated.SourceId, updated.PostId);
+                    RebuildPendingQueues();
                 await PersistItemAsync(updated, cancellationToken);
             }
         }
         finally { _gate.Release(); }
     }
 
-    private void EnqueuePendingKey(string sourceId, long postId)
+    private void RebuildPendingQueues()
     {
-        if (!_pendingBySource.TryGetValue(sourceId, out var pending))
-            _pendingBySource[sourceId] = pending = new Queue<(string SourceId, long PostId)>();
-        pending.Enqueue((sourceId, postId));
+        _pendingBySource.Clear();
+        foreach (var group in _items.Values
+                     .Where(item => item.Status == GalleryDownloadStatus.Pending)
+                     .GroupBy(item => item.SourceId, StringComparer.OrdinalIgnoreCase))
+        {
+            IOrderedEnumerable<GalleryDownloadQueueItem> ordered = _queueOrder switch
+            {
+                GalleryDownloadOrder.NewestFirst => group.OrderByDescending(item => item.AddedAtUtc).ThenByDescending(item => item.PostId),
+                GalleryDownloadOrder.PostIdAscending => group.OrderBy(item => item.PostId),
+                GalleryDownloadOrder.PostIdDescending => group.OrderByDescending(item => item.PostId),
+                _ => group.OrderBy(item => item.AddedAtUtc).ThenBy(item => item.PostId)
+            };
+            _pendingBySource[group.Key] = new Queue<(string SourceId, long PostId)>(
+                ordered.Select(item => (item.SourceId, item.PostId)));
+        }
     }
 
     private GalleryDownloadQueueItem? DequeuePending(string sourceId)
