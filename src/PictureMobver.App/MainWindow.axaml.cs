@@ -77,11 +77,14 @@ public sealed partial class MainWindow : Window
     private readonly List<string> _galleryExcludedTags = [];
     // Byte-bounded LRU: only disposable thumbnail/preview bytes live here; user originals never do.
     private readonly WeightedLruCache<string, byte[]> _galleryThumbnailCache =
+        new(64L * 1024 * 1024);
+    private readonly GalleryThumbnailBitmapLru _galleryThumbnailBitmapCache =
         new(128L * 1024 * 1024);
     private IReadOnlyList<GalleryPostPreview> _galleryThumbnailItems = [];
     private ScrollViewer? _galleryResultsScrollViewer;
     private int _galleryThumbnailNextIndex;
     private bool _galleryThumbnailBatchLoading;
+    private bool _galleryThumbnailRestoreLoading;
     private CancellationTokenSource? _galleryTagSuggestionCancellation;
     private CancellationTokenSource? _galleryNegativeTagSuggestionCancellation;
 
@@ -462,6 +465,7 @@ public sealed partial class MainWindow : Window
             }
 
             _galleryThumbnailsCancellation?.Cancel();
+            _galleryThumbnailBitmapCache.Clear();
             foreach (var item in _galleryPosts) item.Dispose();
             _galleryPosts.Clear();
             var mergedPosts = pages.SelectMany(page => page.Posts)
@@ -678,18 +682,59 @@ public sealed partial class MainWindow : Window
 
     private async void OnGalleryResultsScrollChanged(object? sender, ScrollChangedEventArgs e)
     {
-        if (_galleryResultsScrollViewer is null ||
-            _galleryResultsScrollViewer.Viewport.Height <= 0 ||
-            _galleryResultsScrollViewer.Extent.Height - _galleryResultsScrollViewer.Viewport.Height -
-            _galleryResultsScrollViewer.Offset.Y > _galleryResultsScrollViewer.Viewport.Height * 1.5)
+        if (_galleryResultsScrollViewer is null || _galleryResultsScrollViewer.Viewport.Height <= 0)
             return;
 
-        await LoadNextGalleryThumbnailBatchAsync();
+        await RestoreVisibleGalleryThumbnailWindowAsync();
+
+        var remaining = _galleryResultsScrollViewer.Extent.Height -
+                        _galleryResultsScrollViewer.Viewport.Height -
+                        _galleryResultsScrollViewer.Offset.Y;
+        if (remaining <= _galleryResultsScrollViewer.Viewport.Height * 1.5)
+            await LoadNextGalleryThumbnailBatchAsync();
+    }
+
+    private async Task RestoreVisibleGalleryThumbnailWindowAsync()
+    {
+        if (_galleryThumbnailRestoreLoading || _galleryThumbnailBatchLoading ||
+            _galleryResultsScrollViewer is null || _galleryThumbnailItems.Count == 0)
+            return;
+
+        // GalleryResultsList uses VirtualizingWrapPanel with 182x226 item cells.
+        // Estimate the visible item range from the scroll offset and keep two cache rows
+        // around it warm so scrolling back does not leave evicted tiles blank.
+        const double itemWidth = 182d;
+        const double itemHeight = 226d;
+        var columns = Math.Max(1, (int)(_galleryResultsScrollViewer.Viewport.Width / itemWidth));
+        var firstVisibleRow = Math.Max(0, (int)(_galleryResultsScrollViewer.Offset.Y / itemHeight));
+        var visibleRows = Math.Max(1, (int)Math.Ceiling(_galleryResultsScrollViewer.Viewport.Height / itemHeight));
+        var firstIndex = Math.Max(0, (firstVisibleRow - 2) * columns);
+        var itemCount = Math.Min(_galleryThumbnailItems.Count - firstIndex, (visibleRows + 4) * columns);
+        if (itemCount <= 0) return;
+
+        var window = _galleryThumbnailItems.Skip(firstIndex).Take(itemCount).ToArray();
+        foreach (var item in window)
+            _galleryThumbnailBitmapCache.Touch(item);
+
+        var missing = window
+            .Where(item => item.Thumbnail is null && !item.ThumbnailFailed)
+            .ToArray();
+        if (missing.Length == 0) return;
+
+        _galleryThumbnailRestoreLoading = true;
+        try
+        {
+            await LoadGalleryThumbnailsAsync(missing);
+        }
+        finally
+        {
+            _galleryThumbnailRestoreLoading = false;
+        }
     }
 
     private async Task LoadNextGalleryThumbnailBatchAsync()
     {
-        if (_galleryThumbnailBatchLoading ||
+        if (_galleryThumbnailBatchLoading || _galleryThumbnailRestoreLoading ||
             _galleryThumbnailNextIndex >= _galleryThumbnailItems.Count)
             return;
 
@@ -775,6 +820,7 @@ public sealed partial class MainWindow : Window
                                 else
                                 {
                                     item.Thumbnail = bitmap;
+                                    _galleryThumbnailBitmapCache.Touch(item);
                                     ReportGalleryThumbnailProgress(posts.Count);
                                 }
                             });
@@ -884,6 +930,7 @@ public sealed partial class MainWindow : Window
     {
         if (GalleryResultsList.SelectedItem is not GalleryPostPreview selected || _galleryPosts.Count == 0)
             return;
+        _galleryThumbnailBitmapCache.Touch(selected);
 
         var posts = _galleryPosts.Select(item => item.Post).ToArray();
         var index = Array.FindIndex(posts, post =>
@@ -1905,6 +1952,7 @@ public sealed partial class MainWindow : Window
         _galleryPreviewCancellation?.Dispose();
         _galleryThumbnailsCancellation?.Cancel();
         _galleryThumbnailsCancellation?.Dispose();
+        _galleryThumbnailBitmapCache.Clear();
         foreach (var item in _galleryPosts) item.Dispose();
         _galleryPreviewBitmap?.Dispose();
         _galleryDownloadCancellation?.Cancel();
