@@ -6,7 +6,8 @@ namespace PictureMobver.Infrastructure.Duplicates;
 
 /// <summary>
 /// Computes a byte-exact SHA-256 and, for static images, perceptual hashes.
-/// Animated GIF/WebP files intentionally receive SHA-256 only.
+/// EXIF orientation is applied before perceptual hashing. Animated GIF/WebP files
+/// intentionally receive SHA-256 only.
 /// </summary>
 public sealed class ImageFileHasher
 {
@@ -40,6 +41,7 @@ public sealed class ImageFileHasher
         cancellationToken.ThrowIfCancellationRequested();
 
         var isAnimated = false;
+        var encodedOrigin = SKEncodedOrigin.TopLeft;
         ulong? pHash = null;
         ulong? dHash = null;
         var width = 0;
@@ -59,6 +61,7 @@ public sealed class ImageFileHasher
             width = codec.Info.Width;
             height = codec.Info.Height;
             format = codec.EncodedFormat.ToString().ToUpperInvariant();
+            encodedOrigin = codec.EncodedOrigin;
 
             if (width <= 0 || height <= 0 ||
                 width > MaximumImageDimension || height > MaximumImageDimension ||
@@ -73,8 +76,8 @@ public sealed class ImageFileHasher
             cancellationToken.ThrowIfCancellationRequested();
             using var decoded = SKBitmap.Decode(fullPath)
                 ?? throw new InvalidDataException("Skia could not decode the image.");
-
-            using var normalized = Normalize(decoded);
+            using var oriented = ApplyOrientation(decoded, encodedOrigin);
+            using var normalized = Normalize(oriented);
             pHash = ComputePHash(normalized);
             dHash = ComputeDHash(normalized);
         }
@@ -85,6 +88,8 @@ public sealed class ImageFileHasher
             after.LastWriteTimeUtc != lastWriteBefore)
             throw new IOException("The file changed while it was being hashed. Run the scan again.");
 
+        // Width/height remain the encoded pixel dimensions in the index. Orientation
+        // affects only the pixel matrix used for perceptual hashes.
         return new DuplicateFileRecord(
             fullPath,
             lengthBefore,
@@ -96,6 +101,41 @@ public sealed class ImageFileHasher
             width,
             height,
             format);
+    }
+
+    /// <summary>
+    /// Returns a new bitmap with EXIF orientation applied. The caller owns the result.
+    /// EXIF values 5-8 transpose the image and therefore swap output dimensions.
+    /// </summary>
+    public static SKBitmap ApplyOrientation(SKBitmap source, SKEncodedOrigin origin)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        var swapsDimensions = origin is SKEncodedOrigin.LeftTop or
+            SKEncodedOrigin.RightTop or SKEncodedOrigin.RightBottom or SKEncodedOrigin.LeftBottom;
+        var outputWidth = swapsDimensions ? source.Height : source.Width;
+        var outputHeight = swapsDimensions ? source.Width : source.Height;
+        var result = new SKBitmap(new SKImageInfo(
+            outputWidth, outputHeight, source.ColorType, source.AlphaType, source.ColorSpace));
+
+        for (var y = 0; y < source.Height; y++)
+        for (var x = 0; x < source.Width; x++)
+        {
+            var (targetX, targetY) = origin switch
+            {
+                SKEncodedOrigin.TopLeft => (x, y),                         // 1
+                SKEncodedOrigin.TopRight => (source.Width - 1 - x, y),    // 2
+                SKEncodedOrigin.BottomRight => (source.Width - 1 - x, source.Height - 1 - y), // 3
+                SKEncodedOrigin.BottomLeft => (x, source.Height - 1 - y), // 4
+                SKEncodedOrigin.LeftTop => (y, x),                        // 5
+                SKEncodedOrigin.RightTop => (source.Height - 1 - y, x),  // 6
+                SKEncodedOrigin.RightBottom => (source.Height - 1 - y, source.Width - 1 - x), // 7
+                SKEncodedOrigin.LeftBottom => (y, source.Width - 1 - x), // 8
+                _ => (x, y)
+            };
+            result.SetPixel(targetX, targetY, source.GetPixel(x, y));
+        }
+
+        return result;
     }
 
     private static SKBitmap Normalize(SKBitmap source)
