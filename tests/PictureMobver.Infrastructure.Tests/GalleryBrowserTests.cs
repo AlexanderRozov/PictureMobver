@@ -603,6 +603,38 @@ public sealed class GalleryBrowserTests
     }
 
     [Fact]
+    public async Task GelbooruHtmlFallback_ApproximatePageCountDoesNotHideFurtherResults()
+    {
+        var postsHtml = string.Concat(Enumerable.Range(1, 42).Select(id =>
+            $"""<div class="thumbnail-preview"><a id="p{id}"><img src="//simg3.gelbooru.com/thumbnails/{id}.jpg" title="cat" /></a></div>"""));
+        var html = postsHtml + """
+        <div class="pagination">
+          <a href="index.php?page=post&amp;pid=0">1</a>
+          <a href="index.php?page=post&amp;pid=42">2</a>
+          <a href="index.php?page=post&amp;pid=84">3</a>
+        </div>
+        """;
+        using var client = new HttpClient(new StubHandler(request =>
+        {
+            if (request.RequestUri!.Query.Contains("page=dapi", StringComparison.Ordinal))
+                return new HttpResponseMessage(HttpStatusCode.Unauthorized);
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(html, Encoding.UTF8, "text/html")
+            };
+        }));
+        using var provider = new GelbooruGalleryProvider(client);
+
+        var page = await provider.SearchAsync(
+            new GallerySearchRequest("cat", Page: 4, PageSize: 50));
+
+        Assert.Equal(42, page.Posts.Count);
+        Assert.Equal(3, page.TotalPages);
+        Assert.False(page.IsTotalCountExact);
+        Assert.True(page.HasMore);
+    }
+
+    [Fact]
     public async Task GelbooruProvider_RejectsHtmlReturnedForPreviewImage()
     {
         using var client = new HttpClient(new StubHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)
