@@ -14,6 +14,7 @@ public sealed class GalleryPostPreview : INotifyPropertyChanged, IDisposable
 {
     private Bitmap? _thumbnail;
     private bool _thumbnailFailed;
+    private bool _thumbnailLoaded;
     private GalleryDownloadState _downloadState;
     private int _lane;
     private string? _downloadMessage;
@@ -42,6 +43,13 @@ public sealed class GalleryPostPreview : INotifyPropertyChanged, IDisposable
     }
 
     /// <summary>True once the preview could not be loaded after all attempts.</summary>
+    /// <summary>True after a thumbnail has been fetched successfully, even if its decoded bitmap was LRU-evicted.</summary>
+    public bool ThumbnailLoaded
+    {
+        get => _thumbnailLoaded;
+        set => _thumbnailLoaded = value;
+    }
+
     public bool ThumbnailFailed
     {
         get => _thumbnailFailed;
