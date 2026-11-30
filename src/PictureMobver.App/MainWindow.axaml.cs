@@ -574,6 +574,8 @@ public sealed partial class MainWindow : Window
         }
         catch (Exception ex)
         {
+            if (_downloadAllDiscoveryChannel is not null)
+                _downloadAllDiscoveryFailed = true;
             GalleryStatusLabel.Text = $"Search failed: {ex.Message}";
             if (!resetPage && fallbackPage.HasValue) _galleryPage = fallbackPage.Value;
             GalleryPageLabel.Text = $"Page {_galleryPage}";
