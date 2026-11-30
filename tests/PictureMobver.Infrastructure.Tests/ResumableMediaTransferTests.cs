@@ -38,7 +38,35 @@ public sealed class ResumableMediaTransferTests
         }
     }
 
-    private sealed class FakeResumableProvider(byte[] payload, CancellationTokenSource cancellation)
+    [Fact]
+    public async Task RestartsFromZeroWhenServerIgnoresRangeInsteadOfAppendingFullBody()
+    {
+        var directory = Path.Combine(Path.GetTempPath(), "PictureMobver-RangeFallback-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(directory);
+        try
+        {
+            var payload = Encoding.UTF8.GetBytes("0123456789abcdef");
+            using var cancellation = new CancellationTokenSource();
+            var provider = new FakeResumableProvider(payload, cancellation, ignoreRange: true);
+            var service = new ResumableMediaTransferService();
+            var post = new GalleryPost("fake", 43, "https://example.test/preview.jpg",
+                "https://example.test/file.bin", [], 16, 1, payload.Length, "s", ".bin");
+
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+                service.DownloadAsync(provider, post, directory, null, cancellation.Token));
+
+            var finalPath = await service.DownloadAsync(provider, post, directory, null, CancellationToken.None);
+
+            Assert.Equal(payload, await File.ReadAllBytesAsync(finalPath));
+            Assert.Equal(new long[] { 0, 4 }, provider.RequestOffsets);
+        }
+        finally
+        {
+            if (Directory.Exists(directory)) Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    private sealed class FakeResumableProvider(byte[] payload, CancellationTokenSource cancellation, bool ignoreRange = false)
         : IResumableGalleryDownloadProvider
     {
         private int _requestCount;
@@ -81,6 +109,13 @@ public sealed class ResumableMediaTransferTests
 
             Assert.Equal(4L, offset);
             Assert.Equal("\"test-etag\"", entityTag);
+            if (ignoreRange)
+            {
+                var fullResponse = new MemoryStream(payload, writable: false);
+                return Task.FromResult(new GalleryMediaResponse(fullResponse, (int)HttpStatusCode.OK,
+                    payload.Length, null, null, "\"test-etag\"", null,
+                    () => { fullResponse.Dispose(); return ValueTask.CompletedTask; }));
+            }
             var remainder = new MemoryStream(payload, 4, payload.Length - 4, writable: false);
             return Task.FromResult(new GalleryMediaResponse(remainder, (int)HttpStatusCode.PartialContent,
                 payload.Length - 4, 4, payload.Length, "\"test-etag\"", null,
