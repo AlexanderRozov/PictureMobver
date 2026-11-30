@@ -46,8 +46,6 @@ public sealed class DuplicateFinderWindow : Window
         _persistentList = CreateList(_persistentRoots);
         _temporaryList = CreateList(_temporaryRoots);
         _resultsList = CreateList(_results);
-        _resultsList.SelectionChanged += (_, _) =>
-            _reviewGroupButton.IsEnabled = _resultRowGroups.ContainsKey(_resultsList.SelectedIndex);
 
         var root = new StackPanel { Margin = new Thickness(18), Spacing = 12 };
         root.Children.Add(new TextBlock
@@ -88,8 +86,8 @@ public sealed class DuplicateFinderWindow : Window
         actions.Children.Add(_cancelButton);
         root.Children.Add(actions);
 
-        _pHashThresholdSlider = new Slider { Minimum = 0, Maximum = 24, Value = 8, Width = 180 };
-        _dHashThresholdSlider = new Slider { Minimum = 0, Maximum = 24, Value = 10, Width = 180 };
+        _pHashThresholdSlider = new Slider { Minimum = 0, Maximum = 24, Value = 8, Width = 180, TickFrequency = 1, IsSnapToTickEnabled = true };
+        _dHashThresholdSlider = new Slider { Minimum = 0, Maximum = 24, Value = 10, Width = 180, TickFrequency = 1, IsSnapToTickEnabled = true };
         _thresholdLabel = new TextBlock
         {
             Text = "Visual thresholds · pHash ≤ 8 · dHash ≤ 10",
@@ -139,6 +137,8 @@ public sealed class DuplicateFinderWindow : Window
             if (_resultRowGroups.TryGetValue(_resultsList.SelectedIndex, out var group))
                 await new DuplicateReviewWindow(group).ShowDialog(this);
         };
+        _resultsList.SelectionChanged += (_, _) =>
+            _reviewGroupButton.IsEnabled = _resultRowGroups.ContainsKey(_resultsList.SelectedIndex);
         root.Children.Add(_reviewGroupButton);
 
         Content = new ScrollViewer { Content = root };
