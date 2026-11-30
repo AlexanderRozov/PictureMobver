@@ -45,6 +45,13 @@ public sealed class GalleryThumbnailBitmapLru
                 _currentWeight -= existing.Value.Weight;
             }
 
+            if (weight > _capacityBytes)
+            {
+                item.ReleaseThumbnail();
+                item.ThumbnailFailed = true;
+                return;
+            }
+
             var node = _lru.AddLast(new Entry(item, weight));
             _nodes[item] = node;
             _currentWeight += weight;
