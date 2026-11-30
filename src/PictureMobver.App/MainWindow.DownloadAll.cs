@@ -64,6 +64,7 @@ public sealed partial class MainWindow
     private bool _downloadAllStartingDiscovery;
     private bool _downloadAllDiscoveryFailed;
     private bool _downloadAllSearchCancellationRequested;
+    private bool _downloadAllSeedingExistingPosts;
 
     private sealed record DownloadWorkItem(GalleryPostPreview Preview, int Page);
 
@@ -382,8 +383,13 @@ public sealed partial class MainWindow
             // target-key set prevents them from being enqueued twice when the search continues.
             if (!restartDiscovery)
             {
-                foreach (var preview in _galleryPosts.ToArray())
-                    await QueueDiscoveredDownloadAsync(preview, preview.DiscoveryPage);
+                _downloadAllSeedingExistingPosts = true;
+                try
+                {
+                    foreach (var preview in _galleryPosts.ToArray())
+                        await QueueDiscoveredDownloadAsync(preview, preview.DiscoveryPage);
+                }
+                finally { _downloadAllSeedingExistingPosts = false; }
             }
 
             if (restartDiscovery)
