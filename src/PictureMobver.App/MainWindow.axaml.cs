@@ -380,8 +380,11 @@ public sealed partial class MainWindow : Window
                     // continue after the largest post ID. This is also safe when the
                     // original result set is smaller: the follow-up query simply returns no posts.
                     var maxPostId = chunkPosts.Count > 0 ? chunkPosts.Max(post => post.Id) : 0;
+                    var reachedGelbooruWindowBoundary =
+                        chunkPosts.Count >= gelbooruSearchWindowLimit ||
+                        (lastPage?.Page >= 200 && chunkPosts.Count > 0);
                     var shouldContinueById = canUseGelbooruCursor &&
-                        chunkPosts.Count >= gelbooruSearchWindowLimit &&
+                        reachedGelbooruWindowBoundary &&
                         maxPostId > 0 &&
                         cursorWindows < maxGelbooruCursorWindows;
 
@@ -406,7 +409,7 @@ public sealed partial class MainWindow : Window
                     if (earlyTerminationReason is not null)
                         incompleteSources.Add($"{provider.DisplayName}: {earlyTerminationReason}");
 
-                    if (canUseGelbooruCursor && chunkPosts.Count >= gelbooruSearchWindowLimit &&
+                    if (canUseGelbooruCursor && reachedGelbooruWindowBoundary &&
                         cursorWindows >= maxGelbooruCursorWindows)
                         incompleteSources.Add(
                             $"{provider.DisplayName}: reached {maxGelbooruCursorWindows} ID-range windows");
