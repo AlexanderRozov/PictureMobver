@@ -97,12 +97,21 @@ public sealed class GalleryPostPreview : INotifyPropertyChanged, IDisposable
 
     public GalleryPostPreview(GalleryPost post) => Post = post;
 
-    public void Dispose()
+    /// <summary>Releases decoded pixels while keeping the gallery post and cached source bytes.</summary>
+    public void ReleaseThumbnail()
     {
-        _thumbnail?.Dispose();
+        if (_thumbnail is null) return;
+        _thumbnail.Dispose();
         _thumbnail = null;
         OnPropertyChanged(nameof(Thumbnail));
+        if (_thumbnailFailed)
+        {
+            _thumbnailFailed = false;
+            OnPropertyChanged(nameof(ThumbnailFailed));
+        }
     }
+
+    public void Dispose() => ReleaseThumbnail();
 
     private void OnPropertyChanged([CallerMemberName] string? propertyName = null) =>
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));
