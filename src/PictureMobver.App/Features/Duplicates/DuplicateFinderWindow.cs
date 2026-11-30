@@ -135,7 +135,10 @@ public sealed class DuplicateFinderWindow : Window
         _reviewGroupButton.Click += async (_, _) =>
         {
             if (_resultRowGroups.TryGetValue(_resultsList.SelectedIndex, out var group))
-                await new DuplicateReviewWindow(group).ShowDialog(this);
+            {
+                await new DuplicateReviewWindow(group, _repository).ShowDialog(this);
+                _status.Text = "Review closed. Run a new scan to refresh the duplicate results after any file operation.";
+            }
         };
         _resultsList.SelectionChanged += (_, _) =>
             _reviewGroupButton.IsEnabled = _resultRowGroups.ContainsKey(_resultsList.SelectedIndex);
