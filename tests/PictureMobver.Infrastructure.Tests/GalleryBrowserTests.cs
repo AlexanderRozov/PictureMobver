@@ -568,6 +568,41 @@ public sealed class GalleryBrowserTests
     }
 
     [Fact]
+    public async Task GelbooruHtmlFallback_UsesFixed42PostOffsetRegardlessOfUiBatchSize()
+    {
+        const string html = """
+        <div class="thumbnail-preview"><a id="p123">
+          <img src="//simg3.gelbooru.com/thumbnails/aa/bb/thumbnail_aabb.jpg" title="cat" />
+        </a></div>
+        <div class="pagination">
+          <a href="index.php?page=post&amp;pid=0">1</a>
+          <a href="index.php?page=post&amp;pid=42">2</a>
+          <a href="index.php?page=post&amp;pid=84">3</a>
+        </div>
+        """;
+        var requestedUrls = new List<string>();
+        using var client = new HttpClient(new StubHandler(request =>
+        {
+            requestedUrls.Add(request.RequestUri!.AbsoluteUri);
+            if (request.RequestUri.Query.Contains("page=dapi", StringComparison.Ordinal))
+                return new HttpResponseMessage(HttpStatusCode.Unauthorized);
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(html, Encoding.UTF8, "text/html")
+            };
+        }));
+        using var provider = new GelbooruGalleryProvider(client);
+
+        var page = await provider.SearchAsync(
+            new GallerySearchRequest("cat", Page: 2, PageSize: 50));
+
+        Assert.Single(page.Posts);
+        Assert.Contains(requestedUrls, url => url.Contains("pid=42", StringComparison.Ordinal));
+        Assert.DoesNotContain(requestedUrls, url => url.Contains("pid=50", StringComparison.Ordinal));
+        Assert.Equal(3, page.TotalPages);
+    }
+
+    [Fact]
     public async Task GelbooruProvider_RejectsHtmlReturnedForPreviewImage()
     {
         using var client = new HttpClient(new StubHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)
