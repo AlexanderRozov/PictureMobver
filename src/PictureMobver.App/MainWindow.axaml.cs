@@ -762,6 +762,7 @@ public sealed partial class MainWindow : Window
 
     private async Task EnqueueSelectedGalleryPostAsync()
     {
+        if (_gallerySearchInProgress) { GalleryStatusLabel.Text = "Wait until the gallery finishes loading before starting downloads"; return; }
         var selected = GalleryResultsList.SelectedItems?.OfType<GalleryPostPreview>().Select(x => x.Post).ToArray() ?? [];
         if (selected.Length == 0 && GalleryResultsList.SelectedItem is GalleryPostPreview current) selected = [current.Post];
         if (selected.Length == 0) { GalleryStatusLabel.Text = "Select one or more gallery posts"; return; }
@@ -814,6 +815,7 @@ public sealed partial class MainWindow : Window
 
     private async Task EnqueueGalleryResultsAsync()
     {
+        if (_gallerySearchInProgress) { GalleryStatusLabel.Text = "Wait until the gallery finishes loading before building the download list"; return; }
         await _galleryQueueInitialization;
         if (!await EnsureGalleryDestinationAsync()) return;
 
@@ -1035,6 +1037,7 @@ public sealed partial class MainWindow : Window
 
     private async Task ResumeGalleryDownloadsAsync()
     {
+        if (_gallerySearchInProgress) { GalleryStatusLabel.Text = "Wait until the gallery finishes loading before starting downloads"; return; }
         await _galleryQueueInitialization;
         if (_galleryDownloadRunning) return;
         _galleryDownloadCancellation?.Dispose();
