@@ -530,6 +530,36 @@ public sealed class GalleryBrowserTests
     }
 
     [Fact]
+    public async Task GelbooruProvider_AcceptsIdCursorForSearchesBeyondServerWindow()
+    {
+        const string html = """
+        <div class="thumbnail-preview"><a id="p124">
+          <img src="//simg3.gelbooru.com/thumbnails/aa/bb/thumbnail_aabb.jpg" title="taimanin" />
+        </a></div>
+        """;
+        string? htmlQuery = null;
+        using var client = new HttpClient(new StubHandler(request =>
+        {
+            if (request.RequestUri!.Query.Contains("page=dapi", StringComparison.Ordinal))
+                return new HttpResponseMessage(HttpStatusCode.Unauthorized);
+
+            htmlQuery = Uri.UnescapeDataString(request.RequestUri.Query);
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(html, Encoding.UTF8, "text/html")
+            };
+        }));
+        using var provider = new GelbooruGalleryProvider(client);
+
+        var page = await provider.SearchAsync(
+            new GallerySearchRequest("taimanin id:>123 sort:id:asc", Page: 1, PageSize: 42));
+
+        Assert.Equal(124, Assert.Single(page.Posts).Id);
+        Assert.Contains("id:>123", htmlQuery);
+        Assert.Contains("sort:id:asc", htmlQuery);
+    }
+
+    [Fact]
     public async Task GelbooruProvider_ParsesLazyLoadedHtmlThumbnailsAndPagination()
     {
         const string html = """
