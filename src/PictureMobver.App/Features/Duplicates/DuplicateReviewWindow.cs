@@ -183,6 +183,17 @@ public sealed class DuplicateReviewWindow : Window
         }
 
         var names = string.Join(Environment.NewLine, selected.Select(item => Path.GetFileName(item.File.FullPath)));
+        var buttonPanel = new StackPanel
+        {
+            Orientation = Avalonia.Layout.Orientation.Horizontal,
+            HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Right,
+            Spacing = 8
+        };
+        var cancelButton = new Button { Content = "Cancel", MinWidth = 90 };
+        var confirmButton = new Button { Content = "Move to Recycle Bin", MinWidth = 170 };
+        buttonPanel.Children.Add(cancelButton);
+        buttonPanel.Children.Add(confirmButton);
+
         var confirmation = new Window
         {
             Title = "Confirm file removal",
@@ -208,24 +219,13 @@ public sealed class DuplicateReviewWindow : Window
                         TextWrapping = Avalonia.Media.TextWrapping.Wrap,
                         Foreground = Avalonia.Media.Brushes.LightGray
                     },
-                    new StackPanel
-                    {
-                        Orientation = Avalonia.Layout.Orientation.Horizontal,
-                        HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Right,
-                        Spacing = 8,
-                        Children =
-                        {
-                            new Button { Content = "Cancel", IsCancel = true },
-                            new Button { Content = "Move to Recycle Bin", IsDefault = true, Tag = "confirm" }
-                        }
-                    }
+                    buttonPanel
                 }
             }
         };
-
-        var buttonPanel = ((StackPanel)((StackPanel)confirmation.Content!).Children[2]);
-        var confirmButton = (Button)buttonPanel.Children[1];
+        cancelButton.Click += (_, _) => confirmation.Close(false);
         confirmButton.Click += (_, _) => confirmation.Close(true);
+
         var confirmed = await confirmation.ShowDialog<bool>(this);
         if (!confirmed) return;
 
