@@ -115,7 +115,7 @@ public sealed class ImageFileHasher
         var outputWidth = swapsDimensions ? source.Height : source.Width;
         var outputHeight = swapsDimensions ? source.Width : source.Height;
         var result = new SKBitmap(new SKImageInfo(
-            outputWidth, outputHeight, source.ColorType, source.AlphaType, source.ColorSpace));
+            outputWidth, outputHeight, SKColorType.Bgra8888, SKAlphaType.Premul));
 
         for (var y = 0; y < source.Height; y++)
         for (var x = 0; x < source.Width; x++)
