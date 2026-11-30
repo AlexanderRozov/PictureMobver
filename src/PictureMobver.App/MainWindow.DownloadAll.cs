@@ -1,11 +1,11 @@
-using System.Collections.ObjectModel;
-using System.Threading.Channels;
-using System.Text.Json;
-using System.Text.Json.Serialization;
 using Avalonia.Controls;
 using PictureMobver.Application.Gallery;
 using PictureMobver.Core.Abstractions;
 using PictureMobver.Core.Models;
+using System.Collections.ObjectModel;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using System.Threading.Channels;
 
 namespace PictureMobver.App;
 
@@ -41,7 +41,6 @@ internal sealed partial class GalleryDownloadAllJsonContext : JsonSerializerCont
 /// </summary>
 public sealed partial class MainWindow
 {
-    private const int DownloadAllPageAttempts = 5;
 
     private static readonly string DownloadAllSettingsPath = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "PictureMobver", "gallery-download-all.json");
@@ -619,69 +618,7 @@ public sealed partial class MainWindow
         GalleryStatusLabel.Text = "Download all · " + text;
     }
 
-    /// <summary>
-    /// Downloads one page with several lanes. Every lane takes the next free image in page order, so the page
-    /// is still covered front to back; the page is a barrier: the caller only turns to the next page after
-    /// every lane has finished, which keeps page navigation exactly as it was.
-    /// </summary>
-    private async Task<PageDownloadResult> DownloadPageAsync(GalleryPostPreview[] items, int page, CancellationToken token)
-    {
-        var destination = _galleryDestination!;
-        var existing = await Task.Run(() => FindExistingDownloads(destination), token);
-        var state = new PageDownloadState { Total = items.Length };
-        var pending = new List<int>(items.Length);
-        var scheduledTargets = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        for (var i = 0; i < items.Length; i++)
-        {
-            var post = items[i].Post;
-            var postStem = $"{post.SourceId}_{post.Id}";
-            var targetStem = postStem + (post.IsSample ? GalleryFileNaming.SampleSuffix : string.Empty);
-            if (existing.Contains(postStem) ||
-                existing.Contains(postStem + GalleryFileNaming.SampleSuffix) ||
-                !scheduledTargets.Add(targetStem))
-            {
-                items[i].SetDownloadState(GalleryDownloadState.Done,
-                    message: existing.Contains(postStem) || existing.Contains(postStem + GalleryFileNaming.SampleSuffix)
-                        ? "Already downloaded"
-                        : "Duplicate post in this page");
-                state.Skipped++;
-            }
-            else
-            {
-                pending.Add(i);
-            }
-        }
 
-        if (pending.Count == 0)
-        {
-            _downloadLanes.Clear();
-            ShowPageProgress(page, state, 0);
-            return new PageDownloadResult(0, state.Skipped, 0, 0);
-        }
-
-        var gates = items.Select(x => x.Post.SourceId).Distinct(StringComparer.OrdinalIgnoreCase)
-            .ToDictionary(id => id, id => new SemaphoreSlim(LaneLimit(id)), StringComparer.OrdinalIgnoreCase);
-        var configured = Math.Clamp((int)GalleryDownloadLanesSlider.Value, 1, MaxDownloadLanes);
-        var laneCount = Math.Max(1, Math.Min(Math.Min(configured, pending.Count), gates.Keys.Select(LaneLimit).Max()));
-        state.AllowedLanes = laneCount;
-
-        _downloadLanes.Clear();
-        for (var number = 1; number <= laneCount; number++) _downloadLanes.Add(new DownloadLane(number));
-        ShowPageProgress(page, state, laneCount);
-
-        try
-        {
-            await Task.WhenAll(_downloadLanes.ToArray()
-                .Select(lane => RunDownloadLaneAsync(lane, items, pending, page, state, gates, laneCount, token)));
-        }
-        finally
-        {
-            foreach (var gate in gates.Values) gate.Dispose();
-            foreach (var lane in _downloadLanes) lane.SetIdle();
-        }
-
-        return new PageDownloadResult(state.Downloaded, state.Skipped, state.Reduced, state.Failed);
-    }
 
     private async Task RunDownloadLaneAsync(
         DownloadLane lane, GalleryPostPreview[] items, List<int> pending, int page, PageDownloadState state,
@@ -795,30 +732,4 @@ public sealed partial class MainWindow
         if (state.AllowedLanes > 1) state.AllowedLanes--;
     }
 
-    private async Task<NextPageResult> GoToNextPageAsync(int currentPage, CancellationToken token)
-    {
-        for (var attempt = 1; attempt <= DownloadAllPageAttempts && !token.IsCancellationRequested; attempt++)
-        {
-            var before = _galleryPosts.FirstOrDefault();
-            _downloadAllNavigating = true;
-            try
-            {
-                _galleryPage = currentPage + 1;
-                await SearchGalleryAsync(false, currentPage);
-            }
-            finally { _downloadAllNavigating = false; }
-
-            if (_galleryPage == currentPage + 1)
-            {
-                if (_galleryPosts.Count == 0) return NextPageResult.End;
-                if (!ReferenceEquals(before, _galleryPosts.FirstOrDefault())) return NextPageResult.Loaded;
-            }
-
-            // The search is slow or failed: wait a little longer each time and try again.
-            _galleryPage = currentPage;
-            await Task.Delay(TimeSpan.FromSeconds(2 * attempt), token);
-        }
-
-        return NextPageResult.Failed;
-    }
 }

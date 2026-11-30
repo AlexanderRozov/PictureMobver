@@ -1,9 +1,9 @@
-using System.ComponentModel;
-using System.Runtime.CompilerServices;
 using Avalonia;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using PictureMobver.Core.Models;
+using System.ComponentModel;
+using System.Runtime.CompilerServices;
 
 namespace PictureMobver.App;
 

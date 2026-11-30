@@ -1,14 +1,14 @@
 using Avalonia;
 using Avalonia.Controls;
-using Avalonia.Layout;
 using Avalonia.Input;
+using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
-using PictureMobver.Infrastructure.Imaging;
 using PictureMobver.Application.Sources;
 using PictureMobver.Core.Models;
+using PictureMobver.Infrastructure.Imaging;
 
 namespace PictureMobver.App;
 

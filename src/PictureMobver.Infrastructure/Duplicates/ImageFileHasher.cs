@@ -1,6 +1,6 @@
-using System.Security.Cryptography;
 using PictureMobver.Core.Duplicates;
 using SkiaSharp;
+using System.Security.Cryptography;
 
 namespace PictureMobver.Infrastructure.Duplicates;
 
@@ -124,22 +124,22 @@ public sealed class ImageFileHasher
             outputWidth, outputHeight, SKColorType.Bgra8888, SKAlphaType.Premul));
 
         for (var y = 0; y < source.Height; y++)
-        for (var x = 0; x < source.Width; x++)
-        {
-            var (targetX, targetY) = origin switch
+            for (var x = 0; x < source.Width; x++)
             {
-                SKEncodedOrigin.TopLeft => (x, y),                         // 1
-                SKEncodedOrigin.TopRight => (source.Width - 1 - x, y),    // 2
-                SKEncodedOrigin.BottomRight => (source.Width - 1 - x, source.Height - 1 - y), // 3
-                SKEncodedOrigin.BottomLeft => (x, source.Height - 1 - y), // 4
-                SKEncodedOrigin.LeftTop => (y, x),                        // 5
-                SKEncodedOrigin.RightTop => (source.Height - 1 - y, x),  // 6
-                SKEncodedOrigin.RightBottom => (source.Height - 1 - y, source.Width - 1 - x), // 7
-                SKEncodedOrigin.LeftBottom => (y, source.Width - 1 - x), // 8
-                _ => (x, y)
-            };
-            result.SetPixel(targetX, targetY, source.GetPixel(x, y));
-        }
+                var (targetX, targetY) = origin switch
+                {
+                    SKEncodedOrigin.TopLeft => (x, y),                         // 1
+                    SKEncodedOrigin.TopRight => (source.Width - 1 - x, y),    // 2
+                    SKEncodedOrigin.BottomRight => (source.Width - 1 - x, source.Height - 1 - y), // 3
+                    SKEncodedOrigin.BottomLeft => (x, source.Height - 1 - y), // 4
+                    SKEncodedOrigin.LeftTop => (y, x),                        // 5
+                    SKEncodedOrigin.RightTop => (source.Height - 1 - y, x),  // 6
+                    SKEncodedOrigin.RightBottom => (source.Height - 1 - y, source.Width - 1 - x), // 7
+                    SKEncodedOrigin.LeftBottom => (y, source.Width - 1 - x), // 8
+                    _ => (x, y)
+                };
+                result.SetPixel(targetX, targetY, source.GetPixel(x, y));
+            }
 
         return result;
     }
@@ -170,16 +170,16 @@ public sealed class ImageFileHasher
     {
         ulong hash = 0;
         for (var y = 0; y < 8; y++)
-        for (var x = 0; x < 8; x++)
-        {
-            var sampleY = y * (DctInputSize - 1) / 7;
-            var leftX = x * (DctInputSize - 1) / 8;
-            var rightX = (x + 1) * (DctInputSize - 1) / 8;
-            var left = Luminance(bitmap.GetPixel(leftX, sampleY));
-            var right = Luminance(bitmap.GetPixel(rightX, sampleY));
-            if (left > right)
-                hash |= 1UL << (y * 8 + x);
-        }
+            for (var x = 0; x < 8; x++)
+            {
+                var sampleY = y * (DctInputSize - 1) / 7;
+                var leftX = x * (DctInputSize - 1) / 8;
+                var rightX = (x + 1) * (DctInputSize - 1) / 8;
+                var left = Luminance(bitmap.GetPixel(leftX, sampleY));
+                var right = Luminance(bitmap.GetPixel(rightX, sampleY));
+                if (left > right)
+                    hash |= 1UL << (y * 8 + x);
+            }
 
         return hash;
     }
@@ -188,27 +188,27 @@ public sealed class ImageFileHasher
     {
         var samples = new double[DctInputSize, DctInputSize];
         for (var y = 0; y < DctInputSize; y++)
-        for (var x = 0; x < DctInputSize; x++)
-            samples[y, x] = Luminance(bitmap.GetPixel(x, y));
+            for (var x = 0; x < DctInputSize; x++)
+                samples[y, x] = Luminance(bitmap.GetPixel(x, y));
 
         var coefficients = new double[8 * 8 - 1];
         var index = 0;
         for (var v = 0; v < 8; v++)
-        for (var u = 0; u < 8; u++)
-        {
-            if (u == 0 && v == 0) continue;
-
-            double sum = 0;
-            for (var y = 0; y < DctInputSize; y++)
-            for (var x = 0; x < DctInputSize; x++)
+            for (var u = 0; u < 8; u++)
             {
-                sum += samples[y, x] *
-                       Math.Cos((2 * x + 1) * u * Math.PI / (2 * DctInputSize)) *
-                       Math.Cos((2 * y + 1) * v * Math.PI / (2 * DctInputSize));
-            }
+                if (u == 0 && v == 0) continue;
 
-            coefficients[index++] = sum;
-        }
+                double sum = 0;
+                for (var y = 0; y < DctInputSize; y++)
+                    for (var x = 0; x < DctInputSize; x++)
+                    {
+                        sum += samples[y, x] *
+                               Math.Cos((2 * x + 1) * u * Math.PI / (2 * DctInputSize)) *
+                               Math.Cos((2 * y + 1) * v * Math.PI / (2 * DctInputSize));
+                    }
+
+                coefficients[index++] = sum;
+            }
 
         var ordered = coefficients.Order().ToArray();
         var median = ordered[ordered.Length / 2];

@@ -1,6 +1,6 @@
-using System.Text.Json;
 using Microsoft.Data.Sqlite;
 using PictureMobver.Core.Duplicates;
+using System.Text.Json;
 
 namespace PictureMobver.Infrastructure.Duplicates;
 
@@ -129,8 +129,8 @@ public sealed class SqliteDuplicateIndexRepository : IDuplicateIndexRepository
                 command.Parameters.AddWithValue("$size", file.SizeBytes);
                 command.Parameters.AddWithValue("$ticks", file.LastWriteTimeUtc.Ticks);
                 command.Parameters.AddWithValue("$sha", file.Sha256);
-                command.Parameters.AddWithValue("$phash", (object?) (file.PHash.HasValue ? file.PHash.Value.ToString("X16") : null) ?? DBNull.Value);
-                command.Parameters.AddWithValue("$dhash", (object?) (file.DHash.HasValue ? file.DHash.Value.ToString("X16") : null) ?? DBNull.Value);
+                command.Parameters.AddWithValue("$phash", (object?)(file.PHash.HasValue ? file.PHash.Value.ToString("X16") : null) ?? DBNull.Value);
+                command.Parameters.AddWithValue("$dhash", (object?)(file.DHash.HasValue ? file.DHash.Value.ToString("X16") : null) ?? DBNull.Value);
                 command.Parameters.AddWithValue("$animated", file.IsAnimated ? 1 : 0);
                 command.Parameters.AddWithValue("$width", file.Width);
                 command.Parameters.AddWithValue("$height", file.Height);

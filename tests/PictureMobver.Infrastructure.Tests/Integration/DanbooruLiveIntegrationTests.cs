@@ -1,4 +1,3 @@
-using System.Net;
 using PictureMobver.Infrastructure.Sources;
 
 namespace PictureMobver.Infrastructure.Tests.Integration;

@@ -1,5 +1,5 @@
-using System.Collections.Concurrent;
 using PictureMobver.Core.Duplicates;
+using System.Collections.Concurrent;
 
 namespace PictureMobver.Infrastructure.Duplicates;
 
