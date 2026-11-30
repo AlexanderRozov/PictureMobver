@@ -748,6 +748,45 @@ public sealed partial class MainWindow : Window
         await ResumeGalleryDownloadsAsync();
     }
 
+    private static async Task<GallerySearchPage> SearchGalleryPageWithRetriesAsync(
+        IGallerySourceProvider provider,
+        GallerySearchRequest request)
+    {
+        const int maxAttempts = 3;
+        Exception? lastError = null;
+
+        for (var attempt = 1; attempt <= maxAttempts; attempt++)
+        {
+            try
+            {
+                return await provider.SearchAsync(request);
+            }
+            catch (HttpRequestException ex) when (IsTransientGalleryHttpFailure(ex) && attempt < maxAttempts)
+            {
+                lastError = ex;
+            }
+            catch (IOException ex) when (attempt < maxAttempts)
+            {
+                lastError = ex;
+            }
+            catch (TimeoutException ex) when (attempt < maxAttempts)
+            {
+                lastError = ex;
+            }
+            catch (TaskCanceledException ex) when (attempt < maxAttempts)
+            {
+                // HttpClient timeouts are retryable; user cancellation is not used by this scan.
+                lastError = ex;
+            }
+
+            await Task.Delay(TimeSpan.FromMilliseconds(750 * attempt));
+        }
+
+        throw new IOException(
+            $"Could not read page {request.Page} from {provider.DisplayName} after {maxAttempts} attempts.",
+            lastError);
+    }
+
     private async Task EnqueueGalleryResultsAsync()
     {
         await _galleryQueueInitialization;
@@ -794,8 +833,8 @@ public sealed partial class MainWindow : Window
                 {
                     if (imageLimit > 0 && allPosts.Count >= imageLimit) break;
                     GalleryStatusLabel.Text = $"Building list · {provider.DisplayName} · page {pageNumber} · {allPosts.Count:N0}/{(imageLimit == 0 ? "all" : imageLimit.ToString("N0"))} collected…";
-                    var page = await provider.SearchAsync(
-                        new GallerySearchRequest(query, pageNumber, pageSize));
+                    var page = await SearchGalleryPageWithRetriesAsync(
+                        provider, new GallerySearchRequest(query, pageNumber, pageSize));
                     foreach (var post in page.Posts)
                     {
                         if (seen.Add((post.SourceId, post.Id)))
