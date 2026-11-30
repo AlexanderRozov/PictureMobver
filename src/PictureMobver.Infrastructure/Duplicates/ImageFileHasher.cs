@@ -1,5 +1,4 @@
 using System.Security.Cryptography;
-using System.Numerics;
 using PictureMobver.Core.Duplicates;
 using SkiaSharp;
 
@@ -106,7 +105,17 @@ public sealed class ImageFileHasher
 
         using var canvas = new SKCanvas(result);
         canvas.Clear(SKColors.White);
-        canvas.DrawBitmap(source, new SKRect(0, 0, DctInputSize, DctInputSize));
+
+        // Preserve the original aspect ratio. Stretching would make portrait and
+        // landscape variants of the same image produce unnecessarily different hashes.
+        var scale = Math.Min(
+            (double)DctInputSize / source.Width,
+            (double)DctInputSize / source.Height);
+        var width = (float)(source.Width * scale);
+        var height = (float)(source.Height * scale);
+        var left = (DctInputSize - width) / 2f;
+        var top = (DctInputSize - height) / 2f;
+        canvas.DrawBitmap(source, new SKRect(left, top, left + width, top + height));
         canvas.Flush();
         return result;
     }
@@ -117,8 +126,11 @@ public sealed class ImageFileHasher
         for (var y = 0; y < 8; y++)
         for (var x = 0; x < 8; x++)
         {
-            var left = Luminance(bitmap.GetPixel(x * 4, y * 4));
-            var right = Luminance(bitmap.GetPixel((x + 1) * 4, y * 4));
+            var sampleY = y * (DctInputSize - 1) / 7;
+            var leftX = x * (DctInputSize - 1) / 8;
+            var rightX = (x + 1) * (DctInputSize - 1) / 8;
+            var left = Luminance(bitmap.GetPixel(leftX, sampleY));
+            var right = Luminance(bitmap.GetPixel(rightX, sampleY));
             if (left > right)
                 hash |= 1UL << (y * 8 + x);
         }
