@@ -5,6 +5,7 @@ using System.Net.Http.Headers;
 using System.Text.Json;
 using PictureMobver.Core.Abstractions;
 using PictureMobver.Core.Models;
+using PictureMobver.Infrastructure.Downloads;
 
 namespace PictureMobver.Infrastructure.Sources;
 
