@@ -362,6 +362,8 @@ public sealed class DuplicateFinderWindow : Window
         _scanButton.IsEnabled = !scanning;
         _forceScanButton.IsEnabled = !scanning;
         _cancelButton.IsEnabled = scanning;
+        _pHashThresholdSlider.IsEnabled = !scanning;
+        _dHashThresholdSlider.IsEnabled = !scanning;
         _persistentList.IsEnabled = !scanning;
         _temporaryList.IsEnabled = !scanning;
         foreach (var button in _rootManagementButtons) button.IsEnabled = !scanning;
