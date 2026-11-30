@@ -138,7 +138,7 @@ public sealed class ResumableMediaTransferService
 
             var startOffset = append ? offset : 0L;
             var totalLength = response.TotalLength ??
-                (response.ContentLength.HasValue ? startOffset + response.ContentLength.Value : post.FileSize);
+                (response.ContentLength.HasValue ? startOffset + response.ContentLength.Value : post.IsSample ? null : post.FileSize);
             var currentCheckpoint = new Checkpoint(
                 post.SourceId, post.Id, mediaUri.AbsoluteUri,
                 response.EntityTag, response.LastModified, totalLength);
