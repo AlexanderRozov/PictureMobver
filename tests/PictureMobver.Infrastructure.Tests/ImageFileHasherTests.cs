@@ -38,4 +38,50 @@ public sealed class ImageFileHasherTests
             if (File.Exists(path)) File.Delete(path);
         }
     }
+
+    [Theory]
+    [InlineData(SKEncodedOrigin.TopLeft, 2, 3, 0, 0)]
+    [InlineData(SKEncodedOrigin.TopRight, 2, 3, 1, 0)]
+    [InlineData(SKEncodedOrigin.BottomRight, 2, 3, 1, 2)]
+    [InlineData(SKEncodedOrigin.BottomLeft, 2, 3, 0, 2)]
+    [InlineData(SKEncodedOrigin.LeftTop, 3, 2, 0, 0)]
+    [InlineData(SKEncodedOrigin.RightTop, 3, 2, 2, 0)]
+    [InlineData(SKEncodedOrigin.RightBottom, 3, 2, 2, 1)]
+    [InlineData(SKEncodedOrigin.LeftBottom, 3, 2, 0, 1)]
+    public void ApplyOrientation_MapsTopLeftPixelAccordingToExif(
+        SKEncodedOrigin origin, int expectedWidth, int expectedHeight, int expectedX, int expectedY)
+    {
+        using var source = new SKBitmap(new SKImageInfo(2, 3, SKColorType.Bgra8888, SKAlphaType.Premul));
+        source.Erase(SKColors.Black);
+        source.SetPixel(0, 0, SKColors.Red);
+
+        using var oriented = ImageFileHasher.ApplyOrientation(source, origin);
+
+        Assert.Equal(expectedWidth, oriented.Width);
+        Assert.Equal(expectedHeight, oriented.Height);
+        Assert.Equal(SKColors.Red, oriented.GetPixel(expectedX, expectedY));
+    }
+
+    [Fact]
+    public void ApplyOrientation_RightTop_RotatesClockwiseAndSwapsDimensions()
+    {
+        using var source = new SKBitmap(new SKImageInfo(2, 3, SKColorType.Bgra8888, SKAlphaType.Premul));
+        source.SetPixel(0, 0, SKColors.Red);
+        source.SetPixel(1, 0, SKColors.Green);
+        source.SetPixel(0, 1, SKColors.Blue);
+        source.SetPixel(1, 1, SKColors.Yellow);
+        source.SetPixel(0, 2, SKColors.Magenta);
+        source.SetPixel(1, 2, SKColors.Cyan);
+
+        using var oriented = ImageFileHasher.ApplyOrientation(source, SKEncodedOrigin.RightTop);
+
+        Assert.Equal(3, oriented.Width);
+        Assert.Equal(2, oriented.Height);
+        Assert.Equal(SKColors.Magenta, oriented.GetPixel(0, 0));
+        Assert.Equal(SKColors.Blue, oriented.GetPixel(1, 0));
+        Assert.Equal(SKColors.Red, oriented.GetPixel(2, 0));
+        Assert.Equal(SKColors.Cyan, oriented.GetPixel(0, 1));
+        Assert.Equal(SKColors.Yellow, oriented.GetPixel(1, 1));
+        Assert.Equal(SKColors.Green, oriented.GetPixel(2, 1));
+    }
 }
