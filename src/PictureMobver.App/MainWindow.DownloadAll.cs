@@ -306,7 +306,8 @@ public sealed partial class MainWindow
         if (!await EnsureGalleryDestinationAsync()) return;
 
         var restartDiscovery = false;
-        if (_downloadAllSettings.Session is { Active: true } saved && IsSameSearch(saved))
+        if (_downloadAllSettings.Session is { Active: true } saved &&
+            (_galleryPosts.Count == 0 || IsSameSearch(saved)))
         {
             await RestoreDownloadAllSessionAsync(saved);
             restartDiscovery = !_gallerySearchInProgress;
