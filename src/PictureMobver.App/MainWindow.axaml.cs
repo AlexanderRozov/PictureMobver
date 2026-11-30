@@ -345,7 +345,8 @@ public sealed partial class MainWindow : Window
                 ? $"Loaded {_galleryPosts.Count:N0} results from {selectedProviders.Count} source(s)"
                 : $"Page {_galleryPage} · {_galleryPosts.Count} results from {selectedProviders.Count} source(s)";
             GalleryResultsList.SelectedIndex = _galleryPosts.Count > 0 ? 0 : -1;
-            if (_galleryPosts.Count > 0) _ = LoadGalleryThumbnailsAsync(_galleryPosts.ToArray());
+            if (_galleryPosts.Count > 0)
+                await LoadGalleryThumbnailsAsync(_galleryPosts.ToArray());
         }
         catch (Exception ex)
         {
@@ -486,6 +487,7 @@ public sealed partial class MainWindow : Window
         _galleryThumbnailsCancellation?.Dispose();
         _galleryThumbnailsCancellation = new CancellationTokenSource();
         var token = _galleryThumbnailsCancellation.Token;
+        _galleryThumbnailSettledCount = posts.Count(item => item.Thumbnail is not null || item.ThumbnailFailed);
 
         var channel = Channel.CreateBounded<GalleryPostPreview>(
             new BoundedChannelOptions(GalleryThumbnailConcurrency * 2)
@@ -528,7 +530,11 @@ public sealed partial class MainWindow : Window
                             await Dispatcher.UIThread.InvokeAsync(() =>
                             {
                                 if (token.IsCancellationRequested) bitmap.Dispose();
-                                else item.Thumbnail = bitmap;
+                                else
+                                {
+                                    item.Thumbnail = bitmap;
+                                    ReportGalleryThumbnailProgress(posts.Count);
+                                }
                             });
                             break;
                         }
@@ -540,7 +546,11 @@ public sealed partial class MainWindow : Window
                         catch (Exception)
                         {
                             // Keep the result usable even if its thumbnail is unavailable.
-                            await Dispatcher.UIThread.InvokeAsync(() => item.ThumbnailFailed = true);
+                            await Dispatcher.UIThread.InvokeAsync(() =>
+                            {
+                                item.ThumbnailFailed = true;
+                                ReportGalleryThumbnailProgress(posts.Count);
+                            });
                         }
                     }
                 }
@@ -558,6 +568,17 @@ public sealed partial class MainWindow : Window
             await Task.WhenAll(consumers.Append(producer));
         }
         catch (OperationCanceledException) { }
+    }
+
+    private int _galleryThumbnailSettledCount;
+
+    private void ReportGalleryThumbnailProgress(int total)
+    {
+        var settled = Interlocked.Increment(ref _galleryThumbnailSettledCount);
+        GallerySearchProgressBar.IsVisible = true;
+        GallerySearchProgressBar.IsIndeterminate = false;
+        GallerySearchProgressBar.Value = total == 0 ? 100 : settled * 100d / total;
+        GalleryStatusLabel.Text = $"Loading gallery thumbnails · {settled:N0}/{total:N0} settled";
     }
 
     private async Task<Bitmap> TryLoadThumbnailAsync(GalleryPostPreview item, CancellationToken token)
