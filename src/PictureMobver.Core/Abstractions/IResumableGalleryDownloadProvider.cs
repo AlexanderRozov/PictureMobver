@@ -9,6 +9,7 @@ namespace PictureMobver.Core.Abstractions;
 /// </summary>
 public interface IResumableGalleryDownloadProvider : IGallerySourceProvider
 {
+    bool SupportsResumableTransfer { get; }
     string GetDownloadFileName(GalleryPost post);
 
     Task<GalleryMediaResponse> OpenDownloadAsync(
