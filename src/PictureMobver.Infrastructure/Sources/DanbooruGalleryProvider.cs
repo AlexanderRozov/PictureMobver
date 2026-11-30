@@ -207,13 +207,17 @@ public sealed class DanbooruGalleryProvider : IGalleryProgressSourceProvider, ID
         var destination = Path.Combine(destinationDirectory, safeName);
         if (File.Exists(destination)) return destination;
 
+        if (!Uri.TryCreate(post.FileUrl, UriKind.Absolute, out var mediaUri) ||
+            mediaUri.Scheme != Uri.UriSchemeHttps)
+            throw new InvalidDataException($"Danbooru post #{post.Id} has no downloadable media URL.");
+
         var tempPath = destination + "." + Guid.NewGuid().ToString("N") + ".part";
         var started = System.Diagnostics.Stopwatch.StartNew();
         long received = 0;
         long lastReportMs = 0;
         try
         {
-            await using var source = await OpenReadAsync(new Uri(post.FileUrl), cancellationToken);
+            await using var source = await OpenReadAsync(mediaUri, cancellationToken);
             await using (var target = new FileStream(tempPath, FileMode.CreateNew, FileAccess.Write, FileShare.None,
                 128 * 1024, FileOptions.Asynchronous | FileOptions.SequentialScan))
             {
