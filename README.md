@@ -7,7 +7,10 @@ A dark, cross-platform image triage and sorting desktop application built with C
 ### Gallery Browser
 - Separate Gallery Browser tab; Local Browser remains isolated.
 - Gallery providers: Danbooru, Gelbooru, e621, yande.re, Rule34 and E-Hentai.
-- Multi-source search with provider selection, tag autocomplete, page navigation and per-source result counts.
+- Multi-source search with provider selection, tag autocomplete, page navigation and a separate per-source statistics panel (current page, total pages and image count; approximate values are explicitly marked).
+- e621 exact post totals are retrieved from its dedicated count endpoint and cached briefly; Gelbooru/Rule34 totals use API counts or explicitly approximate HTML pagination.
+- Thumbnail grid with multi-selection and a dedicated preview details/error panel (source, post ID, dimensions, format, reported and actual response size, tags).
+- Download-list review dialog before queue insertion: unique posts, already queued entries, new candidates and per-source breakdown; SHA-256 cross-source duplicates remain verified after file transfer.
 - Gelbooru supports JSON/XML DAPI with an HTML listing fallback; HTML totals are marked approximate.
 - Provider-aware thumbnail and preview requests; HTML challenge/error pages are detected instead of being decoded as images.
 - Build download list scans selected sources before enqueueing. Start page and maximum unique image count are configurable; a limit of 0 means all available results.
@@ -26,7 +29,7 @@ A dark, cross-platform image triage and sorting desktop application built with C
 - At most two concurrent decodes, byte-budgeted 128 MiB LRU preview cache and adjacent-image prefetch.
 - Core file operations covered by xUnit tests.
 
-GIF preview currently displays a decoded frame; animated playback is not implemented. The current UI is an incremental migration step: the source provider and preview services are separated, but the window still owns some orchestration. The next architecture milestone is a complete MVVM/Application-layer split and a bounded thumbnail-grid pipeline.
+GIF preview currently displays a decoded frame; animated playback is not implemented. The current UI is an incremental migration step: the source provider and preview services are separated, but the window still owns some orchestration. The thumbnail grid is currently bounded by the page-size setting; a fully virtualized, masonry-style grid remains a future performance milestone.
 
 ## Architecture
 - `PictureMobver.Core`: provider contracts, provider-neutral image metadata, sorting primitives and paging.
@@ -41,7 +44,7 @@ GIF preview currently displays a decoded frame; animated playback is not impleme
 Implement `IImageSourceProvider` for local/image catalogs or `IGallerySourceProvider` for remote gallery search. A gallery provider exposes a stable source ID, searches pages, suggests tags, opens preview/original streams and downloads posts. Authentication, pagination, rate limits, retries and media URL handling stay inside Infrastructure; the UI and Core should not know provider-specific APIs.
 
 ## Build
-Requires the .NET 10 SDK and native AOT toolchain for the target OS.
+Requires the .NET 10 SDK and native AOT toolchain for the target OS. For IDE support, use **Visual Studio 2026 (18.0 or newer)** with the **.NET desktop development** workload. Visual Studio 2022 does not officially support targeting `net10.0`; a successful `dotnet build` from the CLI does not make an older Visual Studio/MSBuild version compatible with the target framework. See [Microsoft compatibility documentation](https://learn.microsoft.com/en-us/dotnet/core/install/windows#net-versions-and-visual-studio).
 
 ```sh
 dotnet restore PictureMobver.sln

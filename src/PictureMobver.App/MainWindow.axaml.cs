@@ -247,26 +247,46 @@ public sealed partial class MainWindow : Window
             foreach (var post in mergedPosts) _galleryPosts.Add(new GalleryPostPreview(post));
 
             _galleryHasMore = pages.Any(page => page.HasMore);
-            var sourceSummaries = pages.Select((page, index) =>
+            GallerySourceStatsPanel.Children.Clear();
+            foreach (var (page, index) in pages.Select((value, index) => (value, index)))
             {
                 var provider = selectedProviders[index];
-                if (page.TotalCount is not long total)
-                    return $"{provider.DisplayName}: total unknown";
-                var pageCountText = page.TotalPages is int knownPages
-                    ? $"{knownPages:N0} pages"
-                    : "page count unknown";
-                if (!page.IsTotalCountExact)
-                    return $"{provider.DisplayName}: about {total:N0} images · about {pageCountText}";
-                return $"{provider.DisplayName}: {total:N0} images · {pageCountText}";
-            }).ToArray();
-            var allCountsExact = pages.All(page => page.TotalCount.HasValue && page.IsTotalCountExact);
-            var combinedTotal = allCountsExact ? pages.Sum(page => page.TotalCount!.Value) : (long?)null;
+                var imageCount = page.TotalCount.HasValue
+                    ? $"{(page.IsTotalCountExact ? string.Empty : "≈")}{page.TotalCount.Value:N0} images"
+                    : "image total unknown";
+                var pageCount = page.TotalPages.HasValue
+                    ? $"page {_galleryPage:N0} of {(page.IsTotalCountExact ? string.Empty : "≈")}{page.TotalPages.Value:N0}"
+                    : page.HasMore
+                        ? $"page {_galleryPage:N0} · more pages available, total unknown"
+                        : $"page {_galleryPage:N0} · last page reached, total unknown";
+                var row = new Border
+                {
+                    Background = new SolidColorBrush(Color.Parse("#202329")),
+                    CornerRadius = new CornerRadius(4),
+                    Padding = new Thickness(7, 5),
+                    Child = new StackPanel
+                    {
+                        Spacing = 2,
+                        Children =
+                        {
+                            new TextBlock { Text = provider.DisplayName, FontWeight = FontWeight.SemiBold, FontSize = 10, Foreground = new SolidColorBrush(Color.Parse("#E8EAF0")) },
+                            new TextBlock { Text = $"{imageCount} · {pageCount}", FontSize = 10, Foreground = new SolidColorBrush(Color.Parse("#AAB0BC")), TextWrapping = TextWrapping.Wrap }
+                        }
+                    }
+                };
+                GallerySourceStatsPanel.Children.Add(row);
+            }
+            var knownTotals = pages.Where(page => page.TotalCount.HasValue).ToArray();
+            var allCountsExact = knownTotals.Length == pages.Count && knownTotals.All(page => page.IsTotalCountExact);
+            var combinedTotal = allCountsExact ? knownTotals.Sum(page => page.TotalCount!.Value) : (long?)null;
             var countSummary = combinedTotal.HasValue
-                ? $"{combinedTotal.Value:N0} images across selected sources"
-                : "Exact combined total unavailable";
+                ? $"{combinedTotal.Value:N0} exact images across selected sources"
+                : knownTotals.Length > 0
+                    ? "Some source totals are estimates or unavailable"
+                    : "Source totals unavailable";
             GalleryPageLabel.Text = $"Page {_galleryPage}";
             GalleryPageInput.Text = _galleryPage.ToString();
-            GalleryMetadataLabel.Text = $"{_galleryPosts.Count} shown · {countSummary}\n{string.Join(" | ", sourceSummaries)}\nQuery: {(string.IsNullOrWhiteSpace(query) ? "(all)" : query)}";
+            GalleryMetadataLabel.Text = $"{_galleryPosts.Count:N0} posts shown · {countSummary}\nQuery: {(string.IsNullOrWhiteSpace(query) ? "(all)" : query)}";
             GalleryStatusLabel.Text = $"Page {_galleryPage} · {_galleryPosts.Count} results from {selectedProviders.Count} source(s)";
             GalleryPreviousPageButton.IsEnabled = _galleryPage > 1;
             GalleryNextPageButton.IsEnabled = _galleryHasMore;
@@ -426,7 +446,9 @@ public sealed partial class MainWindow : Window
     {
         if (GalleryResultsList.SelectedItem is not GalleryPostPreview selected) return;
         var post = selected.Post;
-        GallerySelectedPostLabel.Text = post.DisplayTitle + (post.Rating is null ? string.Empty : $" · {post.Rating}");
+        GallerySelectedPostLabel.Text = $"{post.SourceId} · Post #{post.Id}" + (post.Rating is null ? string.Empty : $" · Rating {post.Rating}");
+        GalleryPreviewDetailsLabel.Text = $"{post.DimensionsText} · {post.FileExtension.ToUpperInvariant()} · {post.FileSizeText}\nTags: {post.TagText}";
+        GalleryPreviewErrorLabel.Text = "Loading preview…";
         _galleryPreviewCancellation?.Cancel();
         _galleryPreviewCancellation?.Dispose();
         _galleryPreviewCancellation = new CancellationTokenSource();
@@ -459,6 +481,8 @@ public sealed partial class MainWindow : Window
                 _galleryQueue.ReportProviderRequestSuccess(post.SourceId);
                 _galleryPreviewBitmap = bitmap;
                 GalleryPreviewImage.Source = bitmap;
+                GalleryPreviewErrorLabel.Text = string.Empty;
+                GalleryPreviewDetailsLabel.Text = $"{post.Width?.ToString() ?? "?"} × {post.Height?.ToString() ?? "?"} · {post.FileExtension.ToUpperInvariant()} · {FormatByteCount(bytes.LongLength)} actual response\n{post.FileSizeText} reported by source · Tags: {post.TagText}";
                 return;
             }
             catch (OperationCanceledException) { return; }
@@ -474,7 +498,12 @@ public sealed partial class MainWindow : Window
         }
 
         if (!token.IsCancellationRequested)
-            GalleryStatusLabel.Text = $"Preview failed: {lastError?.Message ?? "No usable image URL"}";
+        {
+            var reason = lastError?.Message ?? "No usable image URL";
+            GalleryPreviewErrorLabel.Text = $"Preview unavailable: {reason}";
+            GalleryPreviewDetailsLabel.Text = $"{post.SourceId} · #{post.Id} · {post.DimensionsText} · {post.FileExtension.ToUpperInvariant()} · {post.FileSizeText}\nTags: {post.TagText}";
+            GalleryStatusLabel.Text = $"Preview failed: {reason}";
+        }
     }
 
     private static bool IsTransientGalleryHttpFailure(HttpRequestException exception)
@@ -601,14 +630,32 @@ public sealed partial class MainWindow : Window
                 }
             }
 
-            // Do not enqueue or start downloads until every selected source has been scanned.
+            // Present the complete manifest before changing the persistent queue.
+            var alreadyQueuedKeys = _galleryQueue.Items
+                .Select(item => (item.SourceId, item.PostId))
+                .ToHashSet();
+            var alreadyQueued = allPosts.Count(post => alreadyQueuedKeys.Contains((post.SourceId, post.Id)));
+            var newCandidates = allPosts.Count - alreadyQueued;
+            var sourceBreakdown = allPosts
+                .GroupBy(post => post.SourceId, StringComparer.OrdinalIgnoreCase)
+                .OrderBy(group => group.Key, StringComparer.OrdinalIgnoreCase)
+                .Select(group => $"{group.Key}: {group.Count():N0} unique")
+                .ToArray();
+            var confirmation = await ShowGalleryQueueConfirmationAsync(
+                allPosts.Count, alreadyQueued, newCandidates, sourceBreakdown, startPage, scanComplete);
+            if (!confirmation)
+            {
+                GalleryStatusLabel.Text = $"List preview cancelled · {allPosts.Count:N0} collected · queue unchanged";
+                return;
+            }
+
             var added = allPosts.Count == 0
                 ? 0
                 : await _galleryQueue.EnqueueAsync(allPosts, _galleryDestination!);
             RefreshGalleryQueueView();
             GalleryStatusLabel.Text = scanComplete
-                ? $"List ready · {allPosts.Count:N0} posts found from page {startPage} · {added:N0} new · downloads not started"
-                : $"Partial list ready · {allPosts.Count:N0} posts found from page {startPage} · {added:N0} new · page limit reached";
+                ? $"List added · {allPosts.Count:N0} unique · {alreadyQueued:N0} already queued · {added:N0} new · downloads not started"
+                : $"Partial list added · {allPosts.Count:N0} unique · {alreadyQueued:N0} already queued · {added:N0} new · page safety limit reached";
             MainTabs.SelectedIndex = 2;
         }
         catch (Exception ex)
@@ -619,6 +666,84 @@ public sealed partial class MainWindow : Window
         {
             GalleryDownloadAllButton.IsEnabled = true;
         }
+    }
+
+    private async Task<bool> ShowGalleryQueueConfirmationAsync(
+        int uniqueCount,
+        int alreadyQueued,
+        int newCandidates,
+        IReadOnlyList<string> sourceBreakdown,
+        int startPage,
+        bool scanComplete)
+    {
+        var dialog = new Window
+        {
+            Title = "Review download list",
+            Width = 560,
+            Height = 470,
+            MinWidth = 480,
+            MinHeight = 400,
+            CanResize = false,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            Background = new SolidColorBrush(Color.Parse("#1C1F25")),
+            Foreground = new SolidColorBrush(Color.Parse("#E8EAF0"))
+        };
+
+        var content = new StackPanel { Margin = new Thickness(20), Spacing = 12 };
+        content.Children.Add(new TextBlock
+        {
+            Text = scanComplete ? "Download list is ready" : "Partial download list is ready",
+            FontSize = 18,
+            FontWeight = FontWeight.Bold
+        });
+        content.Children.Add(new TextBlock
+        {
+            Text = $"Start page: {startPage:N0}\nUnique posts collected: {uniqueCount:N0}\nAlready present in queue: {alreadyQueued:N0}\nNew queue candidates: {newCandidates:N0}",
+            FontSize = 13,
+            TextWrapping = TextWrapping.Wrap
+        });
+        content.Children.Add(new TextBlock
+        {
+            Text = "By source",
+            FontWeight = FontWeight.SemiBold,
+            Foreground = new SolidColorBrush(Color.Parse("#AAB0BC"))
+        });
+        var sourceList = new StackPanel { Spacing = 5 };
+        foreach (var source in sourceBreakdown)
+            sourceList.Children.Add(new TextBlock { Text = source, FontSize = 12 });
+        content.Children.Add(sourceList);
+        content.Children.Add(new TextBlock
+        {
+            Text = "SHA-256 content duplicates are checked when the file is downloaded. Posts already in the queue are counted above. No downloads will start automatically.",
+            FontSize = 11,
+            Foreground = new SolidColorBrush(Color.Parse("#9299A6")),
+            TextWrapping = TextWrapping.Wrap
+        });
+        if (!scanComplete)
+            content.Children.Add(new TextBlock
+            {
+                Text = "Warning: at least one source reached the page safety limit. This list may be incomplete.",
+                FontSize = 11,
+                Foreground = new SolidColorBrush(Color.Parse("#F0C080")),
+                TextWrapping = TextWrapping.Wrap
+            });
+
+        var buttons = new StackPanel
+        {
+            Orientation = Avalonia.Layout.Orientation.Horizontal,
+            HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Right,
+            Spacing = 8,
+            Margin = new Thickness(0, 12, 0, 0)
+        };
+        var cancel = new Button { Content = "Cancel", MinWidth = 100 };
+        cancel.Click += (_, _) => dialog.Close(false);
+        var confirm = new Button { Content = "Add to queue", MinWidth = 120, IsDefault = true };
+        confirm.Click += (_, _) => dialog.Close(true);
+        buttons.Children.Add(cancel);
+        buttons.Children.Add(confirm);
+        content.Children.Add(buttons);
+        dialog.Content = new ScrollViewer { Content = content };
+        return await dialog.ShowDialog<bool>(this);
     }
 
     private async Task ResumeGalleryDownloadsAsync()

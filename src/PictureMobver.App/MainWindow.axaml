@@ -138,7 +138,12 @@
             <Button Grid.Row="4" x:Name="GallerySearchButton" Content="Search" HorizontalAlignment="Stretch" MinHeight="38"/>
             <StackPanel Grid.Row="6" Spacing="7" Margin="2,10,2,2">
               <TextBlock x:Name="GalleryMetadataLabel" Text="Results: 0 posts" Foreground="#AAB0BC"
-                         FontSize="11" TextWrapping="Wrap" MaxHeight="100"/>
+                         FontSize="11" TextWrapping="Wrap" MaxHeight="48"/>
+              <Border Background="#15171B" CornerRadius="5" Padding="7" MaxHeight="118">
+                <ScrollViewer VerticalScrollBarVisibility="Auto">
+                  <StackPanel x:Name="GallerySourceStatsPanel" Spacing="5"/>
+                </ScrollViewer>
+              </Border>
               <StackPanel Orientation="Horizontal" Spacing="8">
                 <TextBlock Text="Per page" Foreground="#9299A6" VerticalAlignment="Center" FontSize="10"/>
                 <Slider x:Name="GalleryPageSizeSlider" Minimum="12" Maximum="200" Value="50" Width="120"/>
@@ -159,16 +164,25 @@
 		  <Grid RowDefinitions="Auto,*">
 			<TextBlock Text="SEARCH RESULTS" FontWeight="Bold" Foreground="#9299A6" Margin="4,4,4,10"/>
 			<ListBox Grid.Row="1" x:Name="GalleryResultsList" SelectionMode="Multiple" Background="Transparent" BorderThickness="0" FontSize="11">
+              <ListBox.ItemsPanel>
+                <ItemsPanelTemplate>
+                  <WrapPanel Orientation="Horizontal"/>
+                </ItemsPanelTemplate>
+              </ListBox.ItemsPanel>
 			  <ListBox.ItemTemplate>
 				<DataTemplate DataType="app:GalleryPostPreview">
-				  <Border Padding="6" ToolTip.Tip="{Binding DisplayTitle}">
-					<Grid ColumnDefinitions="104,*" RowDefinitions="Auto,Auto" ColumnSpacing="10">
-					  <Border Grid.RowSpan="2" Width="104" Height="104" Background="#0D0F12" CornerRadius="4" ClipToBounds="True">
-						<Image Source="{Binding Thumbnail}" Stretch="UniformToFill"/>
-					  </Border>
-					  <TextBlock Grid.Column="1" Text="{Binding DisplayTitle}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
-					  <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding TagText}" Foreground="#9299A6" FontSize="9" TextTrimming="CharacterEllipsis" TextWrapping="Wrap" MaxHeight="48"/>
-					</Grid>
+				  <Border Width="174" Height="218" Margin="4" Padding="5" Background="#202329"
+                          BorderBrush="#303640" BorderThickness="1" CornerRadius="5"
+                          ToolTip.Tip="{Binding DisplayTitle}">
+                    <Grid RowDefinitions="*,Auto,Auto">
+                      <Border Background="#0D0F12" CornerRadius="3" ClipToBounds="True">
+                        <Image Source="{Binding Thumbnail}" Stretch="UniformToFill"/>
+                      </Border>
+                      <TextBlock Grid.Row="1" Text="{Binding DisplayTitle}" Foreground="#E8EAF0"
+                                 FontSize="10" TextTrimming="CharacterEllipsis" Margin="2,5,2,2"/>
+                      <TextBlock Grid.Row="2" Text="{Binding TagText}" Foreground="#9299A6"
+                                 FontSize="9" TextTrimming="CharacterEllipsis" Margin="2,0,2,2"/>
+                    </Grid>
 				  </Border>
 				</DataTemplate>
 			  </ListBox.ItemTemplate>
@@ -178,12 +192,16 @@
 
 		<!-- Right: preview and download -->
 		<Border Grid.Row="1" Grid.Column="4" Background="#1C1F25" Padding="12" Margin="0,10,0,10" CornerRadius="6">
-		  <Grid RowDefinitions="*,Auto,Auto,Auto,Auto">
+		  <Grid RowDefinitions="*,Auto,Auto,Auto,Auto,Auto">
 			<Border Background="#0D0F12" CornerRadius="6" Padding="8">
 			  <Image x:Name="GalleryPreviewImage" Stretch="Uniform"/>
 			</Border>
 			<TextBlock Grid.Row="1" x:Name="GallerySelectedPostLabel" Text="Select an image to preview"
-					   Foreground="#AAB0BC" FontSize="10" TextWrapping="Wrap" Margin="2,8,2,0"/>
+					   Foreground="#E8EAF0" FontSize="11" TextWrapping="Wrap" Margin="2,8,2,0"/>
+            <TextBlock Grid.Row="2" x:Name="GalleryPreviewDetailsLabel" Text="Resolution · format · file size · source"
+                       Foreground="#AAB0BC" FontSize="10" TextWrapping="Wrap" Margin="2,4,2,0"/>
+            <TextBlock Grid.Row="3" x:Name="GalleryPreviewErrorLabel" Text="" Foreground="#F0A0A0"
+                       FontSize="10" TextWrapping="Wrap" Margin="2,4,2,0"/>
 			<Grid Grid.Row="2" ColumnDefinitions="*,*" RowDefinitions="Auto,Auto,Auto" ColumnSpacing="8" RowSpacing="4" Margin="0,10,0,0">
               <StackPanel Spacing="3">
                 <TextBlock Text="Start page" FontSize="10" Foreground="#9299A6"/>
