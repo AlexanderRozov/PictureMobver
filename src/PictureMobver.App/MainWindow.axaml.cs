@@ -395,6 +395,14 @@ public sealed partial class MainWindow : Window
                         continue;
                     }
 
+                    if (cursorWindows > 0 && chunkPosts.Count == 0 &&
+                        !(summaryMetadataPage?.IsTotalCountExact == true &&
+                          summaryMetadataPage.TotalCount <= allProviderPosts.Count))
+                    {
+                        incompleteSources.Add(
+                            $"{provider.DisplayName}: the ID continuation returned no new posts; results beyond the server search window could not be verified");
+                    }
+
                     if (earlyTerminationReason is not null)
                         incompleteSources.Add($"{provider.DisplayName}: {earlyTerminationReason}");
 
