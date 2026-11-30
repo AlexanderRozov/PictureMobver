@@ -30,6 +30,8 @@ public sealed partial class MainWindow : Window
     private const int ScanBatchSize = 128;
     private const int MaxGalleryPreviewItems = 100;
     private const int GalleryThumbnailConcurrency = 8;
+    private const int GallerySearchPageConcurrency = 4;
+    private const int GallerySearchSafetyPageLimit = 2_500;
     private const int GalleryPreviewMaxAttempts = 3;
     private readonly LocalFolderImageSourceProvider _sourceProvider = new();
     private readonly StreamImageCatalog _catalog;
@@ -267,25 +269,61 @@ public sealed partial class MainWindow : Window
                     continue;
                 }
 
-                // Normal gallery search loads every result page so the virtualized grid represents
-                // the complete search, not just the first 12-200 posts.
+                // Gelbooru HTML fallback has a fixed page size of 42, regardless of the UI batch-size
+                // slider. A 10,000 / batchSize cap therefore stopped at exactly 8,400 posts when
+                // batchSize was 50. Use a source-neutral safety ceiling and stop on provider pagination.
+                // Fetch a small window concurrently; preserve page order and never skip a failed page.
                 var allProviderPosts = new List<GalleryPost>();
+                var seenPostIds = new HashSet<long>();
                 GallerySearchPage? firstPage = null;
                 GallerySearchPage? lastPage = null;
-                var maxPages = Math.Max(1, (10_000 + batchSize - 1) / batchSize);
+                var stopLoading = false;
+                var reachedSafetyLimit = false;
 
-                for (var pageNumber = 1; pageNumber <= maxPages; pageNumber++)
+                for (var firstPageNumber = 1;
+                     firstPageNumber <= GallerySearchSafetyPageLimit && !stopLoading;
+                     firstPageNumber += GallerySearchPageConcurrency)
                 {
-                    GalleryStatusLabel.Text = $"Loading gallery · {provider.DisplayName} · page {pageNumber} · {allProviderPosts.Count:N0} posts collected…";
-                    var page = await SearchGalleryPageWithRetriesAsync(
-                        provider, new GallerySearchRequest(query, pageNumber, batchSize));
-                    firstPage ??= page;
-                    lastPage = page;
-                    allProviderPosts.AddRange(page.Posts);
+                    var pageNumbers = Enumerable.Range(firstPageNumber, GallerySearchPageConcurrency)
+                        .Where(pageNumber => pageNumber <= GallerySearchSafetyPageLimit)
+                        .ToArray();
+                    GalleryStatusLabel.Text =
+                        $"Loading gallery · {provider.DisplayName} · pages {pageNumbers[0]}–{pageNumbers[^1]} · {allProviderPosts.Count:N0} posts collected…";
 
-                    if (!page.HasMore)
-                        break;
+                    var pageTasks = pageNumbers.Select(pageNumber =>
+                        SearchGalleryPageWithRetriesAsync(
+                            provider, new GallerySearchRequest(query, pageNumber, batchSize)));
+                    var pageBatch = await Task.WhenAll(pageTasks);
+
+                    for (var pageIndex = 0; pageIndex < pageBatch.Length; pageIndex++)
+                    {
+                        var page = pageBatch[pageIndex];
+                        firstPage ??= page;
+                        lastPage = page;
+
+                        foreach (var post in page.Posts)
+                        {
+                            if (seenPostIds.Add(post.Id))
+                                allProviderPosts.Add(post);
+                        }
+
+                        if (!page.HasMore || page.Posts.Count == 0)
+                        {
+                            stopLoading = true;
+                            break;
+                        }
+                    }
+
+                    if (!stopLoading && firstPageNumber + pageNumbers.Length > GallerySearchSafetyPageLimit)
+                        reachedSafetyLimit = true;
                 }
+
+                if (!stopLoading && lastPage?.HasMore == true)
+                    reachedSafetyLimit = true;
+
+                if (reachedSafetyLimit)
+                    GalleryStatusLabel.Text =
+                        $"{provider.DisplayName}: safety limit reached ({GallerySearchSafetyPageLimit:N0} pages); results may be incomplete.";
 
                 var summaryPage = firstPage ?? new GallerySearchPage([], 1, false);
                 pages.Add(new GallerySearchPage(
