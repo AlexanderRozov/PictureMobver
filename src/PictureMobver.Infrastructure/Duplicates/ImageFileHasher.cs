@@ -71,6 +71,8 @@ public sealed class ImageFileHasher
             isAnimated = codec.FrameCount > 1;
         }
 
+        var displayWidth = width;
+        var displayHeight = height;
         if (!isAnimated)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -80,6 +82,10 @@ public sealed class ImageFileHasher
             using var normalized = Normalize(oriented);
             pHash = ComputePHash(normalized);
             dHash = ComputeDHash(normalized);
+
+            if (encodedOrigin is SKEncodedOrigin.LeftTop or SKEncodedOrigin.RightTop or
+                SKEncodedOrigin.RightBottom or SKEncodedOrigin.LeftBottom)
+                (displayWidth, displayHeight) = (height, width);
         }
 
         var after = new FileInfo(fullPath);
@@ -98,8 +104,8 @@ public sealed class ImageFileHasher
             pHash,
             dHash,
             isAnimated,
-            width,
-            height,
+            displayWidth,
+            displayHeight,
             format);
     }
 
