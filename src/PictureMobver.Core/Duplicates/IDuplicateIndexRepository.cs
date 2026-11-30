@@ -13,4 +13,5 @@ public interface IDuplicateIndexRepository
         CancellationToken cancellationToken = default);
     Task<DuplicateScanResult?> LoadLastCompletedScanAsync(CancellationToken cancellationToken = default);
     Task SaveLastCompletedScanAsync(DuplicateScanResult result, CancellationToken cancellationToken = default);
+    Task ClearLastCompletedScanAsync(CancellationToken cancellationToken = default);
 }
