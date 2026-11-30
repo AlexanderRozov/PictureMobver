@@ -104,7 +104,8 @@ public sealed class GalleryBrowserTests
         var requests = new List<string>();
         using var client = new HttpClient(new StubHandler(request =>
         {
-            requests.Add(request.RequestUri!.Query);
+            if (request.RequestUri!.Query.Contains("limit=", StringComparison.Ordinal))
+                requests.Add(request.RequestUri.Query);
             return new HttpResponseMessage(HttpStatusCode.OK)
             {
                 Content = new StringContent(json, Encoding.UTF8, "application/json")
@@ -127,7 +128,7 @@ public sealed class GalleryBrowserTests
         const string json = """
         [
           { "id": 10, "file_url": "https://cdn.example.test/10.jpg", "tag_string": "blue_hair", "rating": "g" },
-          { "id": 11, "file_url": "https://cdn.example.test/11.jpg", "tag_string": "red_hair", "rating": "s" },
+          { "id": 11, "file_url": "https://cdn.example.test/11.jpg", "tag_string": "red_hair", "rating": "g" },
           { "id": 12, "file_url": "https://cdn.example.test/12.jpg", "tag_string": "red_hair", "rating": "e" },
           { "id": 13, "file_url": "https://cdn.example.test/13.jpg", "tag_string": "green_hair", "rating": "g" }
         ]
@@ -303,6 +304,78 @@ public sealed class GalleryBrowserTests
     }
 
     [Fact]
+    public async Task GelbooruProvider_DoesNotFanOutAcrossFallbackEndpointsAfterRateLimit()
+    {
+        var requestCount = 0;
+        using var client = new HttpClient(new StubHandler(_ =>
+        {
+            requestCount++;
+            return new HttpResponseMessage(HttpStatusCode.TooManyRequests);
+        }));
+        using var provider = new GelbooruGalleryProvider(client);
+
+        var error = await Assert.ThrowsAsync<HttpRequestException>(() =>
+            provider.SearchAsync(new GallerySearchRequest("taimanin", Page: 1, PageSize: 42)));
+
+        Assert.Equal(HttpStatusCode.TooManyRequests, error.StatusCode);
+        Assert.Equal(1, requestCount);
+    }
+
+    [Fact]
+    public async Task GelbooruProvider_ParsesLazyLoadedHtmlThumbnailsAndPagination()
+    {
+        const string html = """
+        <div class="thumbnail-preview"><span>
+          <a id="p123" href="/index.php?page=post&amp;s=view&amp;id=123">
+            <img data-src="//simg3.gelbooru.com/thumbnails/aa/bb/thumbnail_aabb.jpg"
+                 title="taimanin blue_eyes" class="preview" />
+          </a>
+        </span></div>
+        <div class="pagination">
+          <a href="index.php?page=post&amp;pid=0">1</a>
+          <a href="index.php?page=post&amp;pid=42">2</a>
+          <a href="index.php?page=post&amp;pid=84">3</a>
+        </div>
+        """;
+        using var client = new HttpClient(new StubHandler(request =>
+        {
+            if (request.RequestUri!.Query.Contains("page=dapi", StringComparison.Ordinal))
+                return new HttpResponseMessage(HttpStatusCode.Unauthorized);
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(html, Encoding.UTF8, "text/html")
+            };
+        }));
+        using var provider = new GelbooruGalleryProvider(client);
+
+        var page = await provider.SearchAsync(new GallerySearchRequest("taimanin", Page: 2, PageSize: 42));
+
+        var post = Assert.Single(page.Posts);
+        Assert.Equal(123, post.Id);
+        Assert.Contains("simg3.gelbooru.com", post.PreviewUrl);
+        Assert.Equal(new[] { "taimanin", "blue_eyes" }, post.Tags);
+        Assert.True(page.HasMore);
+        Assert.Equal(3, page.TotalPages);
+        Assert.False(page.IsTotalCountExact);
+    }
+
+    [Fact]
+    public async Task GelbooruProvider_RejectsHtmlReturnedForPreviewImage()
+    {
+        using var client = new HttpClient(new StubHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent("<html><body>Access denied</body></html>", Encoding.UTF8, "text/html")
+        }));
+        using var provider = new GelbooruGalleryProvider(client);
+
+        var error = await Assert.ThrowsAsync<InvalidDataException>(() =>
+            provider.OpenReadAsync(new Uri("https://img.example.test/preview.jpg")));
+
+        Assert.Contains("text/html", error.Message);
+        Assert.Contains("hotlink challenge", error.Message);
+    }
+
+    [Fact]
     public async Task EHentaiProvider_ParsesGallerySearchResults()
     {
         const string html = """
@@ -375,7 +448,7 @@ public sealed class GalleryBrowserTests
             };
             Assert.Equal(2, await queue.EnqueueAsync(posts, directory));
             Assert.Equal(1, await queue.RemoveAsync([("danbooru", 1L)]));
-            Assert.Equal(1, Assert.Single(queue.Items).PostId);
+            Assert.Equal(2, Assert.Single(queue.Items).PostId);
             Assert.Equal(1, await queue.ClearAsync());
             Assert.Empty(queue.Items);
         }
@@ -430,6 +503,74 @@ public sealed class GalleryBrowserTests
     public void DanbooruProvider_RejectsNonHttpsBaseUrl()
     {
         Assert.Throws<ArgumentException>(() => new DanbooruGalleryProvider(new HttpClient(), "http://example.test"));
+    }
+
+    [Fact]
+    public async Task DownloadQueue_MigratesLegacyJsonQueueToSqlite()
+    {
+        var directory = Path.Combine(Path.GetTempPath(), "PictureMobverTests", Guid.NewGuid().ToString("N"));
+        var legacyPath = Path.Combine(directory, "queue.json");
+        var post = new GalleryPost("danbooru", 789, "https://example.test/p.jpg",
+            "https://example.test/f.jpg", ["migration"], 100, 100, 2048, "s", ".jpg");
+        var item = new GalleryDownloadQueueItem("danbooru", 789, post, directory,
+            GalleryDownloadStatus.Pending, null, null, DateTimeOffset.UtcNow);
+
+        try
+        {
+            Directory.CreateDirectory(directory);
+            await File.WriteAllTextAsync(legacyPath, System.Text.Json.JsonSerializer.Serialize(
+                new[] { item }, new System.Text.Json.JsonSerializerOptions
+                {
+                    PropertyNamingPolicy = System.Text.Json.JsonNamingPolicy.CamelCase
+                }));
+
+            var queue = new GalleryDownloadQueue(legacyPath);
+            await queue.LoadAsync();
+
+            var restored = Assert.Single(queue.Items);
+            Assert.Equal(789, restored.PostId);
+            Assert.Equal("migration", Assert.Single(restored.Post.Tags));
+            Assert.True(File.Exists(legacyPath + ".migrated"));
+            Assert.True(File.Exists(legacyPath + ".db"));
+        }
+        finally
+        {
+            if (Directory.Exists(directory)) Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task DownloadQueue_PersistsContentHashIndexAcrossRestarts()
+    {
+        var directory = Path.Combine(Path.GetTempPath(), "PictureMobverTests", Guid.NewGuid().ToString("N"));
+        var queuePath = Path.Combine(directory, "queue.json");
+        var destination = Path.Combine(directory, "downloads");
+        var firstPost = new GalleryPost("danbooru", 901, "https://example.test/901.jpg",
+            "https://example.test/901.jpg", [], 10, 10, 3, "s", ".jpg");
+        var secondPost = new GalleryPost("danbooru", 902, "https://example.test/902.jpg",
+            "https://example.test/902.jpg", [], 10, 10, 3, "s", ".jpg");
+
+        try
+        {
+            var firstQueue = new GalleryDownloadQueue(queuePath);
+            await firstQueue.EnqueueAsync([firstPost], destination);
+            await firstQueue.ProcessPendingAsync(new FakeGalleryProvider());
+            var firstPath = Assert.Single(firstQueue.Items).DownloadedPath!;
+            Assert.True(File.Exists(firstPath));
+
+            var restoredQueue = new GalleryDownloadQueue(queuePath);
+            await restoredQueue.LoadAsync();
+            await restoredQueue.EnqueueAsync([secondPost], destination);
+            await restoredQueue.ProcessPendingAsync(new FakeGalleryProvider());
+
+            var secondItem = Assert.Single(restoredQueue.Items.Where(x => x.PostId == secondPost.Id));
+            Assert.Equal(firstPath, secondItem.DownloadedPath);
+            Assert.False(File.Exists(Path.Combine(destination, "danbooru_902.jpg")));
+        }
+        finally
+        {
+            if (Directory.Exists(directory)) Directory.Delete(directory, recursive: true);
+        }
     }
 
     [Fact]

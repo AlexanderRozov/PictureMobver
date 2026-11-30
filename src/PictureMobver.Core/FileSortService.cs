@@ -21,14 +21,18 @@ public sealed class FileSortService
     public void Undo(SortOperation operation)
     {
         if (!File.Exists(operation.DestinationPath)) throw new FileNotFoundException("Sorted file not found.", operation.DestinationPath);
-        if (File.Exists(operation.SourcePath)) throw new IOException("Undo would overwrite an existing source file.");
-        if (operation.Mode == SortMode.Copy) File.Delete(operation.DestinationPath);
-        else
+        if (operation.Mode == SortMode.Copy)
         {
-            var directory = Path.GetDirectoryName(operation.SourcePath);
-            if (!string.IsNullOrEmpty(directory)) Directory.CreateDirectory(directory);
-            File.Move(operation.DestinationPath, operation.SourcePath);
+            File.Delete(operation.DestinationPath);
+            return;
         }
+
+        if (File.Exists(operation.SourcePath))
+            throw new IOException("Undo would overwrite an existing source file.");
+
+        var directory = Path.GetDirectoryName(operation.SourcePath);
+        if (!string.IsNullOrEmpty(directory)) Directory.CreateDirectory(directory);
+        File.Move(operation.DestinationPath, operation.SourcePath);
     }
 
     private static string UniquePath(string directory, string fileName)
