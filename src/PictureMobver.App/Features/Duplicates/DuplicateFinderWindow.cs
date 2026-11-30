@@ -24,6 +24,9 @@ public sealed class DuplicateFinderWindow : Window
     private readonly Button _forceScanButton;
     private readonly Button _cancelButton;
     private readonly Button _reviewGroupButton;
+    private readonly Slider _pHashThresholdSlider;
+    private readonly Slider _dHashThresholdSlider;
+    private readonly TextBlock _thresholdLabel;
     private readonly ProgressBar _progressBar;
     private readonly TextBlock _status;
     private CancellationTokenSource? _scanCancellation;
@@ -83,6 +86,29 @@ public sealed class DuplicateFinderWindow : Window
         actions.Children.Add(_forceScanButton);
         actions.Children.Add(_cancelButton);
         root.Children.Add(actions);
+
+        _pHashThresholdSlider = new Slider { Minimum = 0, Maximum = 24, Value = 8, Width = 180 };
+        _dHashThresholdSlider = new Slider { Minimum = 0, Maximum = 24, Value = 10, Width = 180 };
+        _thresholdLabel = new TextBlock
+        {
+            Text = "Visual thresholds · pHash ≤ 8 · dHash ≤ 10",
+            Foreground = Avalonia.Media.Brushes.LightGray
+        };
+        _pHashThresholdSlider.PropertyChanged += (_, e) =>
+        {
+            if (e.Property == RangeBase.ValueProperty) UpdateThresholdLabel();
+        };
+        _dHashThresholdSlider.PropertyChanged += (_, e) =>
+        {
+            if (e.Property == RangeBase.ValueProperty) UpdateThresholdLabel();
+        };
+        var thresholdPanel = new StackPanel { Orientation = Avalonia.Layout.Orientation.Horizontal, Spacing = 12 };
+        thresholdPanel.Children.Add(new TextBlock { Text = "pHash", VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center });
+        thresholdPanel.Children.Add(_pHashThresholdSlider);
+        thresholdPanel.Children.Add(new TextBlock { Text = "dHash", VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center });
+        thresholdPanel.Children.Add(_dHashThresholdSlider);
+        thresholdPanel.Children.Add(_thresholdLabel);
+        root.Children.Add(thresholdPanel);
 
         _progressBar = new ProgressBar { Minimum = 0, Maximum = 100, Height = 8 };
         root.Children.Add(_progressBar);
@@ -248,6 +274,8 @@ public sealed class DuplicateFinderWindow : Window
                     IncludeVisualDuplicates: true,
                     ForceRescan: force,
                     MaxConcurrency: 4,
+                    PHashDistanceThreshold: (int)Math.Round(_pHashThresholdSlider.Value),
+                    DHashDistanceThreshold: (int)Math.Round(_dHashThresholdSlider.Value),
                     PersistentDirectories: _persistentRoots.ToArray()),
                 progress,
                 _scanCancellation.Token);
@@ -293,6 +321,9 @@ public sealed class DuplicateFinderWindow : Window
             SetScanningState(false);
         }
     }
+
+    private void UpdateThresholdLabel() =>
+        _thresholdLabel.Text = $"Visual thresholds · pHash ≤ {(int)Math.Round(_pHashThresholdSlider.Value)} · dHash ≤ {(int)Math.Round(_dHashThresholdSlider.Value)}";
 
     private void RenderResults(DuplicateScanResult result)
     {
