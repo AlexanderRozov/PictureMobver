@@ -64,7 +64,8 @@ public abstract class BooruGalleryProviderBase : IGalleryProgressSourceProvider,
         if (offset > 0)
         {
             request.Headers.Range = new RangeHeaderValue(offset, null);
-            if (!string.IsNullOrWhiteSpace(entityTag))
+            if (!string.IsNullOrWhiteSpace(entityTag) &&
+                !entityTag.StartsWith("W/", StringComparison.OrdinalIgnoreCase))
                 request.Headers.IfRange = new RangeConditionHeaderValue(EntityTagHeaderValue.Parse(entityTag));
             else if (lastModified.HasValue)
                 request.Headers.IfRange = new RangeConditionHeaderValue(lastModified.Value);
