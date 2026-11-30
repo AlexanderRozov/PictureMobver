@@ -6,7 +6,11 @@ namespace PictureMobver.Application.Gallery;
 /// <summary>Reported before every attempt so the UI can show "attempt 3/5".</summary>
 public sealed record PostDownloadAttempt(int Attempt, int MaxAttempts, string? PreviousError);
 
-public sealed record PostDownloadResult(bool Succeeded, string? FilePath, int Attempts, string? Error);
+public sealed record PostDownloadResult(bool Succeeded, string? FilePath, int Attempts, string? Error)
+{
+    /// <summary>True when only a smaller sample could be saved (the file name carries the "_sample" suffix).</summary>
+    public bool IsReducedQuality => Succeeded && GalleryFileNaming.IsSampleFile(FilePath);
+}
 
 /// <summary>
 /// Downloads exactly one post. No queue, no concurrency slots, no background workers: the caller takes

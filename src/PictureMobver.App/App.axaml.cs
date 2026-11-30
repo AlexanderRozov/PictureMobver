@@ -9,7 +9,8 @@ namespace PictureMobver.App;
 public sealed partial class App : Avalonia.Application
 {
     private TrayIcon? _trayIcon;
-    private MemoryStream? _trayIconStream;
+    private Stream? _windowIconStream;
+    private Stream? _trayIconStream;
 
     public override void Initialize() => AvaloniaXamlLoader.Load(this);
 
@@ -17,18 +18,18 @@ public sealed partial class App : Avalonia.Application
     {
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
-            var window = new MainWindow();
+            var iconUri = new Uri("avares://PictureMobver/Assets/picturemobver.ico");
+            _windowIconStream = AssetLoader.Open(iconUri);
+            var window = new MainWindow
+            {
+                Icon = new WindowIcon(_windowIconStream)
+            };
+
             desktop.ShutdownMode = ShutdownMode.OnExplicitShutdown;
             desktop.MainWindow = window;
 
-            // A tiny embedded ICO keeps the tray feature independent from external asset files.
-            byte[] iconBytes =
-            [
-                0, 0, 1, 0, 1, 0, 1, 1, 0, 0, 1, 0, 32, 0, 48, 0, 0, 0, 22, 0, 0, 0,
-                40, 0, 0, 0, 1, 0, 0, 0, 2, 0, 0, 0, 1, 0, 32, 0, 0, 0, 0, 0, 4, 0, 0, 0,
-                0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 255, 96, 190, 255, 0, 0, 0, 0
-            ];
-            _trayIconStream = new MemoryStream(iconBytes, writable: false);
+            // Keep the asset streams alive for the lifetime of the native icons.
+            _trayIconStream = AssetLoader.Open(iconUri);
             _trayIcon = new TrayIcon
             {
                 Icon = new WindowIcon(_trayIconStream),

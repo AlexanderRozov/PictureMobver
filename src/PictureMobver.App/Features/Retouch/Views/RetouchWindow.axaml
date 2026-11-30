@@ -1,0 +1,69 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:retouch="using:PictureMobver.App.Features.Retouch.Controls"
+        x:Class="PictureMobver.App.Features.Retouch.Views.RetouchWindow"
+        Title="PictureMobver · Retouch"
+        Width="1250" Height="820" MinWidth="850" MinHeight="600"
+        Background="#15171B" Foreground="#E8EAF0">
+  <Grid RowDefinitions="Auto,*,Auto">
+    <Border Grid.Row="0" Background="#202329" Padding="16,10">
+      <Grid ColumnDefinitions="*,Auto">
+        <StackPanel Spacing="3">
+          <TextBlock Text="RETOUCH" FontSize="17" FontWeight="Bold"/>
+          <TextBlock x:Name="FileNameLabel" Text="No image" Foreground="#9299A6" FontSize="11"
+                     TextTrimming="CharacterEllipsis"/>
+        </StackPanel>
+        <Button Grid.Column="1" x:Name="CloseButton" Content="Close" MinWidth="90"/>
+      </Grid>
+    </Border>
+
+    <Grid Grid.Row="1" ColumnDefinitions="*,270" Margin="12" ColumnSpacing="12">
+      <Border Grid.Column="0" Background="#0D0F12" BorderBrush="#30343D" BorderThickness="1"
+              CornerRadius="6" ClipToBounds="True">
+        <retouch:RetouchCanvas x:Name="ImageCanvas"/>
+      </Border>
+
+      <Border Grid.Column="1" Background="#1C1F25" CornerRadius="6" Padding="14">
+        <ScrollViewer VerticalScrollBarVisibility="Auto">
+          <StackPanel Spacing="12">
+            <TextBlock Text="MASK TOOLS" FontWeight="Bold" Foreground="#9299A6"/>
+            <TextBlock Text="Paint over the text or watermark you want to remove."
+                       TextWrapping="Wrap" FontSize="11" Foreground="#AAB0BC"/>
+            <TextBlock Text="Brush size" FontSize="11" Foreground="#9299A6"/>
+            <Slider x:Name="BrushSizeSlider" Minimum="1" Maximum="180" Value="28"/>
+            <TextBlock x:Name="BrushSizeLabel" Text="28 px" FontSize="11" Foreground="#AAB0BC"/>
+            <Button x:Name="UndoButton" Content="Undo last stroke" MinHeight="36"/>
+            <Button x:Name="ClearMaskButton" Content="Clear mask" MinHeight="36"/>
+
+            <Border Background="#15171B" CornerRadius="5" Padding="10" Margin="0,8,0,0">
+              <StackPanel Spacing="8">
+                <TextBlock Text="INPAINTING" FontWeight="Bold" Foreground="#9299A6" FontSize="10"/>
+                <TextBlock Text="Method" FontSize="11" Foreground="#9299A6"/>
+                <ComboBox x:Name="MethodComboBox" SelectedIndex="0">
+                  <ComboBoxItem Content="Telea (recommended)"/>
+                  <ComboBoxItem Content="Navier-Stokes"/>
+                </ComboBox>
+                <TextBlock Text="Inpainting radius" FontSize="11" Foreground="#9299A6"/>
+                <Slider x:Name="RadiusSlider" Minimum="1" Maximum="15" Value="3"/>
+                <TextBlock x:Name="RadiusLabel" Text="3 px" FontSize="11" Foreground="#AAB0BC"/>
+                <Button x:Name="ProcessButton" Content="Remove selected area" MinHeight="38"/>
+                <Button x:Name="ShowOriginalButton" Content="Show original" MinHeight="34" IsEnabled="False"/>
+                <Button x:Name="ShowResultButton" Content="Show result" MinHeight="34" IsEnabled="False"/>
+                <Button x:Name="SaveCopyButton" Content="Save result copy" MinHeight="38" IsEnabled="False"/>
+                <TextBlock x:Name="ProcessingStatusLabel" Text="Ready. Paint a mask to begin."
+                           TextWrapping="Wrap" FontSize="10" Foreground="#AAB0BC"/>
+              </StackPanel>
+            </Border>
+
+            <TextBlock x:Name="MaskStatusLabel" Text="Mask: empty" FontSize="11" Foreground="#AAB0BC"/>
+          </StackPanel>
+        </ScrollViewer>
+      </Border>
+    </Grid>
+
+    <Border Grid.Row="2" Background="#202329" Padding="12,8">
+      <TextBlock Text="Left mouse button: paint mask · Undo removes the last stroke · Original image is never overwritten"
+                 FontSize="10" Foreground="#9299A6"/>
+    </Border>
+  </Grid>
+</Window>

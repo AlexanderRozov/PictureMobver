@@ -14,7 +14,7 @@
 	  <Grid RowDefinitions="Auto,*,Auto" ColumnDefinitions="260,5,*,5,310">
 		<!-- Top workspace toolbar -->
 		<Border Grid.Row="0" Grid.ColumnSpan="5" Background="#202329" Padding="16,12">
-		  <Grid ColumnDefinitions="*,Auto,Auto,Auto,Auto">
+		  <Grid ColumnDefinitions="*,Auto,Auto,Auto,Auto,Auto">
 			<StackPanel Spacing="3">
 			  <TextBlock Text="PICTUREMOBVER · LOCAL BROWSER" FontSize="17" FontWeight="Bold"/>
 			  <TextBlock x:Name="SourceLabel" Text="Select source folder" Foreground="#9299A6" FontSize="11"
@@ -22,8 +22,9 @@
 			</StackPanel>
 			<Button Grid.Column="1" x:Name="OpenSourceButton" Content="Open source" Margin="0,0,8,0"/>
 			<Button Grid.Column="2" x:Name="RescanButton" Content="Rescan" Margin="0,0,8,0"/>
-			<Button Grid.Column="3" x:Name="SettingsButton" Content="View settings"/>
-            <StackPanel Grid.Column="4" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center" Margin="12,0,0,0"><TextBlock Text="UI" Foreground="#9299A6" VerticalAlignment="Center" FontSize="10"/><Slider x:Name="UiScaleLocalSlider" Minimum="0.8" Maximum="1.2" Value="1" Width="90"/></StackPanel>
+			<Button Grid.Column="3" x:Name="RetouchSelectedButton" Content="Retouch selected" ToolTip.Tip="Retouch the image selected in the local image library" Margin="0,0,8,0"/>
+			<Button Grid.Column="4" x:Name="SettingsButton" Content="View settings"/>
+            <StackPanel Grid.Column="5" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center" Margin="12,0,0,0"><TextBlock Text="UI" Foreground="#9299A6" VerticalAlignment="Center" FontSize="10"/><Slider x:Name="UiScaleLocalSlider" Minimum="0.8" Maximum="1.2" Value="1" Width="90"/></StackPanel>
 		  </Grid>
 		</Border>
 
@@ -64,6 +65,7 @@
 			<Button x:Name="PreviousButton" Content="← Previous"/>
 			<Button x:Name="SkipButton" Content="Skip →"/>
 			<Button x:Name="UndoButton" Content="↶ Undo"/>
+			<Button x:Name="RetouchButton" Content="Retouch" ToolTip.Tip="Open the selected image in the retouch mask editor"/>
 		  </StackPanel>
 		</Grid>
 
@@ -119,24 +121,32 @@
 
 		<!-- Left: search -->
 		<Border Grid.Row="1" Grid.Column="0" Background="#1C1F25" Padding="10">
-		  <Grid RowDefinitions="Auto,Auto,Auto,Auto,Auto,*,Auto">
+		  <Grid RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto,*,Auto">
             <TextBlock Text="SEARCH TAGS" FontWeight="Bold" Foreground="#9299A6" Margin="4,4,4,10"/>
             <Grid Grid.Row="1" ColumnDefinitions="*,Auto" ColumnSpacing="6">
-              <TextBox x:Name="GalleryTagInput" Watermark="Type a tag (e.g. blue_hair)" MinHeight="36"/>
+              <TextBox x:Name="GalleryTagInput" Watermark="Include tag (e.g. blue_hair)" MinHeight="36"/>
               <Button Grid.Column="1" x:Name="GalleryAddTagButton" Content="Add" MinWidth="54"/>
             </Grid>
-            <ListBox Grid.Row="2" x:Name="GalleryTagSuggestions" MaxHeight="130" Background="#15171B"
+            <ListBox Grid.Row="2" x:Name="GalleryTagSuggestions" MaxHeight="100" Background="#15171B"
                      BorderThickness="0" IsVisible="False"/>
-            <StackPanel Grid.Row="3" Spacing="5" Margin="2,8,2,8">
-              <TextBlock Text="Selected tags · space = AND" Foreground="#9299A6" FontSize="10"/>
+            <Grid Grid.Row="3" ColumnDefinitions="*,Auto" ColumnSpacing="6" Margin="0,5,0,0">
+              <TextBox x:Name="GalleryNegativeTagInput" Watermark="Exclude tag (e.g. watermark)" MinHeight="36"/>
+              <Button Grid.Column="1" x:Name="GalleryAddNegativeTagButton" Content="Add" MinWidth="54"/>
+            </Grid>
+            <ListBox Grid.Row="4" x:Name="GalleryNegativeTagSuggestions" MaxHeight="100" Background="#15171B"
+                     BorderThickness="0" IsVisible="False"/>
+            <StackPanel Grid.Row="5" Spacing="5" Margin="2,8,2,8">
+              <TextBlock Text="Include · all tags required" Foreground="#9299A6" FontSize="10"/>
               <WrapPanel x:Name="GallerySelectedTags" Orientation="Horizontal"/>
-              <TextBlock Text="Advanced Danbooru query (optional)" Foreground="#9299A6" FontSize="10" Margin="0,6,0,0"/>
-              <TextBox x:Name="GallerySearchBox" Watermark="e.g. -furry rating:safe ~blue_hair ~red_hair" MinHeight="34"/>
-              <TextBlock Text="Use -tag to exclude, ~tag for OR groups, rating:safe, order:score, id:123"
+              <TextBlock Text="Exclude · any matching tag removes the post" Foreground="#D58A8A" FontSize="10" Margin="0,5,0,0"/>
+              <WrapPanel x:Name="GalleryNegativeSelectedTags" Orientation="Horizontal"/>
+              <TextBlock Text="Advanced query (optional)" Foreground="#9299A6" FontSize="10" Margin="0,6,0,0"/>
+              <TextBox x:Name="GallerySearchBox" Watermark="e.g. rating:safe ~blue_hair ~red_hair" MinHeight="34"/>
+              <TextBlock Text="Use ~tag for OR groups, rating:safe, order:score, id:123. Exclusions can be added above."
                          Foreground="#727B8A" FontSize="9" TextWrapping="Wrap"/>
             </StackPanel>
-            <Button Grid.Row="4" x:Name="GallerySearchButton" Content="Search" HorizontalAlignment="Stretch" MinHeight="38"/>
-            <StackPanel Grid.Row="6" Spacing="7" Margin="2,10,2,2">
+            <Button Grid.Row="6" x:Name="GallerySearchButton" Content="Search" HorizontalAlignment="Stretch" MinHeight="38"/>
+            <StackPanel Grid.Row="8" Spacing="7" Margin="2,10,2,2">
               <TextBlock x:Name="GalleryMetadataLabel" Text="Results: 0 posts" Foreground="#AAB0BC"
                          FontSize="11" TextWrapping="Wrap" MaxHeight="48"/>
               <Border Background="#15171B" CornerRadius="5" Padding="7" MaxHeight="118">
@@ -178,6 +188,10 @@
                       <Border Background="#0D0F12" CornerRadius="3" ClipToBounds="True">
                         <Image Source="{Binding Thumbnail}" Stretch="UniformToFill"/>
                       </Border>
+                      <Border IsVisible="{Binding HasLane}" HorizontalAlignment="Left" VerticalAlignment="Top"
+                              Margin="5" Padding="7,1" CornerRadius="9" Background="{Binding LaneBrush}">
+                        <TextBlock Text="{Binding LaneText}" FontSize="11" FontWeight="Bold" Foreground="#0D0F12"/>
+                      </Border>
                       <TextBlock Grid.Row="1" Text="{Binding DisplayTitle}" Foreground="#E8EAF0"
                                  FontSize="10" TextTrimming="CharacterEllipsis" Margin="2,5,2,2"/>
                       <TextBlock Grid.Row="2" Text="{Binding TagText}" Foreground="#9299A6"
@@ -192,7 +206,7 @@
 
 		<!-- Right: preview and download -->
 		<Border Grid.Row="1" Grid.Column="4" Background="#1C1F25" Padding="12" Margin="0,10,0,10" CornerRadius="6">
-		  <Grid RowDefinitions="*,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto">
+		  <Grid RowDefinitions="*,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto">
 			<Border Background="#0D0F12" CornerRadius="6" Padding="8">
 			  <Image x:Name="GalleryPreviewImage" Stretch="Uniform"/>
 			</Border>
@@ -202,7 +216,7 @@
                        Foreground="#AAB0BC" FontSize="10" TextWrapping="Wrap" Margin="2,4,2,0"/>
             <TextBlock Grid.Row="3" x:Name="GalleryPreviewErrorLabel" Text="" Foreground="#F0A0A0"
                        FontSize="10" TextWrapping="Wrap" Margin="2,4,2,0"/>
-			<Grid Grid.Row="4" ColumnDefinitions="*,*,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto" ColumnSpacing="8" RowSpacing="4" Margin="0,10,0,0">
+			<Grid Grid.Row="4" ColumnDefinitions="*,*,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto" ColumnSpacing="8" RowSpacing="4" Margin="0,10,0,0">
               <StackPanel Spacing="3">
                 <TextBlock Text="Start page" FontSize="10" Foreground="#9299A6"/>
                 <TextBox x:Name="GalleryDownloadStartPageInput" Text="1" MinHeight="32"/>
@@ -218,13 +232,28 @@
               <Button Grid.Row="1" Grid.ColumnSpan="3" x:Name="GalleryDownloadCurrentButton" Content="Download selected" MinHeight="36" Margin="0,4,0,0"/>
               <Button Grid.Row="2" Grid.ColumnSpan="3" x:Name="GalleryDownloadAllButton" Content="Build download list" MinHeight="36"/>
               <Button Grid.Row="3" Grid.ColumnSpan="3" x:Name="GalleryDownloadAllPagesButton" Content="Download all" MinHeight="36"
-                      ToolTip.Tip="Sequential download with retries, pause/resume, per-file progress and page navigation."/>
+                      ToolTip.Tip="Downloads page after page with several parallel selectors (lanes), retries, pause/resume and a progress bar per lane."/>
               <Button Grid.Row="4" Grid.ColumnSpan="3" x:Name="GalleryDownloadAllStopButton" Content="Stop and clear session" MinHeight="32" IsEnabled="False"/>
+              <StackPanel Grid.Row="5" Grid.ColumnSpan="3" Spacing="2" Margin="0,4,0,0">
+                <TextBlock x:Name="GalleryDownloadLanesLabel" Text="Parallel downloads: 3" FontSize="10" Foreground="#9299A6"/>
+                <Slider x:Name="GalleryDownloadLanesSlider" Minimum="1" Maximum="4" Value="3" TickFrequency="1" IsSnapToTickEnabled="True"/>
+              </StackPanel>
             </Grid>
             <TextBlock Grid.Row="5" x:Name="GalleryDownloadAllProgressLabel" Text="Download all is idle" Foreground="#AAB0BC" FontSize="10" Margin="0,8,0,3" TextWrapping="Wrap"/>
             <ProgressBar Grid.Row="6" x:Name="GalleryDownloadAllProgressBar" Minimum="0" Maximum="100" Value="0" Height="8"/>
-			<TextBlock Grid.Row="7" x:Name="GalleryInlineQueueSummaryLabel" Text="0 pending · 0 completed" Foreground="#AAB0BC" FontSize="10" Margin="0,8,0,8"/>
-			<TextBlock Grid.Row="8" Text="Manage downloads in the Downloads tab" Foreground="#727B8A" FontSize="10" TextWrapping="Wrap"/>
+            <ItemsControl Grid.Row="7" x:Name="GalleryDownloadLanesList" Margin="0,8,0,0">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate DataType="app:DownloadLane">
+                  <StackPanel Spacing="2" Margin="0,0,0,5">
+                    <TextBlock Text="{Binding Title}" FontSize="10" Foreground="#AAB0BC" TextTrimming="CharacterEllipsis"/>
+                    <ProgressBar Minimum="0" Maximum="100" Value="{Binding Progress}" IsIndeterminate="{Binding IsIndeterminate}"
+                                 Height="6" Foreground="{Binding Accent}"/>
+                  </StackPanel>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+			<TextBlock Grid.Row="8" x:Name="GalleryInlineQueueSummaryLabel" Text="0 pending · 0 completed" Foreground="#AAB0BC" FontSize="10" Margin="0,8,0,8"/>
+			<TextBlock Grid.Row="9" Text="Manage downloads in the Downloads tab" Foreground="#727B8A" FontSize="10" TextWrapping="Wrap"/>
 		  </Grid>
 		</Border>
 

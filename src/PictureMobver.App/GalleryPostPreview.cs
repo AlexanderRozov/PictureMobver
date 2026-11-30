@@ -7,15 +7,20 @@ using PictureMobver.Core.Models;
 
 namespace PictureMobver.App;
 
+public enum GalleryDownloadState { None, Active, Done, ReducedQuality, Failed }
+
 // UI-only wrapper keeps Avalonia Bitmap types out of the Core and Infrastructure layers.
 public sealed class GalleryPostPreview : INotifyPropertyChanged, IDisposable
 {
     private Bitmap? _thumbnail;
     private bool _thumbnailFailed;
-    private bool _downloadFailed;
-    private string? _downloadError;
+    private GalleryDownloadState _downloadState;
+    private int _lane;
+    private string? _downloadMessage;
 
     private static readonly IBrush NormalBorder = new SolidColorBrush(Color.Parse("#303640"));
+    private static readonly IBrush DoneBorder = new SolidColorBrush(Color.Parse("#3FB950"));
+    private static readonly IBrush ReducedBorder = new SolidColorBrush(Color.Parse("#F5A623"));
     private static readonly IBrush FailedBorder = new SolidColorBrush(Color.Parse("#E5484D"));
 
     public event PropertyChangedEventHandler? PropertyChanged;
@@ -48,38 +53,47 @@ public sealed class GalleryPostPreview : INotifyPropertyChanged, IDisposable
         }
     }
 
-    /// <summary>True when the original could not be downloaded after all attempts (shown as a red frame).</summary>
-    public bool DownloadFailed
+    public GalleryDownloadState DownloadState => _downloadState;
+    public bool DownloadFailed => _downloadState == GalleryDownloadState.Failed;
+
+    /// <summary>Sets the tile state: lane colour while downloading, green done, orange sample-only, red failed.</summary>
+    public void SetDownloadState(GalleryDownloadState state, int lane = 0, string? message = null)
     {
-        get => _downloadFailed;
-        set
-        {
-            if (_downloadFailed == value) return;
-            _downloadFailed = value;
-            OnPropertyChanged();
-            OnPropertyChanged(nameof(TileBorderBrush));
-            OnPropertyChanged(nameof(TileBorderThickness));
-            OnPropertyChanged(nameof(TileToolTip));
-        }
+        _downloadState = state;
+        _lane = state == GalleryDownloadState.Active ? lane : 0;
+        _downloadMessage = message;
+        OnPropertyChanged(nameof(DownloadState));
+        OnPropertyChanged(nameof(DownloadFailed));
+        OnPropertyChanged(nameof(HasLane));
+        OnPropertyChanged(nameof(LaneText));
+        OnPropertyChanged(nameof(LaneBrush));
+        OnPropertyChanged(nameof(TileBorderBrush));
+        OnPropertyChanged(nameof(TileBorderThickness));
+        OnPropertyChanged(nameof(TileToolTip));
     }
 
-    public string? DownloadError
-    {
-        get => _downloadError;
-        set
-        {
-            if (_downloadError == value) return;
-            _downloadError = value;
-            OnPropertyChanged();
-            OnPropertyChanged(nameof(TileToolTip));
-        }
-    }
+    public bool HasLane => _downloadState == GalleryDownloadState.Active && _lane > 0;
+    public string LaneText => _lane.ToString();
+    public IBrush LaneBrush => DownloadLane.BrushFor(_lane);
 
-    public IBrush TileBorderBrush => _downloadFailed ? FailedBorder : NormalBorder;
-    public Thickness TileBorderThickness => _downloadFailed ? new Thickness(2) : new Thickness(1);
-    public string TileToolTip => _downloadFailed && !string.IsNullOrWhiteSpace(_downloadError)
-        ? $"{DisplayTitle}\nNot downloaded: {_downloadError}"
-        : DisplayTitle;
+    public IBrush TileBorderBrush => _downloadState switch
+    {
+        GalleryDownloadState.Active => DownloadLane.BrushFor(_lane),
+        GalleryDownloadState.Done => DoneBorder,
+        GalleryDownloadState.ReducedQuality => ReducedBorder,
+        GalleryDownloadState.Failed => FailedBorder,
+        _ => NormalBorder
+    };
+
+    public Thickness TileBorderThickness => _downloadState == GalleryDownloadState.None ? new Thickness(1) : new Thickness(2);
+
+    public string TileToolTip => _downloadState switch
+    {
+        GalleryDownloadState.Failed when !string.IsNullOrWhiteSpace(_downloadMessage) => $"{DisplayTitle}\nNot downloaded: {_downloadMessage}",
+        GalleryDownloadState.ReducedQuality => $"{DisplayTitle}\nReduced quality: {_downloadMessage}",
+        GalleryDownloadState.Done when !string.IsNullOrWhiteSpace(_downloadMessage) => $"{DisplayTitle}\n{_downloadMessage}",
+        _ => DisplayTitle
+    };
 
     public GalleryPostPreview(GalleryPost post) => Post = post;
 

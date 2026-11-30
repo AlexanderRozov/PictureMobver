@@ -12,7 +12,7 @@ namespace PictureMobver.Infrastructure.Sources;
 /// remaining terms are applied locally, following the post-filter approach used by Grabber.
 /// Search pages are cached so navigating forward/backward does not repeat API calls.
 /// </summary>
-public sealed class DanbooruGalleryProvider : IGallerySourceProvider, IDisposable
+public sealed class DanbooruGalleryProvider : IGalleryProgressSourceProvider, IDisposable
 {
     private const int ApiPageSize = 200;
     private const int MaximumCachedPostsPerQuery = 10_000;
@@ -192,7 +192,14 @@ public sealed class DanbooruGalleryProvider : IGallerySourceProvider, IDisposabl
         }
     }
 
-    public async Task<string> DownloadAsync(GalleryPost post, string destinationDirectory, CancellationToken cancellationToken = default)
+    public Task<string> DownloadAsync(GalleryPost post, string destinationDirectory, CancellationToken cancellationToken = default) =>
+        DownloadWithProgressAsync(post, destinationDirectory, null, cancellationToken);
+
+    public async Task<string> DownloadWithProgressAsync(
+        GalleryPost post,
+        string destinationDirectory,
+        IProgress<GalleryDownloadProgress>? progress,
+        CancellationToken cancellationToken = default)
     {
         Directory.CreateDirectory(destinationDirectory);
         var extension = NormalizeExtension(post.FileExtension);
@@ -201,23 +208,47 @@ public sealed class DanbooruGalleryProvider : IGallerySourceProvider, IDisposabl
         if (File.Exists(destination)) return destination;
 
         var tempPath = destination + "." + Guid.NewGuid().ToString("N") + ".part";
+        var started = System.Diagnostics.Stopwatch.StartNew();
+        long received = 0;
+        long lastReportMs = 0;
         try
         {
             await using var source = await OpenReadAsync(new Uri(post.FileUrl), cancellationToken);
             await using (var target = new FileStream(tempPath, FileMode.CreateNew, FileAccess.Write, FileShare.None,
                 128 * 1024, FileOptions.Asynchronous | FileOptions.SequentialScan))
             {
-                await source.CopyToAsync(target, 128 * 1024, cancellationToken);
+                var buffer = new byte[128 * 1024];
+                int read;
+                while ((read = await source.ReadAsync(buffer, cancellationToken)) > 0)
+                {
+                    await target.WriteAsync(buffer.AsMemory(0, read), cancellationToken);
+                    received += read;
+                    // At most ~10 reports per second: every 128 KB chunk would flood the UI thread.
+                    if (progress is not null && started.ElapsedMilliseconds - lastReportMs >= 100)
+                    {
+                        lastReportMs = started.ElapsedMilliseconds;
+                        progress.Report(new GalleryDownloadProgress(received, post.FileSize,
+                            received / Math.Max(started.Elapsed.TotalSeconds, 0.001), "danbooru", post.Id));
+                    }
+                }
                 await target.FlushAsync(cancellationToken);
             }
 
             cancellationToken.ThrowIfCancellationRequested();
+            if (received == 0)
+                throw new InvalidDataException("Danbooru returned an empty image response.");
+            // A short file is a truncated download: never keep it as if it were the original.
+            if (post.FileSize is > 0 && received < post.FileSize)
+                throw new InvalidDataException($"Incomplete download: received {received:N0} of {post.FileSize:N0} bytes.");
+
             if (File.Exists(destination))
             {
                 File.Delete(tempPath);
                 return destination;
             }
             File.Move(tempPath, destination);
+            progress?.Report(new GalleryDownloadProgress(received, post.FileSize ?? received,
+                received / Math.Max(started.Elapsed.TotalSeconds, 0.001), "danbooru", post.Id, true));
             return destination;
         }
         finally

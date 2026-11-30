@@ -19,6 +19,7 @@ using PictureMobver.Core.Abstractions;
 using PictureMobver.Infrastructure.Imaging;
 using PictureMobver.Infrastructure.Caching;
 using PictureMobver.Infrastructure.Sources;
+using PictureMobver.App.Features.Retouch.Views;
 
 namespace PictureMobver.App;
 
@@ -66,8 +67,10 @@ public sealed partial class MainWindow : Window
     private bool _gallerySearchInProgress;
     private bool _galleryDownloadRunning;
     private readonly List<string> _gallerySelectedTags = [];
+    private readonly List<string> _galleryExcludedTags = [];
     private readonly ConcurrentDictionary<string, byte[]> _galleryThumbnailCache = new(StringComparer.OrdinalIgnoreCase);
     private CancellationTokenSource? _galleryTagSuggestionCancellation;
+    private CancellationTokenSource? _galleryNegativeTagSuggestionCancellation;
 
     private bool _allowClose;
 
@@ -138,6 +141,25 @@ public sealed partial class MainWindow : Window
                 GalleryTagInput.Focus();
             }
         };
+        GalleryAddNegativeTagButton.Click += (_, _) => AddGalleryTag(GalleryNegativeTagInput.Text, negative: true);
+        GalleryNegativeTagInput.KeyDown += (_, e) =>
+        {
+            if (e.Key == Key.Enter) { e.Handled = true; AddGalleryTag(GalleryNegativeTagInput.Text, negative: true); }
+        };
+        GalleryNegativeTagInput.TextChanged += async (_, _) => await RefreshGalleryTagSuggestionsAsync(negative: true);
+        GalleryNegativeTagSuggestions.DoubleTapped += (_, _) =>
+        {
+            if (GalleryNegativeTagSuggestions.SelectedItem is string tag) AddGalleryTag(tag, negative: true);
+        };
+        GalleryNegativeTagSuggestions.KeyDown += (_, e) =>
+        {
+            if (e.Key == Key.Enter && GalleryNegativeTagSuggestions.SelectedItem is string tag)
+            {
+                e.Handled = true;
+                AddGalleryTag(tag, negative: true);
+                GalleryNegativeTagInput.Focus();
+            }
+        };
         GalleryPreviousPageButton.Click += async (_, _) =>
         {
             if (_galleryPage <= 1 || _gallerySearchInProgress) return;
@@ -186,6 +208,8 @@ public sealed partial class MainWindow : Window
         PreviousButton.Click += (_, _) => Navigate(-1);
         SkipButton.Click += (_, _) => Navigate(1);
         UndoButton.Click += async (_, _) => await Undo();
+        RetouchButton.Click += (_, _) => OpenRetouchWindow();
+        RetouchSelectedButton.Click += (_, _) => OpenRetouchWindow();
         KeyDown += HandleWindowKeyDown;
         ImageList.SelectionChanged += async (_, _) =>
         {
@@ -213,6 +237,7 @@ public sealed partial class MainWindow : Window
     private string BuildGalleryQuery()
     {
         var parts = new List<string>(_gallerySelectedTags);
+        parts.AddRange(_galleryExcludedTags.Select(tag => $"-{tag}"));
         var advanced = GallerySearchBox.Text?.Trim();
         if (!string.IsNullOrWhiteSpace(advanced))
             parts.AddRange(advanced.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
@@ -252,6 +277,7 @@ public sealed partial class MainWindow : Window
             foreach (var item in _galleryPosts) item.Dispose();
             _galleryPosts.Clear();
             var mergedPosts = pages.SelectMany(page => page.Posts)
+                .Where(post => !GalleryPostTagFilter.IsExcludedByTags(post, _galleryExcludedTags))
                 .GroupBy(post => (post.SourceId, post.Id))
                 .Select(group => group.First())
                 .ToArray();
@@ -319,20 +345,34 @@ public sealed partial class MainWindow : Window
         }
     }
 
-    private void AddGalleryTag(string? rawTag)
+    private void AddGalleryTag(string? rawTag, bool negative = false)
     {
         var tag = rawTag?.Trim();
         if (string.IsNullOrWhiteSpace(tag)) return;
         tag = tag.Replace(' ', '_');
-        if (!_gallerySelectedTags.Contains(tag, StringComparer.OrdinalIgnoreCase)) _gallerySelectedTags.Add(tag);
-        GalleryTagInput.Text = string.Empty;
-        GalleryTagSuggestions.IsVisible = false;
+
+        var target = negative ? _galleryExcludedTags : _gallerySelectedTags;
+        var opposite = negative ? _gallerySelectedTags : _galleryExcludedTags;
+        opposite.RemoveAll(x => string.Equals(x, tag, StringComparison.OrdinalIgnoreCase));
+        if (!target.Contains(tag, StringComparer.OrdinalIgnoreCase)) target.Add(tag);
+
+        if (negative)
+        {
+            GalleryNegativeTagInput.Text = string.Empty;
+            GalleryNegativeTagSuggestions.IsVisible = false;
+        }
+        else
+        {
+            GalleryTagInput.Text = string.Empty;
+            GalleryTagSuggestions.IsVisible = false;
+        }
         RenderGallerySelectedTags();
     }
 
-    private void RemoveGalleryTag(string tag)
+    private void RemoveGalleryTag(string tag, bool negative = false)
     {
-        _gallerySelectedTags.RemoveAll(x => string.Equals(x, tag, StringComparison.OrdinalIgnoreCase));
+        var target = negative ? _galleryExcludedTags : _gallerySelectedTags;
+        target.RemoveAll(x => string.Equals(x, tag, StringComparison.OrdinalIgnoreCase));
         RenderGallerySelectedTags();
     }
 
@@ -341,26 +381,47 @@ public sealed partial class MainWindow : Window
         GallerySelectedTags.Children.Clear();
         foreach (var tag in _gallerySelectedTags.ToArray())
         {
-            var chip = new Button { Content = $"× {tag}", Padding = new Thickness(7, 3), Margin = new Thickness(2), MinHeight = 28, FontSize = 10 };
+            var chip = new Button { Content = $"+ {tag}  ×", Padding = new Thickness(7, 3), Margin = new Thickness(2), MinHeight = 28, FontSize = 10 };
             chip.Click += (_, _) => RemoveGalleryTag(tag);
             GallerySelectedTags.Children.Add(chip);
         }
+
+        GalleryNegativeSelectedTags.Children.Clear();
+        foreach (var tag in _galleryExcludedTags.ToArray())
+        {
+            var chip = new Button
+            {
+                Content = $"− {tag}  ×",
+                Padding = new Thickness(7, 3),
+                Margin = new Thickness(2),
+                MinHeight = 28,
+                FontSize = 10,
+                Background = new SolidColorBrush(Color.Parse("#4A292D")),
+                Foreground = new SolidColorBrush(Color.Parse("#F0B8B8"))
+            };
+            chip.Click += (_, _) => RemoveGalleryTag(tag, negative: true);
+            GalleryNegativeSelectedTags.Children.Add(chip);
+        }
     }
 
-    private async Task RefreshGalleryTagSuggestionsAsync()
+    private async Task RefreshGalleryTagSuggestionsAsync(bool negative = false)
     {
-        _galleryTagSuggestionCancellation?.Cancel();
+        var input = negative ? GalleryNegativeTagInput : GalleryTagInput;
+        var suggestionsList = negative ? GalleryNegativeTagSuggestions : GalleryTagSuggestions;
+        var previousCancellation = negative ? _galleryNegativeTagSuggestionCancellation : _galleryTagSuggestionCancellation;
+        previousCancellation?.Cancel();
 
-        var prefix = GalleryTagInput.Text?.Trim() ?? string.Empty;
+        var prefix = input.Text?.Trim() ?? string.Empty;
         if (prefix.Length < 2)
         {
-            GalleryTagSuggestions.IsVisible = false;
-            GalleryTagSuggestions.ItemsSource = null;
+            suggestionsList.IsVisible = false;
+            suggestionsList.ItemsSource = null;
             return;
         }
 
         var cancellation = new CancellationTokenSource();
-        _galleryTagSuggestionCancellation = cancellation;
+        if (negative) _galleryNegativeTagSuggestionCancellation = cancellation;
+        else _galleryTagSuggestionCancellation = cancellation;
         var token = cancellation.Token;
         try
         {
@@ -370,21 +431,23 @@ public sealed partial class MainWindow : Window
 
             var suggestions = await provider.SuggestTagsAsync(prefix, token);
             if (token.IsCancellationRequested ||
-                !string.Equals(GalleryTagInput.Text?.Trim(), prefix, StringComparison.Ordinal))
+                !string.Equals(input.Text?.Trim(), prefix, StringComparison.Ordinal))
                 return;
 
-            GalleryTagSuggestions.ItemsSource = suggestions;
-            GalleryTagSuggestions.IsVisible = suggestions.Count > 0;
+            suggestionsList.ItemsSource = suggestions;
+            suggestionsList.IsVisible = suggestions.Count > 0;
         }
         catch (OperationCanceledException) { }
         catch
         {
             if (!token.IsCancellationRequested)
-                GalleryTagSuggestions.IsVisible = false;
+                suggestionsList.IsVisible = false;
         }
         finally
         {
-            if (ReferenceEquals(_galleryTagSuggestionCancellation, cancellation))
+            if (negative && ReferenceEquals(_galleryNegativeTagSuggestionCancellation, cancellation))
+                _galleryNegativeTagSuggestionCancellation = null;
+            else if (!negative && ReferenceEquals(_galleryTagSuggestionCancellation, cancellation))
                 _galleryTagSuggestionCancellation = null;
             cancellation.Dispose();
         }
@@ -1192,6 +1255,30 @@ public sealed partial class MainWindow : Window
         }
     }
 
+    private void OpenRetouchWindow()
+    {
+        var selectedImage = ImageList.SelectedItem as ImageFile;
+        if (selectedImage is null && _index >= 0 && _index < _images.Count)
+            selectedImage = _images[_index];
+
+        if (selectedImage is null)
+        {
+            StatusLabel.Text = "Select an image in the local image library before opening Retouch";
+            return;
+        }
+
+        try
+        {
+            var imagePath = selectedImage.FullPath;
+            new RetouchWindow(imagePath).Show(this);
+            StatusLabel.Text = $"Retouch opened · {Path.GetFileName(imagePath)}";
+        }
+        catch (Exception ex)
+        {
+            StatusLabel.Text = $"Could not open Retouch: {ex.Message}";
+        }
+    }
+
     private void Navigate(int delta)
     {
         if (_images.Count == 0) return;
@@ -1298,6 +1385,8 @@ public sealed partial class MainWindow : Window
         PreviousButton.IsEnabled = _images.Count > 0 && _index > 0;
         SkipButton.IsEnabled = _images.Count > 0 && _index < _images.Count - 1;
         UndoButton.IsEnabled = _undo.Count > 0 && !_sortInProgress;
+        RetouchButton.IsEnabled = _images.Count > 0 && !_sortInProgress;
+        RetouchSelectedButton.IsEnabled = _images.Count > 0 && !_sortInProgress;
         DestinationButtons.IsEnabled = !_sortInProgress;
         ImageList.IsEnabled = !_sortInProgress;
         PreviousButton.IsEnabled &= !_sortInProgress;
@@ -1341,6 +1430,8 @@ public sealed partial class MainWindow : Window
         _galleryThumbnailCache.Clear();
         _galleryTagSuggestionCancellation?.Cancel();
         _galleryTagSuggestionCancellation?.Dispose();
+        _galleryNegativeTagSuggestionCancellation?.Cancel();
+        _galleryNegativeTagSuggestionCancellation?.Dispose();
         _danbooruProvider.Dispose();
         _gelbooruProvider.Dispose();
         _e621Provider.Dispose();

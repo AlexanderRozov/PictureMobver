@@ -27,7 +27,8 @@ public abstract class BooruGalleryProviderBase : IGalleryProgressSourceProvider,
         _client = client ?? new HttpClient(new SocketsHttpHandler
         {
             AutomaticDecompression = DecompressionMethods.All,
-            MaxConnectionsPerServer = 3,
+            // Parallel download lanes need connections; per-source lane limits live in the UI layer.
+            MaxConnectionsPerServer = 8,
             PooledConnectionLifetime = TimeSpan.FromMinutes(10),
             PooledConnectionIdleTimeout = TimeSpan.FromMinutes(2)
         }) { Timeout = TimeSpan.FromSeconds(45) };
@@ -132,11 +133,13 @@ public abstract class BooruGalleryProviderBase : IGalleryProgressSourceProvider,
         if (!extension.StartsWith(".", StringComparison.Ordinal)) extension = "." + extension;
         if (extension.Length is < 2 or > 12 || !extension[1..].All(char.IsAsciiLetterOrDigit))
             extension = ".jpg";
-        var destination = Path.Combine(destinationDirectory, $"{SourceId}_{post.Id}{extension}");
+        var sampleSuffix = post.IsSample ? GalleryFileNaming.SampleSuffix : string.Empty;
+        var destination = Path.Combine(destinationDirectory, $"{SourceId}_{post.Id}{sampleSuffix}{extension}");
         if (File.Exists(destination)) return destination;
         var temp = destination + "." + Guid.NewGuid().ToString("N") + ".part";
         var started = System.Diagnostics.Stopwatch.StartNew();
         long received = 0;
+        long lastReportMs = 0;
         try
         {
             await using var source = await OpenReadAsync(new Uri(post.FileUrl), cancellationToken);
@@ -149,14 +152,22 @@ public abstract class BooruGalleryProviderBase : IGalleryProgressSourceProvider,
                 {
                     await target.WriteAsync(buffer.AsMemory(0, read), cancellationToken);
                     received += read;
-                    var seconds = Math.Max(started.Elapsed.TotalSeconds, 0.001);
-                    progress?.Report(new GalleryDownloadProgress(received, post.FileSize, received / seconds, SourceId, post.Id));
+                    // At most ~10 reports per second: every 128 KB chunk would flood the UI thread.
+                    if (progress is not null && started.ElapsedMilliseconds - lastReportMs >= 100)
+                    {
+                        lastReportMs = started.ElapsedMilliseconds;
+                        progress.Report(new GalleryDownloadProgress(received, post.FileSize,
+                            received / Math.Max(started.Elapsed.TotalSeconds, 0.001), SourceId, post.Id));
+                    }
                 }
                 await target.FlushAsync(cancellationToken);
             }
             cancellationToken.ThrowIfCancellationRequested();
             if (received == 0)
                 throw new InvalidDataException($"Media host '{new Uri(post.FileUrl).Host}' returned an empty image response.");
+            // A short file is a truncated download: never keep it as if it were the original.
+            if (!post.IsSample && post.FileSize is > 0 && received < post.FileSize)
+                throw new InvalidDataException($"Incomplete download: received {received:N0} of {post.FileSize:N0} bytes.");
             if (File.Exists(destination)) File.Delete(temp);
             else File.Move(temp, destination);
             progress?.Report(new GalleryDownloadProgress(received, post.FileSize ?? received, received / Math.Max(started.Elapsed.TotalSeconds, 0.001), SourceId, post.Id, true));
@@ -366,9 +377,12 @@ public class GelbooruGalleryProvider : BooruGalleryProviderBase
         }
         catch (HttpRequestException ex) when (ex.StatusCode == HttpStatusCode.NotFound)
         {
-            // DAPI exposes sample_url separately from preview_url. If the original file
-            // has disappeared, try that full-size sample before making another request
-            // to the post page or retrying the same 404 URL.
+            // 1) The original, resolved from the post page. Always tried before any sample.
+            var original = await TryDownloadOriginalFromPostPageAsync(post, destinationDirectory, progress, cancellationToken);
+            if (original is not null) return original;
+
+            // 2) Last resort: the sample (a smaller image). It is stored as "..._sample.ext" and reported as
+            //    reduced quality, never passed off as the original.
             if (!string.IsNullOrWhiteSpace(post.SampleUrl) &&
                 Uri.TryCreate(post.SampleUrl, UriKind.Absolute, out var sampleUri) &&
                 sampleUri.Scheme == Uri.UriSchemeHttps &&
@@ -379,7 +393,8 @@ public class GelbooruGalleryProvider : BooruGalleryProviderBase
                     FileUrl = sampleUri.AbsoluteUri,
                     FileExtension = Path.GetExtension(sampleUri.AbsolutePath) is { Length: > 1 } sampleExtension
                         ? sampleExtension
-                        : post.FileExtension
+                        : post.FileExtension,
+                    IsSample = true
                 };
                 try
                 {
@@ -388,78 +403,89 @@ public class GelbooruGalleryProvider : BooruGalleryProviderBase
                 }
                 catch (HttpRequestException sampleError) when (sampleError.StatusCode == HttpStatusCode.NotFound)
                 {
-                    // Sample is also gone; continue with the post-page URL resolver below.
-                }
-            }
-
-            // HTML search results expose thumbnails, not a guaranteed original extension.
-            // Resolve the actual original link from the post page before marking the item unavailable.
-            var detailHtml = await GetTextAsync(
-                $"index.php?page=post&s=view&id={post.Id}", cancellationToken);
-            // Depending on the Gelbooru theme, the original URL is either the href
-            // of <a id="image"> or the src/data-src of <img id="image">.
-            var imageElement = System.Text.RegularExpressions.Regex.Match(detailHtml,
-                """<(?:a|img)\b(?=[^>]*\bid=["']image["'])[^>]*>""",
-                System.Text.RegularExpressions.RegexOptions.IgnoreCase);
-            if (!imageElement.Success)
-                throw new HttpRequestException(
-                    $"Gelbooru post #{post.Id} returned 404 and its detail page contains no original image element.",
-                    null, HttpStatusCode.NotFound);
-
-            var imageElements = new List<string> { imageElement.Value };
-            if (imageElement.Value.StartsWith("<a", StringComparison.OrdinalIgnoreCase))
-            {
-                var imageContainer = System.Text.RegularExpressions.Regex.Match(detailHtml,
-                    """<a\b(?=[^>]*\bid=["']image["'])[^>]*>.*?</a>""",
-                    System.Text.RegularExpressions.RegexOptions.IgnoreCase |
-                    System.Text.RegularExpressions.RegexOptions.Singleline);
-                if (imageContainer.Success)
-                {
-                    var nestedImage = System.Text.RegularExpressions.Regex.Match(imageContainer.Value,
-                        """<img\b[^>]*>""",
-                        System.Text.RegularExpressions.RegexOptions.IgnoreCase);
-                    if (nestedImage.Success) imageElements.Add(nestedImage.Value);
-                }
-            }
-
-            var urlAttributes = new[] { "href", "src", "data-src", "data-original" };
-            foreach (var element in imageElements)
-            foreach (var attribute in urlAttributes)
-            {
-                var value = System.Text.RegularExpressions.Regex.Match(element,
-                    $@"{attribute}\s*=\s*[""'](?<url>[^""']+)[""']",
-                    System.Text.RegularExpressions.RegexOptions.IgnoreCase);
-                if (!value.Success) continue;
-
-                var originalUrl = System.Net.WebUtility.HtmlDecode(value.Groups["url"].Value);
-                if (!Uri.TryCreate(BaseUri, originalUrl, out var originalUri) ||
-                    originalUri.Scheme != Uri.UriSchemeHttps ||
-                    string.Equals(originalUri.AbsoluteUri, post.FileUrl, StringComparison.OrdinalIgnoreCase))
-                    continue;
-
-                var correctedPost = post with
-                {
-                    FileUrl = originalUri.AbsoluteUri,
-                    FileExtension = Path.GetExtension(originalUri.AbsolutePath) is { Length: > 1 } extension
-                        ? extension
-                        : post.FileExtension
-                };
-
-                try
-                {
-                    return await base.DownloadWithProgressAsync(
-                        correctedPost, destinationDirectory, progress, cancellationToken);
-                }
-                catch (HttpRequestException retryError) when (retryError.StatusCode == HttpStatusCode.NotFound)
-                {
-                    // Try another URL attribute; some themes expose a stale href but a valid image src.
+                    // The sample is gone as well.
                 }
             }
 
             throw new HttpRequestException(
-                $"Gelbooru post #{post.Id}: both the indexed file URL and original-image URLs from the post page returned 404. Indexed URL: {post.FileUrl}",
+                $"Gelbooru post #{post.Id}: the original (from the post page) and the sample both returned 404. Indexed URL: {post.FileUrl}",
                 null, HttpStatusCode.NotFound);
         }
+    }
+
+    /// <summary>
+    /// The HTML search results only expose thumbnails, so the indexed file URL can have a wrong extension.
+    /// The post page names the real original; returns null when it cannot be resolved or also gives 404.
+    /// </summary>
+    private async Task<string?> TryDownloadOriginalFromPostPageAsync(
+        GalleryPost post,
+        string destinationDirectory,
+        IProgress<GalleryDownloadProgress>? progress,
+        CancellationToken cancellationToken)
+    {
+        // HTML search results expose thumbnails, not a guaranteed original extension.
+        // Resolve the actual original link from the post page before marking the item unavailable.
+        var detailHtml = await GetTextAsync(
+            $"index.php?page=post&s=view&id={post.Id}", cancellationToken);
+        // Depending on the Gelbooru theme, the original URL is either the href
+        // of <a id="image"> or the src/data-src of <img id="image">.
+        var imageElement = System.Text.RegularExpressions.Regex.Match(detailHtml,
+            """<(?:a|img)\b(?=[^>]*\bid=["']image["'])[^>]*>""",
+            System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+        if (!imageElement.Success)
+            return null;
+
+        var imageElements = new List<string> { imageElement.Value };
+        if (imageElement.Value.StartsWith("<a", StringComparison.OrdinalIgnoreCase))
+        {
+            var imageContainer = System.Text.RegularExpressions.Regex.Match(detailHtml,
+                """<a\b(?=[^>]*\bid=["']image["'])[^>]*>.*?</a>""",
+                System.Text.RegularExpressions.RegexOptions.IgnoreCase |
+                System.Text.RegularExpressions.RegexOptions.Singleline);
+            if (imageContainer.Success)
+            {
+                var nestedImage = System.Text.RegularExpressions.Regex.Match(imageContainer.Value,
+                    """<img\b[^>]*>""",
+                    System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+                if (nestedImage.Success) imageElements.Add(nestedImage.Value);
+            }
+        }
+
+        var urlAttributes = new[] { "href", "src", "data-src", "data-original" };
+        foreach (var element in imageElements)
+        foreach (var attribute in urlAttributes)
+        {
+            var value = System.Text.RegularExpressions.Regex.Match(element,
+                $@"{attribute}\s*=\s*[""'](?<url>[^""']+)[""']",
+                System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+            if (!value.Success) continue;
+
+            var originalUrl = System.Net.WebUtility.HtmlDecode(value.Groups["url"].Value);
+            if (!Uri.TryCreate(BaseUri, originalUrl, out var originalUri) ||
+                originalUri.Scheme != Uri.UriSchemeHttps ||
+                string.Equals(originalUri.AbsoluteUri, post.FileUrl, StringComparison.OrdinalIgnoreCase))
+                continue;
+
+            var correctedPost = post with
+            {
+                FileUrl = originalUri.AbsoluteUri,
+                FileExtension = Path.GetExtension(originalUri.AbsolutePath) is { Length: > 1 } extension
+                    ? extension
+                    : post.FileExtension
+            };
+
+            try
+            {
+                return await base.DownloadWithProgressAsync(
+                    correctedPost, destinationDirectory, progress, cancellationToken);
+            }
+            catch (HttpRequestException retryError) when (retryError.StatusCode == HttpStatusCode.NotFound)
+            {
+                // Try another URL attribute; some themes expose a stale href but a valid image src.
+            }
+        }
+
+        return null;
     }
 
     private GallerySearchPage ParseJsonPosts(JsonElement root, int page, int requestedLimit)

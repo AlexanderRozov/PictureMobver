@@ -886,6 +886,106 @@ public sealed class GalleryBrowserTests
         }
     }
 
+    [Fact]
+    public async Task GelbooruProvider_PassesNegativeTagsToDapiSearch()
+    {
+        string? requestedQuery = null;
+        using var client = new HttpClient(new StubHandler(request =>
+        {
+            requestedQuery = Uri.UnescapeDataString(request.RequestUri!.Query);
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent("""{"post":[]}""", Encoding.UTF8, "application/json")
+            };
+        }));
+        using var provider = new GelbooruGalleryProvider(client);
+
+        await provider.SearchAsync(new GallerySearchRequest("cat -watermark", PageSize: 10));
+
+        Assert.Contains("tags=cat -watermark", requestedQuery);
+    }
+
+    [Fact]
+    public async Task Rule34Provider_PassesNegativeTagsToAuthenticatedDapiSearch()
+    {
+        string? requestedQuery = null;
+        using var client = new HttpClient(new StubHandler(request =>
+        {
+            requestedQuery = Uri.UnescapeDataString(request.RequestUri!.Query);
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent("""{"post":[]}""", Encoding.UTF8, "application/json")
+            };
+        }));
+        using var provider = new Rule34GalleryProvider(client);
+        provider.SetCredentials("test-api-key", "12345");
+
+        await provider.SearchAsync(new GallerySearchRequest("cat -watermark", PageSize: 10));
+
+        Assert.Contains("tags=cat -watermark", requestedQuery);
+        Assert.Contains("api_key=test-api-key", requestedQuery);
+    }
+
+    [Fact]
+    public async Task E621Provider_PassesNegativeTagsToSearchAndCountRequests()
+    {
+        var requestedQueries = new List<string>();
+        using var client = new HttpClient(new StubHandler(request =>
+        {
+            requestedQueries.Add(Uri.UnescapeDataString(request.RequestUri!.Query));
+            var json = request.RequestUri!.AbsolutePath.EndsWith("/posts/count.json", StringComparison.Ordinal)
+                ? """{"counts":{"posts":0}}"""
+                : """{"posts":[]}""";
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(json, Encoding.UTF8, "application/json")
+            };
+        }));
+        using var provider = new E621GalleryProvider(client);
+
+        await provider.SearchAsync(new GallerySearchRequest("wolf -watermark", PageSize: 10));
+
+        Assert.Contains(requestedQueries, query => query.Contains("tags=wolf -watermark", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task YandereProvider_PassesNegativeTagsToSearchRequest()
+    {
+        string? requestedQuery = null;
+        using var client = new HttpClient(new StubHandler(request =>
+        {
+            requestedQuery = Uri.UnescapeDataString(request.RequestUri!.Query);
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent("[]", Encoding.UTF8, "application/json")
+            };
+        }));
+        using var provider = new YandereGalleryProvider(client);
+
+        await provider.SearchAsync(new GallerySearchRequest("landscape -watermark", PageSize: 10));
+
+        Assert.Contains("tags=landscape -watermark", requestedQuery);
+    }
+
+    [Fact]
+    public async Task EHentaiProvider_PassesNegativeTermsToGallerySearch()
+    {
+        string? requestedQuery = null;
+        using var client = new HttpClient(new StubHandler(request =>
+        {
+            requestedQuery = Uri.UnescapeDataString(request.RequestUri!.Query);
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent("<html><body></body></html>", Encoding.UTF8, "text/html")
+            };
+        }));
+        using var provider = new EHentaiGalleryProvider(client);
+
+        await provider.SearchAsync(new GallerySearchRequest("landscape -watermark", PageSize: 10));
+
+        Assert.Contains("f_search=landscape -watermark", requestedQuery);
+    }
+
     private sealed class TransientGalleryProvider : IGallerySourceProvider
     {
         public string SourceId => "gelbooru";

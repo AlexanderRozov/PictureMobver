@@ -1,3 +1,4 @@
+using System.Collections.ObjectModel;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Avalonia.Controls;
@@ -13,6 +14,7 @@ internal sealed class GalleryDownloadAllSettings
     public string? Destination { get; set; }
     public string? Rule34ApiKey { get; set; }
     public string? Rule34UserId { get; set; }
+    public int Lanes { get; set; } = 3;
     public GalleryDownloadAllSession? Session { get; set; }
 }
 
@@ -51,6 +53,8 @@ public sealed partial class MainWindow
     private bool _downloadAllRunning;
     private bool _downloadAllNavigating;
     private bool _stopDownloadAllRequested;
+    private readonly ObservableCollection<DownloadLane> _downloadLanes = [];
+    private const int MaxDownloadLanes = 4;
 
     private enum NextPageResult { Loaded, End, Failed }
 
@@ -80,10 +84,23 @@ public sealed partial class MainWindow
         }
 
         _rule34Provider.SetCredentials(_downloadAllSettings.Rule34ApiKey, _downloadAllSettings.Rule34UserId);
+        GalleryDownloadLanesList.ItemsSource = _downloadLanes;
+        GalleryDownloadLanesSlider.Value = Math.Clamp(_downloadAllSettings.Lanes, 1, MaxDownloadLanes);
+        UpdateDownloadLanesLabel();
+        GalleryDownloadLanesSlider.ValueChanged += (_, _) =>
+        {
+            UpdateDownloadLanesLabel();
+            _downloadAllSettings.Lanes = (int)GalleryDownloadLanesSlider.Value;
+            SaveDownloadAllSettings();
+        };
         UpdateDownloadAllButton();
         if (_downloadAllSettings.Session is { Active: true } session)
             GalleryStatusLabel.Text = $"An unfinished Download all was found (page {session.Page}). Press Resume download all to continue.";
     }
+
+    private void UpdateDownloadLanesLabel() =>
+        GalleryDownloadLanesLabel.Text =
+            $"Parallel downloads: {(int)GalleryDownloadLanesSlider.Value} (each lane has its own selector and progress bar; applies from the next page)";
 
     private void SaveDownloadAllSettings()
     {
@@ -291,7 +308,13 @@ public sealed partial class MainWindow
         var attemptedTotal = 0;
         var downloadedTotal = 0;
         var failedTotal = 0;
+        var skippedTotal = 0;
+        var reducedTotal = 0;
         var finished = false;
+        string Totals() => $"{downloadedTotal:N0} downloaded" +
+            (skippedTotal > 0 ? $" · {skippedTotal:N0} already on disk" : string.Empty) +
+            (reducedTotal > 0 ? $" · {reducedTotal:N0} sample only" : string.Empty) +
+            $" · {failedTotal:N0} failed";
         try
         {
             while (!token.IsCancellationRequested)
@@ -310,14 +333,16 @@ public sealed partial class MainWindow
                     if (items.Length > remaining) items = items[..remaining];
                 }
 
-                var (downloaded, failed) = await DownloadPageAsync(items, page, token);
+                var pageResult = await DownloadPageAsync(items, page, token);
                 attemptedTotal += items.Length;
-                downloadedTotal += downloaded;
-                failedTotal += failed;
+                downloadedTotal += pageResult.Downloaded;
+                skippedTotal += pageResult.Skipped;
+                reducedTotal += pageResult.Reduced;
+                failedTotal += pageResult.Failed;
 
                 completedPages++;
                 GalleryDownloadAllProgressLabel.Text =
-                    $"Page {page} completed · {downloadedTotal:N0} downloaded · {failedTotal:N0} failed · {attemptedTotal:N0} attempted";
+                    $"Page {page} completed · {Totals()} · {attemptedTotal:N0} images";
                 GalleryDownloadAllProgressBar.Value = 100;
                 if (!_galleryHasMore || (pageLimit > 0 && completedPages >= pageLimit) ||
                     (imageLimit > 0 && attemptedTotal >= imageLimit))
@@ -352,7 +377,7 @@ public sealed partial class MainWindow
             if (finished)
             {
                 GalleryDownloadAllProgressLabel.Text =
-                    $"Finished · {downloadedTotal:N0} downloaded · {failedTotal:N0} failed · {completedPages:N0} pages";
+                    $"Finished · {Totals()} · {completedPages:N0} pages";
                 GalleryStatusLabel.Text = $"Download all finished · {downloadedTotal} downloaded" +
                     (failedTotal > 0 ? $" · {failedTotal} not downloaded (see download-all-failed.log)" : string.Empty);
             }
@@ -365,7 +390,7 @@ public sealed partial class MainWindow
             else if (token.IsCancellationRequested)
             {
                 GalleryDownloadAllProgressLabel.Text =
-                    $"Paused on page {_galleryPage} · {downloadedTotal:N0} downloaded · {failedTotal:N0} failed";
+                    $"Paused on page {_galleryPage} · {Totals()}";
                 GalleryStatusLabel.Text = $"Download all paused on page {_galleryPage} · {downloadedTotal} downloaded" +
                     (failedTotal > 0 ? $" · {failedTotal} not downloaded" : string.Empty) +
                     ". Press Resume download all to continue.";
@@ -392,65 +417,232 @@ public sealed partial class MainWindow
         }
     }
 
-    /// <summary>One image after another: select it, download it (5 attempts), mark it red if it failed.</summary>
-    private async Task<(int Downloaded, int Failed)> DownloadPageAsync(
-        GalleryPostPreview[] items, int page, CancellationToken token)
+    // ---- parallel lanes ----------------------------------------------------------------------------
+
+    private sealed record PageDownloadResult(int Downloaded, int Skipped, int Reduced, int Failed);
+
+    private sealed class PageDownloadState
     {
-        var downloaded = 0;
-        var failed = 0;
+        public int Cursor = -1;
+        public int AllowedLanes;
+        public long LastBackOffTick;
+        public int Total;
+        public int Downloaded;
+        public int Skipped;
+        public int Reduced;
+        public int Failed;
+        public int Completed => Downloaded + Skipped + Reduced + Failed;
+    }
+
+    // How many lanes one source tolerates at the same time (politeness; adaptive back-off lowers it further).
+    private static int LaneLimit(string sourceId) => sourceId.ToLowerInvariant() switch
+    {
+        "danbooru" => 4,
+        "gelbooru" => 3,
+        "yandere" => 3,
+        "rule34" => 2,
+        "e621" => 2,
+        "e-hentai" => 1,
+        _ => 2
+    };
+
+    private static bool IsThrottlingError(string? error) =>
+        error is not null &&
+        (error.Contains("429", StringComparison.Ordinal) ||
+         error.Contains("503", StringComparison.Ordinal) ||
+         error.Contains("Too Many Requests", StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>Names of files already in the folder ("danbooru_123"), read once per page without any network.</summary>
+    private static HashSet<string> FindExistingDownloads(string directory)
+    {
+        var stems = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        try
+        {
+            foreach (var path in Directory.EnumerateFiles(directory))
+                stems.Add(Path.GetFileNameWithoutExtension(path));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        return stems;
+    }
+
+    private void ShowPageProgress(int page, PageDownloadState state, int lanes)
+    {
         GalleryDownloadAllProgressBar.IsIndeterminate = false;
-        GalleryDownloadAllProgressBar.Value = 0;
+        GalleryDownloadAllProgressBar.Value = state.Total == 0 ? 0 : state.Completed * 100d / state.Total;
+        var text = $"Page {page} · {state.Completed}/{state.Total} · {state.Downloaded} new" +
+            (state.Skipped > 0 ? $" · {state.Skipped} already on disk" : string.Empty) +
+            (state.Reduced > 0 ? $" · {state.Reduced} sample only" : string.Empty) +
+            (state.Failed > 0 ? $" · {state.Failed} failed" : string.Empty) +
+            $" · {Math.Min(lanes, state.AllowedLanes)} lane(s)";
+        GalleryDownloadAllProgressLabel.Text = text;
+        GalleryStatusLabel.Text = "Download all · " + text;
+    }
+
+    /// <summary>
+    /// Downloads one page with several lanes. Every lane takes the next free image in page order, so the page
+    /// is still covered front to back; the page is a barrier: the caller only turns to the next page after
+    /// every lane has finished, which keeps page navigation exactly as it was.
+    /// </summary>
+    private async Task<PageDownloadResult> DownloadPageAsync(GalleryPostPreview[] items, int page, CancellationToken token)
+    {
+        var destination = _galleryDestination!;
+        var existing = await Task.Run(() => FindExistingDownloads(destination), token);
+        var state = new PageDownloadState { Total = items.Length };
+        var pending = new List<int>(items.Length);
         for (var i = 0; i < items.Length; i++)
         {
-            token.ThrowIfCancellationRequested();
-            var item = items[i];
-            GalleryResultsList.SelectedIndex = i;
-            GalleryResultsList.ScrollIntoView(i);
-
-            var label = $"Download all · page {page} · image {i + 1}/{items.Length} · {item.Post.SourceId} #{item.Post.Id}";
-            GalleryStatusLabel.Text = label;
-            GalleryDownloadAllProgressLabel.Text = $"{label} · {downloaded} downloaded · {failed} failed";
-            var attempts = new Progress<PostDownloadAttempt>(attempt =>
+            if (existing.Contains($"{items[i].Post.SourceId}_{items[i].Post.Id}"))
             {
-                var attemptText = attempt.Attempt == 1
-                    ? label
-                    : $"{label} · attempt {attempt.Attempt}/{attempt.MaxAttempts} · {attempt.PreviousError}";
-                GalleryStatusLabel.Text = attemptText;
-                GalleryDownloadAllProgressLabel.Text = attemptText;
-            });
-
-            var transferProgress = new Progress<GalleryDownloadProgress>(value =>
-            {
-                var totalBytes = value.TotalBytes.GetValueOrDefault();
-                GalleryDownloadAllProgressBar.IsIndeterminate = totalBytes <= 0;
-                if (totalBytes > 0)
-                    GalleryDownloadAllProgressBar.Value = Math.Clamp(value.BytesReceived * 100d / totalBytes, 0d, 100d);
-                GalleryDownloadAllProgressLabel.Text = totalBytes > 0
-                    ? $"{label} · {FormatByteCount(value.BytesReceived)} / {FormatByteCount(totalBytes)} · {FormatTransferRate(value.BytesPerSecond)}"
-                    : $"{label} · {FormatByteCount(value.BytesReceived)} · {FormatTransferRate(value.BytesPerSecond)}";
-            });
-
-            var result = await _postDownloader.DownloadAsync(
-                _galleryProviders.GetRequired(item.Post.SourceId), item.Post, _galleryDestination!, attempts, token, transferProgress);
-
-            item.DownloadFailed = !result.Succeeded;
-            item.DownloadError = result.Error;
-            if (result.Succeeded)
-            {
-                downloaded++;
+                items[i].SetDownloadState(GalleryDownloadState.Done, message: "Already downloaded");
+                state.Skipped++;
             }
             else
             {
-                failed++;
-                AppendDownloadFailure(page, item.Post, result.Error);
+                pending.Add(i);
             }
-
-            GalleryDownloadAllProgressBar.Value = (i + 1) * 100d / Math.Max(1, items.Length);
-            GalleryDownloadAllProgressLabel.Text =
-                $"Page {page} · image {i + 1}/{items.Length} · {downloaded} downloaded · {failed} failed";
         }
 
-        return (downloaded, failed);
+        if (pending.Count == 0)
+        {
+            _downloadLanes.Clear();
+            ShowPageProgress(page, state, 0);
+            return new PageDownloadResult(0, state.Skipped, 0, 0);
+        }
+
+        var gates = items.Select(x => x.Post.SourceId).Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(id => id, id => new SemaphoreSlim(LaneLimit(id)), StringComparer.OrdinalIgnoreCase);
+        var configured = Math.Clamp((int)GalleryDownloadLanesSlider.Value, 1, MaxDownloadLanes);
+        var laneCount = Math.Max(1, Math.Min(Math.Min(configured, pending.Count), gates.Keys.Select(LaneLimit).Max()));
+        state.AllowedLanes = laneCount;
+
+        _downloadLanes.Clear();
+        for (var number = 1; number <= laneCount; number++) _downloadLanes.Add(new DownloadLane(number));
+        ShowPageProgress(page, state, laneCount);
+
+        try
+        {
+            await Task.WhenAll(_downloadLanes.ToArray()
+                .Select(lane => RunDownloadLaneAsync(lane, items, pending, page, state, gates, laneCount, token)));
+        }
+        finally
+        {
+            foreach (var gate in gates.Values) gate.Dispose();
+            foreach (var lane in _downloadLanes) lane.SetIdle();
+        }
+
+        return new PageDownloadResult(state.Downloaded, state.Skipped, state.Reduced, state.Failed);
+    }
+
+    private async Task RunDownloadLaneAsync(
+        DownloadLane lane, GalleryPostPreview[] items, List<int> pending, int page, PageDownloadState state,
+        Dictionary<string, SemaphoreSlim> gates, int laneCount, CancellationToken token)
+    {
+        while (!token.IsCancellationRequested)
+        {
+            if (lane.Number > Volatile.Read(ref state.AllowedLanes))
+            {
+                lane.SetIdle("slowed down: the site asked to back off");
+                return;
+            }
+
+            var next = Interlocked.Increment(ref state.Cursor);
+            if (next >= pending.Count)
+            {
+                lane.SetIdle("done");
+                return;
+            }
+
+            var index = pending[next];
+            var gate = gates[items[index].Post.SourceId];
+            await gate.WaitAsync(token);
+            try { await DownloadLaneItemAsync(lane, items[index], index, page, state, laneCount, token); }
+            finally { gate.Release(); }
+        }
+
+        token.ThrowIfCancellationRequested();
+    }
+
+    private async Task DownloadLaneItemAsync(
+        DownloadLane lane, GalleryPostPreview item, int index, int page, PageDownloadState state, int laneCount,
+        CancellationToken token)
+    {
+        var post = item.Post;
+        item.SetDownloadState(GalleryDownloadState.Active, lane.Number);
+        if (lane.Number == 1)
+        {
+            // Only lane 1 drives the real selection (and thus the large preview); the others use tile markers.
+            GalleryResultsList.SelectedIndex = index;
+            GalleryResultsList.ScrollIntoView(index);
+        }
+
+        var label = $"{lane.Number} · {post.SourceId} #{post.Id}";
+        lane.Begin(label);
+        var attempts = new Progress<PostDownloadAttempt>(attempt =>
+            lane.Title = attempt.Attempt == 1
+                ? label
+                : $"{label} · attempt {attempt.Attempt}/{attempt.MaxAttempts} · {attempt.PreviousError}");
+        var transfer = new Progress<GalleryDownloadProgress>(value =>
+        {
+            var total = value.TotalBytes.GetValueOrDefault();
+            lane.IsIndeterminate = total <= 0;
+            if (total > 0) lane.Progress = Math.Clamp(value.BytesReceived * 100d / total, 0d, 100d);
+            lane.Title = total > 0
+                ? $"{label} · {FormatByteCount(value.BytesReceived)} / {FormatByteCount(total)} · {FormatTransferRate(value.BytesPerSecond)}"
+                : $"{label} · {FormatByteCount(value.BytesReceived)} · {FormatTransferRate(value.BytesPerSecond)}";
+        });
+
+        PostDownloadResult result;
+        try
+        {
+            var provider = _galleryProviders.GetRequired(post.SourceId);
+            var destination = _galleryDestination!;
+            // Off the UI thread: otherwise every await inside the provider hops through the dispatcher.
+            result = await Task.Run(
+                () => _postDownloader.DownloadAsync(provider, post, destination, attempts, token, transfer), token);
+        }
+        catch (OperationCanceledException)
+        {
+            item.SetDownloadState(GalleryDownloadState.None);
+            lane.SetIdle("paused");
+            throw;
+        }
+        catch (Exception ex)
+        {
+            result = new PostDownloadResult(false, null, 0, ex.Message);
+        }
+
+        if (!result.Succeeded)
+        {
+            state.Failed++;
+            item.SetDownloadState(GalleryDownloadState.Failed, message: result.Error);
+            AppendDownloadFailure(page, post, result.Error);
+            if (IsThrottlingError(result.Error)) BackOffLanes(state);
+        }
+        else if (result.IsReducedQuality)
+        {
+            state.Reduced++;
+            const string note = "the original is unavailable (404); a smaller sample was saved instead";
+            item.SetDownloadState(GalleryDownloadState.ReducedQuality, message: note);
+            AppendDownloadFailure(page, post, note);
+        }
+        else
+        {
+            state.Downloaded++;
+            item.SetDownloadState(GalleryDownloadState.Done);
+        }
+
+        lane.Progress = 100;
+        lane.IsIndeterminate = false;
+        ShowPageProgress(page, state, laneCount);
+    }
+
+    // The site pushed back (429/503): retire one lane for the rest of the page, at most once every 5 seconds.
+    private static void BackOffLanes(PageDownloadState state)
+    {
+        var now = Environment.TickCount64;
+        if (now - state.LastBackOffTick < 5000) return;
+        state.LastBackOffTick = now;
+        if (state.AllowedLanes > 1) state.AllowedLanes--;
     }
 
     private async Task<NextPageResult> GoToNextPageAsync(int currentPage, CancellationToken token)
