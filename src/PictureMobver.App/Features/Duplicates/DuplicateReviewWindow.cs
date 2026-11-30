@@ -3,6 +3,7 @@ using Avalonia.Controls;
 using Avalonia.Media.Imaging;
 using Microsoft.VisualBasic.FileIO;
 using PictureMobver.Core.Duplicates;
+using PictureMobver.Infrastructure.Duplicates;
 using SkiaSharp;
 
 namespace PictureMobver.App.Features.Duplicates;
@@ -119,12 +120,15 @@ public sealed class DuplicateReviewWindow : Window
             using var decoded = SKBitmap.Decode(path);
             if (decoded is null)
                 throw new InvalidDataException("Unsupported image.");
+            using var codec = SKCodec.Create(path);
+            using var oriented = ImageFileHasher.ApplyOrientation(
+                decoded, codec?.EncodedOrigin ?? SKEncodedOrigin.TopLeft);
 
             var maxDimension = 220;
-            var scale = Math.Min(1d, (double)maxDimension / Math.Max(decoded.Width, decoded.Height));
-            var width = Math.Max(1, (int)Math.Round(decoded.Width * scale));
-            var height = Math.Max(1, (int)Math.Round(decoded.Height * scale));
-            using var thumbnail = decoded.Resize(
+            var scale = Math.Min(1d, (double)maxDimension / Math.Max(oriented.Width, oriented.Height));
+            var width = Math.Max(1, (int)Math.Round(oriented.Width * scale));
+            var height = Math.Max(1, (int)Math.Round(oriented.Height * scale));
+            using var thumbnail = oriented.Resize(
                 new SKImageInfo(width, height, SKColorType.Bgra8888, SKAlphaType.Premul),
                 new SKSamplingOptions(SKFilterMode.Linear, SKMipmapMode.Linear));
             if (thumbnail is null)
