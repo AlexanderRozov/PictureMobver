@@ -129,9 +129,11 @@ public sealed partial class MainWindow : Window
         GalleryTagInput.TextChanged += async (_, _) => await RefreshGalleryTagSuggestionsAsync();
         // Selection can change when async suggestions are refreshed. Do not mutate
         // the input from SelectionChanged: only an explicit user action adds a tag.
-        GalleryTagSuggestions.DoubleTapped += (_, _) =>
+        GalleryTagSuggestions.PointerReleased += (_, e) =>
         {
-            if (GalleryTagSuggestions.SelectedItem is string tag) AddGalleryTag(tag);
+            if (e.GetCurrentPoint(GalleryTagSuggestions).Properties.IsLeftButtonPressed == false &&
+                GalleryTagSuggestions.SelectedItem is string tag)
+                AddGalleryTag(tag);
         };
         GalleryTagSuggestions.KeyDown += (_, e) =>
         {
@@ -148,9 +150,11 @@ public sealed partial class MainWindow : Window
             if (e.Key == Key.Enter) { e.Handled = true; AddGalleryTag(GalleryNegativeTagInput.Text, negative: true); }
         };
         GalleryNegativeTagInput.TextChanged += async (_, _) => await RefreshGalleryTagSuggestionsAsync(negative: true);
-        GalleryNegativeTagSuggestions.DoubleTapped += (_, _) =>
+        GalleryNegativeTagSuggestions.PointerReleased += (_, e) =>
         {
-            if (GalleryNegativeTagSuggestions.SelectedItem is string tag) AddGalleryTag(tag, negative: true);
+            if (e.GetCurrentPoint(GalleryNegativeTagSuggestions).Properties.IsLeftButtonPressed == false &&
+                GalleryNegativeTagSuggestions.SelectedItem is string tag)
+                AddGalleryTag(tag, negative: true);
         };
         GalleryNegativeTagSuggestions.KeyDown += (_, e) =>
         {
@@ -1403,6 +1407,9 @@ public sealed partial class MainWindow : Window
         if (SearchBox.IsKeyboardFocusWithin ||
             ModeComboBox.IsKeyboardFocusWithin ||
             GalleryTagInput.IsKeyboardFocusWithin ||
+            GalleryNegativeTagInput.IsKeyboardFocusWithin ||
+            GalleryTagSuggestions.IsKeyboardFocusWithin ||
+            GalleryNegativeTagSuggestions.IsKeyboardFocusWithin ||
             GallerySearchBox.IsKeyboardFocusWithin ||
             GalleryDownloadStartPageInput.IsKeyboardFocusWithin ||
             GalleryDownloadImageLimitInput.IsKeyboardFocusWithin ||
