@@ -461,7 +461,7 @@ public sealed partial class MainWindow
         var stems = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         try
         {
-            foreach (var path in Directory.EnumerateFiles(directory))
+            foreach (var path in Directory.EnumerateFileSystemEntries(directory))
                 stems.Add(Path.GetFileNameWithoutExtension(path));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
@@ -494,7 +494,9 @@ public sealed partial class MainWindow
         var pending = new List<int>(items.Length);
         for (var i = 0; i < items.Length; i++)
         {
-            if (existing.Contains($"{items[i].Post.SourceId}_{items[i].Post.Id}"))
+            var postStem = $"{items[i].Post.SourceId}_{items[i].Post.Id}";
+            if (existing.Contains(postStem) ||
+                existing.Contains(postStem + GalleryFileNaming.SampleSuffix))
             {
                 items[i].SetDownloadState(GalleryDownloadState.Done, message: "Already downloaded");
                 state.Skipped++;
