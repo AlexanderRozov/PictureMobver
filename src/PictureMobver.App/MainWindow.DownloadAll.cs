@@ -40,7 +40,6 @@ internal sealed partial class GalleryDownloadAllJsonContext : JsonSerializerCont
 /// </summary>
 public sealed partial class MainWindow
 {
-    private const double DownloadAllPreviewFraction = 1.0;
     private const int DownloadAllPageAttempts = 5;
 
     private static readonly string DownloadAllSettingsPath = Path.Combine(
