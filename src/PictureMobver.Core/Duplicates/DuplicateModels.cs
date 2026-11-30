@@ -55,7 +55,9 @@ public sealed record DuplicateScanResult(
     IReadOnlyList<DuplicateFileRecord> Files,
     IReadOnlyList<DuplicateGroup> ExactGroups,
     IReadOnlyList<DuplicateGroup> VisualGroups,
-    IReadOnlyList<DuplicateScanError> Errors)
+    IReadOnlyList<DuplicateScanError> Errors,
+    int PHashDistanceThreshold = 8,
+    int DHashDistanceThreshold = 10)
 {
     public int DuplicateGroupCount => ExactGroups.Count + VisualGroups.Count;
     public int DuplicateFileCount => ExactGroups.Sum(group => group.Files.Count) +
