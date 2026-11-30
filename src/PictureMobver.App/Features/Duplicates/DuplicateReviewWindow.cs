@@ -17,10 +17,12 @@ public sealed class DuplicateReviewWindow : Window
     private readonly StackPanel _cards = new() { Orientation = Avalonia.Layout.Orientation.Horizontal, Spacing = 14 };
     private readonly TextBlock _status = new() { TextWrapping = Avalonia.Media.TextWrapping.Wrap };
     private readonly List<(DuplicateFileRecord File, CheckBox Remove, Border Card)> _items = [];
+    private readonly IDuplicateIndexRepository _repository;
 
-    public DuplicateReviewWindow(DuplicateGroup group)
+    public DuplicateReviewWindow(DuplicateGroup group, IDuplicateIndexRepository repository)
     {
         ArgumentNullException.ThrowIfNull(group);
+        _repository = repository ?? throw new ArgumentNullException(nameof(repository));
         Title = $"Review {group.Kind} duplicates";
         Width = 1040;
         Height = 760;
@@ -249,6 +251,18 @@ public sealed class DuplicateReviewWindow : Window
             catch (Exception exception)
             {
                 errors.Add($"{Path.GetFileName(item.File.FullPath)}: {exception.Message}");
+            }
+        }
+
+        if (moved > 0)
+        {
+            try
+            {
+                await _repository.ClearLastCompletedScanAsync();
+            }
+            catch (Exception exception)
+            {
+                errors.Add($"Could not invalidate saved scan results: {exception.Message}");
             }
         }
 
