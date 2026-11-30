@@ -855,10 +855,12 @@ public sealed partial class MainWindow : Window
                                 if (token.IsCancellationRequested) bitmap.Dispose();
                                 else
                                 {
+                                    var wasSettled = item.ThumbnailLoaded || item.ThumbnailFailed;
                                     item.Thumbnail = bitmap;
                                     item.ThumbnailLoaded = true;
                                     _galleryThumbnailBitmapCache.Touch(item);
-                                    ReportGalleryThumbnailProgress(posts.Count);
+                                    if (!wasSettled)
+                                        ReportGalleryThumbnailProgress(_galleryThumbnailItems.Count);
                                 }
                             });
                             break;
@@ -873,8 +875,10 @@ public sealed partial class MainWindow : Window
                             // Keep the result usable even if its thumbnail is unavailable.
                             await Dispatcher.UIThread.InvokeAsync(() =>
                             {
+                                var wasSettled = item.ThumbnailLoaded || item.ThumbnailFailed;
                                 item.ThumbnailFailed = true;
-                                ReportGalleryThumbnailProgress(posts.Count);
+                                if (!wasSettled)
+                                    ReportGalleryThumbnailProgress(_galleryThumbnailItems.Count);
                             });
                         }
                     }
