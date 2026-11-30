@@ -314,8 +314,9 @@ public sealed class GalleryDownloadQueue
         if (!_initialized) await LoadAsync(cancellationToken);
         var controller = GetController(provider.SourceId);
 
-        // Keep the source at three concurrent downloads. Retries happen per item and
-        // only for transient transport/server failures; permanent 404s are not requeued.
+        // Each provider has up to three workers, but the shared global gate limits the
+        // entire application to three active file downloads across all providers.
+        // Retries happen per item; permanent 404s are not requeued.
         const int workerCount = 3;
         await Task.WhenAll(Enumerable.Range(0, workerCount)
             .Select(_ => ProcessPendingWorkerAsync(provider, controller, cancellationToken, progress)));
@@ -323,8 +324,10 @@ public sealed class GalleryDownloadQueue
 
     public (int Current, int Maximum, int Active) GetConcurrencyStatus(string sourceId)
     {
-        var controller = GetController(sourceId);
-        return (controller.CurrentLimit, controller.MaximumLimit, controller.ActiveCount);
+        // The UI reports the real application-wide limit, not the per-source waiting budget.
+        return (_globalDownloadController.CurrentLimit,
+            _globalDownloadController.MaximumLimit,
+            _globalDownloadController.ActiveCount);
     }
 
     /// <summary>Shares the provider's adaptive request budget with previews and thumbnails.</summary>
