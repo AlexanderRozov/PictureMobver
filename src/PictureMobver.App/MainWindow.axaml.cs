@@ -276,7 +276,7 @@ public sealed partial class MainWindow : Window
     private async Task SearchGalleryAsync(bool resetPage, int? fallbackPage = null)
     {
         if (_gallerySearchInProgress) return;
-        if (_downloadAllRunning && !_downloadAllNavigating && _downloadAllDiscoveryChannel is null)
+        if (_downloadAllRunning && !_downloadAllStartingDiscovery && !_downloadAllNavigating)
         {
             GalleryStatusLabel.Text = "Stop Download all before changing the search or page";
             return;
@@ -422,6 +422,11 @@ public sealed partial class MainWindow : Window
                                 break;
                             }
                         }
+
+                        _galleryThumbnailItems = _galleryPosts.ToArray();
+                        if (!_galleryThumbnailBatchLoading &&
+                            _galleryThumbnailNextIndex < _galleryThumbnailItems.Count)
+                            _ = LoadNextGalleryThumbnailBatchAsync();
 
                         if (!stopLoading && firstPageNumber + pageNumbers.Length > GallerySearchSafetyPageLimit)
                             reachedSafetyLimit = true;
@@ -850,6 +855,9 @@ public sealed partial class MainWindow : Window
         if (generation == _galleryThumbnailGeneration && !token.IsCancellationRequested)
         {
             await RestoreVisibleGalleryThumbnailWindowAsync();
+            if (!_galleryThumbnailBatchLoading &&
+                _galleryThumbnailNextIndex < _galleryThumbnailItems.Count)
+                _ = LoadNextGalleryThumbnailBatchAsync();
             if (_galleryThumbnailNextIndex >= items.Count &&
                 string.Equals(GalleryStatusLabel.Text?.Split('·')[0].Trim(),
                     "Loading gallery thumbnails", StringComparison.Ordinal))
