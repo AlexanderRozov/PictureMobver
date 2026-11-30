@@ -278,6 +278,11 @@ public sealed partial class MainWindow
 
     private async Task RunDownloadAllAsync()
     {
+        if (_galleryDownloadRunning)
+        {
+            GalleryStatusLabel.Text = "Pause the persistent queue before starting Download all";
+            return;
+        }
         if (_gallerySearchInProgress)
         {
             GalleryStatusLabel.Text = "Wait until all gallery pages are loaded before starting Download all";
