@@ -63,6 +63,7 @@ public sealed partial class MainWindow
     private int _downloadAllImageLimit;
     private bool _downloadAllStartingDiscovery;
     private bool _downloadAllDiscoveryFailed;
+    private bool _downloadAllSearchCancellationRequested;
 
     private sealed record DownloadWorkItem(GalleryPostPreview Preview, int Page);
 
@@ -268,6 +269,7 @@ public sealed partial class MainWindow
     private void PauseDownloadAll()
     {
         if (!_downloadAllRunning) return;
+        _downloadAllSearchCancellationRequested = true;
         _downloadAllCancellation?.Cancel();
         GalleryStatusLabel.Text = "Pausing Download all… current file will be retried or skipped on resume.";
     }
@@ -277,6 +279,7 @@ public sealed partial class MainWindow
         if (_downloadAllRunning)
         {
             _stopDownloadAllRequested = true;
+            _downloadAllSearchCancellationRequested = true;
             _downloadAllCancellation?.Cancel();
             GalleryStatusLabel.Text = "Stopping Download all…";
             return;
@@ -329,6 +332,7 @@ public sealed partial class MainWindow
         _downloadAllRunning = true;
         _stopDownloadAllRequested = false;
         _downloadAllDiscoveryFailed = false;
+        _downloadAllSearchCancellationRequested = false;
         _galleryPage = 1;
         var activeSession = CaptureDownloadAllSession(active: true);
         activeSession.Page = 1;
