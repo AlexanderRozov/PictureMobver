@@ -616,7 +616,8 @@ public sealed partial class MainWindow : Window
         finally
         {
             _gallerySearchInProgress = false;
-            _downloadAllDiscoveryChannel?.Writer.TryComplete();
+            if (!_downloadAllSeedingExistingPosts)
+                _downloadAllDiscoveryChannel?.Writer.TryComplete();
             SetGallerySearchUiState(isLoading: false);
         }
     }
