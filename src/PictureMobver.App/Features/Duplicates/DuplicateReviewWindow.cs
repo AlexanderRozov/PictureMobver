@@ -177,10 +177,13 @@ public sealed class DuplicateReviewWindow : Window
             return;
         }
 
-        var remaining = _items.Count - selected.Length;
-        if (remaining < 1)
+        var selectedPaths = selected.Select(item => item.File.FullPath)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var remainingExisting = _items.Count(item =>
+            !selectedPaths.Contains(item.File.FullPath) && File.Exists(item.File.FullPath));
+        if (remainingExisting < 1)
         {
-            _status.Text = "Safety rule: at least one file from this duplicate group must remain.";
+            _status.Text = "Safety rule: at least one existing file from this duplicate group must remain.";
             return;
         }
 
@@ -237,8 +240,12 @@ public sealed class DuplicateReviewWindow : Window
         {
             try
             {
-                if (!File.Exists(item.File.FullPath))
+                var currentInfo = new FileInfo(item.File.FullPath);
+                if (!currentInfo.Exists)
                     throw new FileNotFoundException("File no longer exists.", item.File.FullPath);
+                if (currentInfo.Length != item.File.SizeBytes ||
+                    currentInfo.LastWriteTimeUtc != item.File.LastWriteTimeUtc)
+                    throw new IOException("File changed after the scan. Run a new scan before removing it.");
 
                 FileSystem.DeleteFile(
                     item.File.FullPath,
