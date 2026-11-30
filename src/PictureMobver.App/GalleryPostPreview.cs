@@ -15,6 +15,7 @@ public sealed class GalleryPostPreview : INotifyPropertyChanged, IDisposable
     private Bitmap? _thumbnail;
     private bool _thumbnailFailed;
     private bool _thumbnailLoaded;
+    private bool _isSelected;
     private GalleryDownloadState _downloadState;
     private int _lane;
     private string? _downloadMessage;
@@ -57,6 +58,17 @@ public sealed class GalleryPostPreview : INotifyPropertyChanged, IDisposable
         {
             if (_thumbnailFailed == value) return;
             _thumbnailFailed = value;
+            OnPropertyChanged();
+        }
+    }
+
+    public bool IsSelected
+    {
+        get => _isSelected;
+        set
+        {
+            if (_isSelected == value) return;
+            _isSelected = value;
             OnPropertyChanged();
         }
     }
