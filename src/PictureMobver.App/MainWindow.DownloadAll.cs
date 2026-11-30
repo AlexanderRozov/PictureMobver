@@ -378,7 +378,7 @@ public sealed partial class MainWindow
             if (!restartDiscovery)
             {
                 foreach (var preview in _galleryPosts.ToArray())
-                    await QueueDiscoveredDownloadAsync(preview, _galleryPage);
+                    await QueueDiscoveredDownloadAsync(preview, preview.DiscoveryPage);
             }
 
             if (restartDiscovery)
