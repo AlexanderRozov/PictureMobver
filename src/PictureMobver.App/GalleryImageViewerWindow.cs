@@ -158,15 +158,16 @@ public sealed class GalleryImageViewerWindow : Window
         try
         {
             var provider = _providers.GetRequired(post.SourceId);
-            var candidates = await provider.ResolveOriginalMediaUrlsAsync(post, token);
+            var candidates = new List<Uri> { new(post.FileUrl, UriKind.Absolute) };
             Exception? lastError = null;
             MemoryStream? loadedMemory = null;
-            foreach (var mediaUri in candidates)
+            var resolvedAlternates = false;
+            for (var candidateIndex = 0; candidateIndex < candidates.Count; candidateIndex++)
             {
                 token.ThrowIfCancellationRequested();
                 try
                 {
-                    await using var source = await provider.OpenReadAsync(mediaUri, token);
+                    await using var source = await provider.OpenReadAsync(candidates[candidateIndex], token);
                     var candidateMemory = new MemoryStream();
                     var buffer = new byte[128 * 1024];
                     int read;
@@ -185,6 +186,11 @@ public sealed class GalleryImageViewerWindow : Window
                 catch (HttpRequestException ex) when (ex.StatusCode == System.Net.HttpStatusCode.NotFound)
                 {
                     lastError = ex;
+                    if (!resolvedAlternates)
+                    {
+                        resolvedAlternates = true;
+                        candidates.AddRange(await provider.ResolveOriginalMediaUrlsAsync(post, token));
+                    }
                 }
             }
 
@@ -243,15 +249,16 @@ public sealed class GalleryImageViewerWindow : Window
         try
         {
             var provider = _providers.GetRequired(post.SourceId);
-            var candidates = await provider.ResolveOriginalMediaUrlsAsync(post);
+            var candidates = new List<Uri> { new(post.FileUrl, UriKind.Absolute) };
             Exception? lastError = null;
-            await using var output = await file.OpenWriteAsync();
             var saved = false;
-            foreach (var mediaUri in candidates)
+            var resolvedAlternates = false;
+            for (var candidateIndex = 0; candidateIndex < candidates.Count; candidateIndex++)
             {
                 try
                 {
-                    await using var input = await provider.OpenReadAsync(mediaUri);
+                    await using var input = await provider.OpenReadAsync(candidates[candidateIndex]);
+                    await using var output = await file.OpenWriteAsync();
                     await input.CopyToAsync(output, 128 * 1024);
                     saved = true;
                     break;
@@ -259,6 +266,11 @@ public sealed class GalleryImageViewerWindow : Window
                 catch (HttpRequestException ex) when (ex.StatusCode == System.Net.HttpStatusCode.NotFound)
                 {
                     lastError = ex;
+                    if (!resolvedAlternates)
+                    {
+                        resolvedAlternates = true;
+                        candidates.AddRange(await provider.ResolveOriginalMediaUrlsAsync(post));
+                    }
                 }
             }
             if (!saved) throw lastError ?? new HttpRequestException("No usable original media URL was found.");
