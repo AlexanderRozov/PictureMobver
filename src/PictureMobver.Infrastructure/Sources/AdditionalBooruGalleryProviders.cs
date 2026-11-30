@@ -95,9 +95,7 @@ public abstract class BooruGalleryProviderBase : IGalleryProgressSourceProvider,
         GalleryPost post, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        if (!Uri.TryCreate(post.FileUrl, UriKind.Absolute, out var mediaUri) || mediaUri.Scheme != Uri.UriSchemeHttps)
-            throw new InvalidDataException($"Post #{post.Id} has an invalid original media URL.");
-        return Task.FromResult<IReadOnlyList<Uri>>([mediaUri]);
+        return Task.FromResult<IReadOnlyList<Uri>>(Array.Empty<Uri>());
     }
 
     public virtual async Task<Stream> OpenReadAsync(Uri mediaUri, CancellationToken cancellationToken = default)
