@@ -298,6 +298,15 @@ public sealed partial class MainWindow : Window
         _galleryThumbnailNextIndex = 0;
         _galleryThumbnailViewportPrioritySeen.Clear();
         _gallerySearchInProgress = true;
+        var livePostKeys = new HashSet<(string SourceId, long Id)>();
+        _galleryThumbnailBitmapCache.Clear();
+        foreach (var oldItem in _galleryPosts)
+        {
+            oldItem.PropertyChanged -= OnGalleryPostPreviewPropertyChanged;
+            oldItem.Dispose();
+        }
+        _galleryPosts.Clear();
+        _galleryThumbnailItems = [];
         SetGallerySearchUiState(isLoading: true);
         GalleryStatusLabel.Text = $"Loading all results from {selectedProviders.Count} source(s)…";
         try
@@ -375,6 +384,19 @@ public sealed partial class MainWindow : Window
                                 {
                                     chunkPosts.Add(post);
                                     allProviderPosts.Add(post);
+
+                                    if (!GalleryPostTagFilter.IsExcludedByTags(post, _galleryExcludedTags) &&
+                                        livePostKeys.Add((post.SourceId, post.Id)))
+                                    {
+                                        var preview = new GalleryPostPreview(post);
+                                        preview.PropertyChanged += OnGalleryPostPreviewPropertyChanged;
+                                        _galleryPosts.Add(preview);
+                                        if (!_downloadAllRunning)
+                                            GalleryDownloadAllPagesButton.IsEnabled = true;
+
+                                        if (_downloadAllDiscoveryChannel is not null)
+                                            await QueueDiscoveredDownloadAsync(preview, page.Page);
+                                    }
                                 }
                             }
 
@@ -477,20 +499,11 @@ public sealed partial class MainWindow : Window
                 pages.Add(summaryPage);
             }
 
-            _galleryThumbnailBitmapCache.Clear();
-            foreach (var item in _galleryPosts) item.Dispose();
-            _galleryPosts.Clear();
             var mergedPosts = pages.SelectMany(page => page.Posts)
                 .Where(post => !GalleryPostTagFilter.IsExcludedByTags(post, _galleryExcludedTags))
                 .GroupBy(post => (post.SourceId, post.Id))
                 .Select(group => group.First())
                 .ToArray();
-            foreach (var post in mergedPosts)
-            {
-                var preview = new GalleryPostPreview(post);
-                preview.PropertyChanged += OnGalleryPostPreviewPropertyChanged;
-                _galleryPosts.Add(preview);
-            }
 
             _galleryHasMore = pages.Any(page => page.HasMore);
             GallerySourceStatsPanel.Children.Clear();
@@ -555,6 +568,10 @@ public sealed partial class MainWindow : Window
             if (_galleryPosts.Count > 0)
                 _ = LoadNextGalleryThumbnailBatchAsync();
         }
+        catch (OperationCanceledException) when (_downloadAllCancellation?.IsCancellationRequested == true)
+        {
+            // Download all was paused or stopped; the pipeline will be resumed from the saved search.
+        }
         catch (Exception ex)
         {
             GalleryStatusLabel.Text = $"Search failed: {ex.Message}";
@@ -564,6 +581,7 @@ public sealed partial class MainWindow : Window
         finally
         {
             _gallerySearchInProgress = false;
+            _downloadAllDiscoveryChannel?.Writer.TryComplete();
             SetGallerySearchUiState(isLoading: false);
         }
     }
