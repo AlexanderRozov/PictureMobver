@@ -407,20 +407,28 @@ public sealed partial class MainWindow
         }
     }
 
-    /// <summary>Waits until every preview has either loaded successfully or reached its final failed state.</summary>
+    /// <summary>
+    /// Waits until every preview has either been fetched successfully or reached its final
+    /// failed state. Do not test Thumbnail here: the decoded Bitmap is intentionally evicted
+    /// by the LRU cache and is not required by the download pipeline.
+    /// </summary>
     private async Task WaitForPreviewsAsync(IReadOnlyList<GalleryPostPreview> items, CancellationToken token)
     {
         while (true)
         {
             token.ThrowIfCancellationRequested();
-            var loaded = items.Count(x => x.Thumbnail is not null);
-            var failed = items.Count(x => x.ThumbnailFailed);
+            var loaded = items.Count(x => x.ThumbnailLoaded);
+            var failed = items.Count(x => x.ThumbnailFailed && !x.ThumbnailLoaded);
             var settled = loaded + failed;
-            GalleryStatusLabel.Text = $"Preparing downloads · previews {settled}/{items.Count} settled";
+            var pending = Math.Max(0, items.Count - settled);
+
+            GalleryStatusLabel.Text = $"Preparing downloads · previews {settled}/{items.Count} ready";
             GalleryDownloadAllProgressBar.IsIndeterminate = false;
             GalleryDownloadAllProgressBar.Value = items.Count == 0 ? 100 : settled * 100d / items.Count;
-            GalleryDownloadAllProgressLabel.Text = $"Waiting for all previews · {loaded} loaded · {failed} unavailable · {items.Count - settled} pending";
-            if (settled >= items.Count) return;
+            GalleryDownloadAllProgressLabel.Text =
+                $"Waiting for previews · {loaded} fetched · {failed} unavailable · {pending} pending";
+
+            if (pending == 0) return;
             await Task.Delay(250, token);
         }
     }
