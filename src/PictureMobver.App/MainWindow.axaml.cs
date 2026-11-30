@@ -340,9 +340,11 @@ public sealed partial class MainWindow : Window
                             break;
                         }
 
-                        // TotalPages is an upper bound when supplied. It takes precedence over a
-                        // premature HasMore=false flag, which is unreliable on some HTML fallbacks.
-                        if (page.TotalPages.HasValue && page.Page >= page.TotalPages.Value)
+                        // Exact API totals are a hard upper bound. HTML-derived totals are only
+                        // estimates and can undercount; never stop at an approximate TotalPages value
+                        // while the provider continues returning pages.
+                        if (page.IsTotalCountExact && page.TotalPages.HasValue &&
+                            page.Page >= page.TotalPages.Value)
                         {
                             stopLoading = true;
                             break;
