@@ -52,6 +52,24 @@ public sealed class DuplicateMatcherTests
         Assert.Equal(2, group.Files.Count);
     }
 
+
+    [Fact]
+    public void FindVisualGroups_DoesNotMergeTransitiveSimilarityChain()
+    {
+        var files = new[]
+        {
+            Create("a.png", "AA", 0b000, 0),
+            Create("b.png", "BB", 0b001, 0),
+            Create("c.png", "CC", 0b011, 0)
+        };
+
+        var groups = _matcher.FindVisualGroups(files, pHashThreshold: 1, dHashThreshold: 0);
+
+        var group = Assert.Single(groups);
+        Assert.Equal(2, group.Files.Count);
+        Assert.DoesNotContain(group.Files, file => file.FullPath == "c.png");
+    }
+
     [Fact]
     public void HammingDistance_CountsDifferentBits()
     {

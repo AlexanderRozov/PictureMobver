@@ -189,7 +189,7 @@ public sealed class DuplicateScanner : IDuplicateScanner
             var enumerationOptions = new EnumerationOptions
             {
                 RecurseSubdirectories = options.Recursive,
-                IgnoreInaccessible = true,
+                IgnoreInaccessible = false,
                 ReturnSpecialDirectories = false,
                 AttributesToSkip = FileAttributes.ReparsePoint
             };
