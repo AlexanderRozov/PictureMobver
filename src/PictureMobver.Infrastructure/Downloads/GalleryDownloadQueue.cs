@@ -39,6 +39,8 @@ public sealed class GalleryDownloadQueue
     private readonly Dictionary<string, Queue<(string SourceId, long PostId)>> _pendingBySource = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, string> _contentHashPaths = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, AdaptiveConcurrencyController> _controllers = new(StringComparer.OrdinalIgnoreCase);
+    // One application-wide cap; per-provider workers must not multiply the download slots.
+    private readonly AdaptiveConcurrencyController _globalDownloadController = new(initialLimit: 3, maximumLimit: 3);
     private bool _initialized;
 
     public GalleryDownloadQueue(string? storagePath = null)
@@ -312,8 +314,9 @@ public sealed class GalleryDownloadQueue
         if (!_initialized) await LoadAsync(cancellationToken);
         var controller = GetController(provider.SourceId);
 
-        // Keep the source at three concurrent downloads. Retries happen per item and
-        // only for transient transport/server failures; permanent 404s are not requeued.
+        // Each provider has up to three workers, but the shared global gate limits the
+        // entire application to three active file downloads across all providers.
+        // Retries happen per item; permanent 404s are not requeued.
         const int workerCount = 3;
         await Task.WhenAll(Enumerable.Range(0, workerCount)
             .Select(_ => ProcessPendingWorkerAsync(provider, controller, cancellationToken, progress)));
@@ -321,8 +324,10 @@ public sealed class GalleryDownloadQueue
 
     public (int Current, int Maximum, int Active) GetConcurrencyStatus(string sourceId)
     {
-        var controller = GetController(sourceId);
-        return (controller.CurrentLimit, controller.MaximumLimit, controller.ActiveCount);
+        // The UI reports the real application-wide limit, not the per-source waiting budget.
+        return (_globalDownloadController.CurrentLimit,
+            _globalDownloadController.MaximumLimit,
+            _globalDownloadController.ActiveCount);
     }
 
     /// <summary>Shares the provider's adaptive request budget with previews and thumbnails.</summary>
@@ -428,6 +433,7 @@ public sealed class GalleryDownloadQueue
         for (var attempt = 1; ; attempt++)
         {
             await using var lease = await controller.AcquireAsync(cancellationToken);
+            await using var globalLease = await _globalDownloadController.AcquireAsync(cancellationToken);
             try
             {
                 var path = provider is IGalleryProgressSourceProvider progressProvider
@@ -441,6 +447,7 @@ public sealed class GalleryDownloadQueue
                 // Release the slot before waiting so other queued downloads can proceed.
                 if (ex.StatusCode != System.Net.HttpStatusCode.NotFound)
                     controller.ReportFailure(ex.StatusCode == System.Net.HttpStatusCode.TooManyRequests);
+                await globalLease.DisposeAsync();
                 await lease.DisposeAsync();
                 await Task.Delay(GetRetryDelay(attempt, ex.StatusCode), cancellationToken);
             }
@@ -452,12 +459,14 @@ public sealed class GalleryDownloadQueue
             catch (IOException) when (attempt < maxAttempts)
             {
                 controller.ReportFailure(rateLimited: false);
+                await globalLease.DisposeAsync();
                 await lease.DisposeAsync();
                 await Task.Delay(GetRetryDelay(attempt, null), cancellationToken);
             }
             catch (TimeoutException) when (attempt < maxAttempts)
             {
                 controller.ReportFailure(rateLimited: false);
+                await globalLease.DisposeAsync();
                 await lease.DisposeAsync();
                 await Task.Delay(GetRetryDelay(attempt, null), cancellationToken);
             }
@@ -480,6 +489,7 @@ public sealed class GalleryDownloadQueue
             catch (TaskCanceledException) when (!cancellationToken.IsCancellationRequested && attempt < maxAttempts)
             {
                 controller.ReportFailure(rateLimited: false);
+                await globalLease.DisposeAsync();
                 await lease.DisposeAsync();
                 await Task.Delay(GetRetryDelay(attempt, null), cancellationToken);
             }

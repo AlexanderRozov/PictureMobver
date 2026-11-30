@@ -2,6 +2,7 @@ using System.Collections.ObjectModel;
 using System.Collections.Concurrent;
 using System.Runtime.InteropServices;
 using System.Net.Http;
+using System.Threading.Channels;
 using PictureMobver.Infrastructure.Downloads;
 using Avalonia;
 using Avalonia.Controls;
@@ -128,9 +129,11 @@ public sealed partial class MainWindow : Window
         GalleryTagInput.TextChanged += async (_, _) => await RefreshGalleryTagSuggestionsAsync();
         // Selection can change when async suggestions are refreshed. Do not mutate
         // the input from SelectionChanged: only an explicit user action adds a tag.
-        GalleryTagSuggestions.DoubleTapped += (_, _) =>
+        GalleryTagSuggestions.PointerReleased += (_, e) =>
         {
-            if (GalleryTagSuggestions.SelectedItem is string tag) AddGalleryTag(tag);
+            if (e.GetCurrentPoint(GalleryTagSuggestions).Properties.PointerUpdateKind == PointerUpdateKind.LeftButtonReleased &&
+                GalleryTagSuggestions.SelectedItem is string tag)
+                AddGalleryTag(tag);
         };
         GalleryTagSuggestions.KeyDown += (_, e) =>
         {
@@ -147,9 +150,11 @@ public sealed partial class MainWindow : Window
             if (e.Key == Key.Enter) { e.Handled = true; AddGalleryTag(GalleryNegativeTagInput.Text, negative: true); }
         };
         GalleryNegativeTagInput.TextChanged += async (_, _) => await RefreshGalleryTagSuggestionsAsync(negative: true);
-        GalleryNegativeTagSuggestions.DoubleTapped += (_, _) =>
+        GalleryNegativeTagSuggestions.PointerReleased += (_, e) =>
         {
-            if (GalleryNegativeTagSuggestions.SelectedItem is string tag) AddGalleryTag(tag, negative: true);
+            if (e.GetCurrentPoint(GalleryNegativeTagSuggestions).Properties.PointerUpdateKind == PointerUpdateKind.LeftButtonReleased &&
+                GalleryNegativeTagSuggestions.SelectedItem is string tag)
+                AddGalleryTag(tag, negative: true);
         };
         GalleryNegativeTagSuggestions.KeyDown += (_, e) =>
         {
@@ -160,32 +165,7 @@ public sealed partial class MainWindow : Window
                 GalleryNegativeTagInput.Focus();
             }
         };
-        GalleryPreviousPageButton.Click += async (_, _) =>
-        {
-            if (_galleryPage <= 1 || _gallerySearchInProgress) return;
-            var previousPage = _galleryPage;
-            _galleryPage--;
-            await SearchGalleryAsync(false, previousPage);
-        };
         GallerySearchBox.KeyDown += async (_, e) => { if (e.Key == Key.Enter) { e.Handled = true; await SearchGalleryAsync(true); } };
-        GalleryGoPageButton.Click += async (_, _) =>
-        {
-            if (!int.TryParse(GalleryPageInput.Text, out var page) || page < 1 || page > 100_000)
-            {
-                GalleryStatusLabel.Text = "Enter a page number from 1 to 100000";
-                return;
-            }
-            var previousPage = _galleryPage;
-            _galleryPage = page;
-            await SearchGalleryAsync(false, previousPage);
-        };
-        GalleryNextPageButton.Click += async (_, _) =>
-        {
-            if (!_galleryHasMore || _gallerySearchInProgress) return;
-            var previousPage = _galleryPage;
-            _galleryPage++;
-            await SearchGalleryAsync(false, previousPage);
-        };
         GalleryDestinationButton.Click += async (_, _) => await ChooseGalleryDestinationAsync();
         SettingsButton2.Click += async (_, _) => await ShowGallerySettingsAsync();
         GalleryDownloadCurrentButton.Click += async (_, _) => await EnqueueSelectedGalleryPostAsync();
@@ -260,17 +240,56 @@ public sealed partial class MainWindow : Window
         }
         if (resetPage) _galleryPage = 1;
         _gallerySearchInProgress = true;
-        GallerySearchButton.IsEnabled = GalleryNextPageButton.IsEnabled = GalleryPreviousPageButton.IsEnabled = false;
-        GalleryStatusLabel.Text = $"Searching {selectedProviders.Count} gallery source(s) · page {_galleryPage}…";
+        SetGallerySearchUiState(isLoading: true);
+        GalleryStatusLabel.Text = $"Loading all results from {selectedProviders.Count} source(s)…";
         try
         {
             var query = BuildGalleryQuery();
             var pages = new List<GallerySearchPage>(selectedProviders.Count);
+            var batchSize = (int)GalleryPageSizeSlider.Value;
+
             foreach (var provider in selectedProviders)
             {
-                GalleryStatusLabel.Text = $"Searching {provider.DisplayName} · page {_galleryPage}…";
-                pages.Add(await provider.SearchAsync(
-                    new GallerySearchRequest(query, _galleryPage, (int)GalleryPageSizeSlider.Value)));
+                if (_downloadAllNavigating)
+                {
+                    // The background Download all workflow intentionally advances one page at a time.
+                    GalleryStatusLabel.Text = $"Searching {provider.DisplayName} · page {_galleryPage}…";
+                    pages.Add(await SearchGalleryPageWithRetriesAsync(
+                        provider, new GallerySearchRequest(query, _galleryPage, batchSize)));
+                    continue;
+                }
+
+                // Normal gallery search loads every result page so the virtualized grid represents
+                // the complete search, not just the first 12-200 posts.
+                var allProviderPosts = new List<GalleryPost>();
+                GallerySearchPage? firstPage = null;
+                GallerySearchPage? lastPage = null;
+                var maxPages = Math.Max(1, (10_000 + batchSize - 1) / batchSize);
+
+                for (var pageNumber = 1; pageNumber <= maxPages; pageNumber++)
+                {
+                    GalleryStatusLabel.Text = $"Loading gallery · {provider.DisplayName} · page {pageNumber} · {allProviderPosts.Count:N0} posts collected…";
+                    var page = await SearchGalleryPageWithRetriesAsync(
+                        provider, new GallerySearchRequest(query, pageNumber, batchSize));
+                    firstPage ??= page;
+                    lastPage = page;
+                    allProviderPosts.AddRange(page.Posts);
+
+                    if (!page.HasMore)
+                        break;
+                }
+
+                var summaryPage = firstPage ?? new GallerySearchPage([], 1, false);
+                pages.Add(new GallerySearchPage(
+                    allProviderPosts
+                        .GroupBy(post => (post.SourceId, post.Id))
+                        .Select(group => group.First())
+                        .ToArray(),
+                    1,
+                    false,
+                    lastPage?.TotalCount ?? summaryPage.TotalCount,
+                    lastPage?.IsTotalCountExact ?? summaryPage.IsTotalCountExact,
+                    lastPage?.TotalPages ?? summaryPage.TotalPages));
             }
 
             _galleryThumbnailsCancellation?.Cancel();
@@ -291,11 +310,13 @@ public sealed partial class MainWindow : Window
                 var imageCount = page.TotalCount.HasValue
                     ? $"{(page.IsTotalCountExact ? string.Empty : "≈")}{page.TotalCount.Value:N0} images"
                     : "image total unknown";
-                var pageCount = page.TotalPages.HasValue
-                    ? $"page {_galleryPage:N0} of {(page.IsTotalCountExact ? string.Empty : "≈")}{page.TotalPages.Value:N0}"
-                    : page.HasMore
-                        ? $"page {_galleryPage:N0} · more pages available, total unknown"
-                        : $"page {_galleryPage:N0} · last page reached, total unknown";
+                var pageCount = !_downloadAllNavigating
+                    ? $"{page.Posts.Count:N0} posts loaded"
+                    : page.TotalPages.HasValue
+                        ? $"page {_galleryPage:N0} of {(page.IsTotalCountExact ? string.Empty : "≈")}{page.TotalPages.Value:N0}"
+                        : page.HasMore
+                            ? $"page {_galleryPage:N0} · more pages available, total unknown"
+                            : $"page {_galleryPage:N0} · last page reached, total unknown";
                 var row = new Border
                 {
                     Background = new SolidColorBrush(Color.Parse("#202329")),
@@ -321,28 +342,40 @@ public sealed partial class MainWindow : Window
                 : knownTotals.Length > 0
                     ? "Some source totals are estimates or unavailable"
                     : "Source totals unavailable";
-            GalleryPageLabel.Text = $"Page {_galleryPage}";
-            GalleryPageInput.Text = _galleryPage.ToString();
+            var completeGalleryLoaded = !_downloadAllNavigating;
+            GalleryPageLabel.Text = completeGalleryLoaded ? "All pages loaded" : $"Page {_galleryPage}";
             GalleryMetadataLabel.Text = $"{_galleryPosts.Count:N0} posts shown · {countSummary}\nQuery: {(string.IsNullOrWhiteSpace(query) ? "(all)" : query)}";
-            GalleryStatusLabel.Text = $"Page {_galleryPage} · {_galleryPosts.Count} results from {selectedProviders.Count} source(s)";
-            GalleryPreviousPageButton.IsEnabled = _galleryPage > 1;
-            GalleryNextPageButton.IsEnabled = _galleryHasMore;
+            GalleryStatusLabel.Text = completeGalleryLoaded
+                ? $"Loaded {_galleryPosts.Count:N0} results from {selectedProviders.Count} source(s)"
+                : $"Page {_galleryPage} · {_galleryPosts.Count} results from {selectedProviders.Count} source(s)";
             GalleryResultsList.SelectedIndex = _galleryPosts.Count > 0 ? 0 : -1;
-            if (_galleryPosts.Count > 0) _ = LoadGalleryThumbnailsAsync(_galleryPosts.ToArray());
+            if (_galleryPosts.Count > 0)
+                await LoadGalleryThumbnailsAsync(_galleryPosts.ToArray());
+            GalleryStatusLabel.Text = $"Loaded {_galleryPosts.Count:N0} results from {selectedProviders.Count} source(s)";
         }
         catch (Exception ex)
         {
             GalleryStatusLabel.Text = $"Search failed: {ex.Message}";
             if (!resetPage && fallbackPage.HasValue) _galleryPage = fallbackPage.Value;
             GalleryPageLabel.Text = $"Page {_galleryPage}";
-            GalleryPageInput.Text = _galleryPage.ToString();
-            GalleryPreviousPageButton.IsEnabled = _galleryPage > 1;
         }
         finally
         {
             _gallerySearchInProgress = false;
-            GallerySearchButton.IsEnabled = true;
+            SetGallerySearchUiState(isLoading: false);
         }
+    }
+
+    private void SetGallerySearchUiState(bool isLoading)
+    {
+        GallerySearchProgressBar.IsVisible = isLoading;
+        GallerySearchProgressBar.IsIndeterminate = isLoading;
+        GallerySearchButton.IsEnabled = !isLoading && !_downloadAllRunning;
+        GalleryDownloadCurrentButton.IsEnabled = !isLoading && !_downloadAllRunning;
+        GalleryDownloadAllButton.IsEnabled = !isLoading && !_downloadAllRunning;
+        // Keep the button active during Download all's internal page transition so it can be paused.
+        GalleryDownloadAllPagesButton.IsEnabled = !isLoading || _downloadAllRunning;
+        GalleryQueueResumeButton.IsEnabled = !isLoading && !_galleryDownloadRunning && !_downloadAllRunning;
     }
 
     private void AddGalleryTag(string? rawTag, bool negative = false)
@@ -367,6 +400,8 @@ public sealed partial class MainWindow : Window
             GalleryTagSuggestions.IsVisible = false;
         }
         RenderGallerySelectedTags();
+        if (GalleryResultsList.SelectedItem is GalleryPostPreview selected)
+            RenderGalleryPostTags(selected.Post);
     }
 
     private void RemoveGalleryTag(string tag, bool negative = false)
@@ -459,43 +494,98 @@ public sealed partial class MainWindow : Window
         _galleryThumbnailsCancellation?.Dispose();
         _galleryThumbnailsCancellation = new CancellationTokenSource();
         var token = _galleryThumbnailsCancellation.Token;
-        using var limiter = new SemaphoreSlim(GalleryThumbnailConcurrency);
-        var tasks = posts.Where(x => x.Thumbnail is null).Select(async item =>
+        _galleryThumbnailSettledCount = posts.Count(item => item.Thumbnail is not null || item.ThumbnailFailed);
+
+        var channel = Channel.CreateBounded<GalleryPostPreview>(
+            new BoundedChannelOptions(GalleryThumbnailConcurrency * 2)
+            {
+                FullMode = BoundedChannelFullMode.Wait,
+                SingleWriter = true,
+                SingleReader = false
+            });
+
+        async Task ProduceAsync()
         {
-            await limiter.WaitAsync(token);
             try
             {
-                // Up to three attempts; after that the preview is marked failed and the walk moves on.
-                for (var attempt = 1; attempt <= GalleryPreviewMaxAttempts; attempt++)
+                foreach (var item in posts)
                 {
                     token.ThrowIfCancellationRequested();
-                    try
+                    if (item.Thumbnail is null)
+                        await channel.Writer.WriteAsync(item, token);
+                }
+            }
+            catch (OperationCanceledException) { }
+            finally
+            {
+                channel.Writer.TryComplete();
+            }
+        }
+
+        async Task ConsumeAsync()
+        {
+            try
+            {
+                await foreach (var item in channel.Reader.ReadAllAsync(token))
+                {
+                    for (var attempt = 1; attempt <= GalleryPreviewMaxAttempts; attempt++)
                     {
-                        var bitmap = await TryLoadThumbnailAsync(item, token);
-                        await Dispatcher.UIThread.InvokeAsync(() =>
+                        token.ThrowIfCancellationRequested();
+                        try
                         {
-                            if (token.IsCancellationRequested) bitmap.Dispose();
-                            else item.Thumbnail = bitmap;
-                        });
-                        return;
-                    }
-                    catch (OperationCanceledException) { throw; }
-                    catch (Exception) when (attempt < GalleryPreviewMaxAttempts)
-                    {
-                        await Task.Delay(TimeSpan.FromMilliseconds(500 * attempt), token);
-                    }
-                    catch (Exception)
-                    {
-                        // Keep the result usable even if its thumbnail is unavailable.
-                        await Dispatcher.UIThread.InvokeAsync(() => item.ThumbnailFailed = true);
+                            var bitmap = await TryLoadThumbnailAsync(item, token);
+                            await Dispatcher.UIThread.InvokeAsync(() =>
+                            {
+                                if (token.IsCancellationRequested) bitmap.Dispose();
+                                else
+                                {
+                                    item.Thumbnail = bitmap;
+                                    ReportGalleryThumbnailProgress(posts.Count);
+                                }
+                            });
+                            break;
+                        }
+                        catch (OperationCanceledException) { throw; }
+                        catch (Exception) when (attempt < GalleryPreviewMaxAttempts)
+                        {
+                            await Task.Delay(TimeSpan.FromMilliseconds(500 * attempt), token);
+                        }
+                        catch (Exception)
+                        {
+                            // Keep the result usable even if its thumbnail is unavailable.
+                            await Dispatcher.UIThread.InvokeAsync(() =>
+                            {
+                                item.ThumbnailFailed = true;
+                                ReportGalleryThumbnailProgress(posts.Count);
+                            });
+                        }
                     }
                 }
             }
             catch (OperationCanceledException) { }
-            finally { limiter.Release(); }
-        }).ToArray();
-        try { await Task.WhenAll(tasks); }
+        }
+
+        var producer = ProduceAsync();
+        var consumers = Enumerable.Range(0, GalleryThumbnailConcurrency)
+            .Select(_ => ConsumeAsync())
+            .ToArray();
+
+        try
+        {
+            await Task.WhenAll(consumers.Append(producer));
+        }
         catch (OperationCanceledException) { }
+    }
+
+    private int _galleryThumbnailSettledCount;
+
+    private void ReportGalleryThumbnailProgress(int total)
+    {
+        var settled = Interlocked.Increment(ref _galleryThumbnailSettledCount);
+        GallerySearchProgressBar.IsVisible = true;
+        GallerySearchProgressBar.IsIndeterminate = false;
+        GallerySearchProgressBar.Value = total == 0 ? 100 : settled * 100d / total;
+        GalleryStatusLabel.Text = $"Loading gallery thumbnails · {settled:N0}/{total:N0} settled";
     }
 
     private async Task<Bitmap> TryLoadThumbnailAsync(GalleryPostPreview item, CancellationToken token)
@@ -575,7 +665,8 @@ public sealed partial class MainWindow : Window
         if (GalleryResultsList.SelectedItem is not GalleryPostPreview selected) return;
         var post = selected.Post;
         GallerySelectedPostLabel.Text = $"{post.SourceId} · Post #{post.Id}" + (post.Rating is null ? string.Empty : $" · Rating {post.Rating}");
-        GalleryPreviewDetailsLabel.Text = $"{post.DimensionsText} · {post.FileExtension.ToUpperInvariant()} · {post.FileSizeText}\nTags: {post.TagText}";
+        GalleryPreviewDetailsLabel.Text = $"{post.DimensionsText} · {post.FileExtension.ToUpperInvariant()} · {post.FileSizeText}";
+        RenderGalleryPostTags(post);
         GalleryPreviewErrorLabel.Text = "Loading preview…";
         _galleryPreviewCancellation?.Cancel();
         _galleryPreviewCancellation?.Dispose();
@@ -620,7 +711,7 @@ public sealed partial class MainWindow : Window
                 _galleryPreviewBitmap = bitmap;
                 GalleryPreviewImage.Source = bitmap;
                 GalleryPreviewErrorLabel.Text = string.Empty;
-                GalleryPreviewDetailsLabel.Text = $"{post.Width?.ToString() ?? "?"} × {post.Height?.ToString() ?? "?"} · {post.FileExtension.ToUpperInvariant()} · {FormatByteCount(bytes.LongLength)} actual response\n{post.FileSizeText} reported by source · Tags: {post.TagText}";
+                GalleryPreviewDetailsLabel.Text = $"{post.Width?.ToString() ?? "?"} × {post.Height?.ToString() ?? "?"} · {post.FileExtension.ToUpperInvariant()} · {FormatByteCount(bytes.LongLength)} actual response · {post.FileSizeText} reported by source";
                 return;
             }
             catch (OperationCanceledException) { return; }
@@ -639,8 +730,44 @@ public sealed partial class MainWindow : Window
         {
             var reason = lastError?.Message ?? "No usable image URL";
             GalleryPreviewErrorLabel.Text = $"Preview unavailable: {reason}";
-            GalleryPreviewDetailsLabel.Text = $"{post.SourceId} · #{post.Id} · {post.DimensionsText} · {post.FileExtension.ToUpperInvariant()} · {post.FileSizeText}\nTags: {post.TagText}";
+            GalleryPreviewDetailsLabel.Text = $"{post.SourceId} · #{post.Id} · {post.DimensionsText} · {post.FileExtension.ToUpperInvariant()} · {post.FileSizeText}";
+            RenderGalleryPostTags(post);
             GalleryStatusLabel.Text = $"Preview failed: {reason}";
+        }
+    }
+
+    private void RenderGalleryPostTags(GalleryPost post)
+    {
+        GalleryPreviewTagsPanel.Children.Clear();
+        foreach (var tag in post.Tags
+                     .Where(value => !string.IsNullOrWhiteSpace(value))
+                     .Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            var alreadyIncluded = _gallerySelectedTags.Contains(tag, StringComparer.OrdinalIgnoreCase);
+            var alreadyExcluded = _galleryExcludedTags.Contains(tag, StringComparer.OrdinalIgnoreCase);
+            var chip = new Button
+            {
+                Content = tag,
+                Padding = new Thickness(7, 3),
+                Margin = new Thickness(2),
+                MinHeight = 25,
+                FontSize = 10,
+                Background = new SolidColorBrush(Color.Parse(
+                    alreadyIncluded ? "#244A38" : alreadyExcluded ? "#4A292D" : "#303640")),
+                Foreground = new SolidColorBrush(Color.Parse(
+                    alreadyIncluded ? "#A7E3BC" : alreadyExcluded ? "#F0B8B8" : "#D8DDE7")),
+                BorderThickness = new Thickness(0),
+                CornerRadius = new CornerRadius(5),
+            };
+            ToolTip.SetTip(chip, alreadyIncluded
+                ? $"Already included: {tag}"
+                : alreadyExcluded ? $"Currently excluded: {tag}" : $"Add '{tag}' to included search tags");
+            chip.Click += (_, _) =>
+            {
+                AddGalleryTag(tag);
+                RenderGalleryPostTags(post);
+            };
+            GalleryPreviewTagsPanel.Children.Add(chip);
         }
     }
 
@@ -701,6 +828,7 @@ public sealed partial class MainWindow : Window
 
     private async Task EnqueueSelectedGalleryPostAsync()
     {
+        if (_gallerySearchInProgress) { GalleryStatusLabel.Text = "Wait until the gallery finishes loading before starting downloads"; return; }
         var selected = GalleryResultsList.SelectedItems?.OfType<GalleryPostPreview>().Select(x => x.Post).ToArray() ?? [];
         if (selected.Length == 0 && GalleryResultsList.SelectedItem is GalleryPostPreview current) selected = [current.Post];
         if (selected.Length == 0) { GalleryStatusLabel.Text = "Select one or more gallery posts"; return; }
@@ -712,8 +840,48 @@ public sealed partial class MainWindow : Window
         await ResumeGalleryDownloadsAsync();
     }
 
+    private static async Task<GallerySearchPage> SearchGalleryPageWithRetriesAsync(
+        IGallerySourceProvider provider,
+        GallerySearchRequest request)
+    {
+        const int maxAttempts = 3;
+        Exception? lastError = null;
+
+        for (var attempt = 1; attempt <= maxAttempts; attempt++)
+        {
+            try
+            {
+                return await provider.SearchAsync(request);
+            }
+            catch (HttpRequestException ex) when (IsTransientGalleryHttpFailure(ex) && attempt < maxAttempts)
+            {
+                lastError = ex;
+            }
+            catch (IOException ex) when (attempt < maxAttempts)
+            {
+                lastError = ex;
+            }
+            catch (TimeoutException ex) when (attempt < maxAttempts)
+            {
+                lastError = ex;
+            }
+            catch (TaskCanceledException ex) when (attempt < maxAttempts)
+            {
+                // HttpClient timeouts are retryable; user cancellation is not used by this scan.
+                lastError = ex;
+            }
+
+            await Task.Delay(TimeSpan.FromMilliseconds(750 * attempt));
+        }
+
+        throw new IOException(
+            $"Could not read page {request.Page} from {provider.DisplayName} after {maxAttempts} attempts.",
+            lastError);
+    }
+
     private async Task EnqueueGalleryResultsAsync()
     {
+        if (_gallerySearchInProgress) { GalleryStatusLabel.Text = "Wait until the gallery finishes loading before building the download list"; return; }
         await _galleryQueueInitialization;
         if (!await EnsureGalleryDestinationAsync()) return;
 
@@ -748,6 +916,7 @@ public sealed partial class MainWindow : Window
         var seen = new HashSet<(string SourceId, long Id)>();
         var query = BuildGalleryQuery();
         var scanComplete = true;
+        var scanWarnings = new List<string>();
 
         GalleryDownloadAllButton.IsEnabled = false;
         try
@@ -758,8 +927,21 @@ public sealed partial class MainWindow : Window
                 {
                     if (imageLimit > 0 && allPosts.Count >= imageLimit) break;
                     GalleryStatusLabel.Text = $"Building list · {provider.DisplayName} · page {pageNumber} · {allPosts.Count:N0}/{(imageLimit == 0 ? "all" : imageLimit.ToString("N0"))} collected…";
-                    var page = await provider.SearchAsync(
-                        new GallerySearchRequest(query, pageNumber, pageSize));
+                    GallerySearchPage page;
+                    try
+                    {
+                        page = await SearchGalleryPageWithRetriesAsync(
+                            provider, new GallerySearchRequest(query, pageNumber, pageSize));
+                    }
+                    catch (Exception ex)
+                    {
+                        // Keep already collected complete pages. Stop this source at the failed
+                        // page rather than silently jumping over it or discarding the whole manifest.
+                        scanComplete = false;
+                        scanWarnings.Add($"{provider.DisplayName}, page {pageNumber}: {ex.Message}");
+                        break;
+                    }
+
                     foreach (var post in page.Posts)
                     {
                         if (seen.Add((post.SourceId, post.Id)))
@@ -790,7 +972,8 @@ public sealed partial class MainWindow : Window
                 .Select(group => $"{group.Key}: {group.Count():N0} unique")
                 .ToArray();
             var confirmation = await ShowGalleryQueueConfirmationAsync(
-                allPosts.Count, alreadyQueued, newCandidates, sourceBreakdown, startPage, maxPages, requestedPageLimit > 0, scanComplete);
+                allPosts.Count, alreadyQueued, newCandidates, sourceBreakdown, startPage, maxPages,
+                requestedPageLimit > 0, scanComplete, scanWarnings);
             if (!confirmation)
             {
                 GalleryStatusLabel.Text = $"List preview cancelled · {allPosts.Count:N0} collected · queue unchanged";
@@ -801,11 +984,13 @@ public sealed partial class MainWindow : Window
                 ? 0
                 : await _galleryQueue.EnqueueAsync(allPosts, _galleryDestination!);
             RefreshGalleryQueueView();
-            GalleryStatusLabel.Text = scanComplete
-                ? $"List added · {allPosts.Count:N0} unique · {alreadyQueued:N0} already queued · {added:N0} new · downloads not started"
-                : requestedPageLimit > 0
-                    ? $"Limited list added · {allPosts.Count:N0} unique · {added:N0} new · stopped at {maxPages:N0} pages per source"
-                    : $"Partial list added · {allPosts.Count:N0} unique · {alreadyQueued:N0} already queued · {added:N0} new · safety limit reached";
+            GalleryStatusLabel.Text = scanWarnings.Count > 0
+                ? $"Partial list added · {allPosts.Count:N0} unique · {added:N0} new · stopped at source page errors"
+                : scanComplete
+                    ? $"List added · {allPosts.Count:N0} unique · {alreadyQueued:N0} already queued · {added:N0} new · downloads not started"
+                    : requestedPageLimit > 0
+                        ? $"Limited list added · {allPosts.Count:N0} unique · {added:N0} new · stopped at {maxPages:N0} pages per source"
+                        : $"Partial list added · {allPosts.Count:N0} unique · {alreadyQueued:N0} already queued · {added:N0} new · safety limit reached";
             MainTabs.SelectedIndex = 2;
         }
         catch (Exception ex)
@@ -826,7 +1011,8 @@ public sealed partial class MainWindow : Window
         int startPage,
         int maxPagesPerSource,
         bool userSelectedPageLimit,
-        bool scanComplete)
+        bool scanComplete,
+        IReadOnlyList<string> scanWarnings)
     {
         var dialog = new Window
         {
@@ -874,15 +1060,28 @@ public sealed partial class MainWindow : Window
             TextWrapping = TextWrapping.Wrap
         });
         if (!scanComplete)
+        {
             content.Children.Add(new TextBlock
             {
-                Text = userSelectedPageLimit
-                    ? "The requested page limit was reached for at least one source. Results beyond this depth were not scanned."
-                    : "Warning: at least one source reached the safety limit. This list may be incomplete.",
+                Text = scanWarnings.Count > 0
+                    ? "One or more source pages could not be read after retries. Complete pages collected before the error are preserved; later pages for the affected source were not skipped."
+                    : userSelectedPageLimit
+                        ? "The requested page limit was reached for at least one source. Results beyond this depth were not scanned."
+                        : "Warning: at least one source reached the safety limit. This list may be incomplete.",
                 FontSize = 11,
                 Foreground = new SolidColorBrush(Color.Parse("#F0C080")),
                 TextWrapping = TextWrapping.Wrap
             });
+
+            foreach (var warning in scanWarnings.Take(5))
+                content.Children.Add(new TextBlock
+                {
+                    Text = warning,
+                    FontSize = 10,
+                    Foreground = new SolidColorBrush(Color.Parse("#D0A8A8")),
+                    TextWrapping = TextWrapping.Wrap
+                });
+        }
 
         var buttons = new StackPanel
         {
@@ -904,6 +1103,7 @@ public sealed partial class MainWindow : Window
 
     private async Task ResumeGalleryDownloadsAsync()
     {
+        if (_gallerySearchInProgress) { GalleryStatusLabel.Text = "Wait until the gallery finishes loading before starting downloads"; return; }
         await _galleryQueueInitialization;
         if (_galleryDownloadRunning) return;
         _galleryDownloadCancellation?.Dispose();
@@ -1207,8 +1407,10 @@ public sealed partial class MainWindow : Window
         if (SearchBox.IsKeyboardFocusWithin ||
             ModeComboBox.IsKeyboardFocusWithin ||
             GalleryTagInput.IsKeyboardFocusWithin ||
+            GalleryNegativeTagInput.IsKeyboardFocusWithin ||
+            GalleryTagSuggestions.IsKeyboardFocusWithin ||
+            GalleryNegativeTagSuggestions.IsKeyboardFocusWithin ||
             GallerySearchBox.IsKeyboardFocusWithin ||
-            GalleryPageInput.IsKeyboardFocusWithin ||
             GalleryDownloadStartPageInput.IsKeyboardFocusWithin ||
             GalleryDownloadImageLimitInput.IsKeyboardFocusWithin ||
             GalleryTagSuggestions.IsKeyboardFocusWithin)
