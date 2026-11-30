@@ -33,7 +33,7 @@ The shared transfer engine writes to a stable `destination.ext.part` path and st
 - The partial file is flushed at 4 MiB intervals and at cancellation/error boundaries.
 - The sidecar is replaced atomically.
 - A restart uses the actual partial-file length as the byte offset.
-- Resume is attempted only when the checkpoint matches source, post ID and URL and includes an ETag or Last-Modified validator.
+- Resume is attempted only when the checkpoint matches source, post ID and URL and includes a strong ETag or Last-Modified validator. Weak ETags are not used for If-Range.
 - The provider sends `Range: bytes=<offset>-` and `If-Range` when a validator exists.
 - The engine appends only when the response is `206 Partial Content`, its Content-Range starts at the exact requested offset, and the validator matches.
 - If the server returns `200 OK`, it ignored the range; the old partial is discarded and that full response is consumed from byte zero.
