@@ -396,8 +396,8 @@ public sealed partial class MainWindow : Window
                     }
 
                     if (cursorWindows > 0 && chunkPosts.Count == 0 &&
-                        !(summaryMetadataPage?.IsTotalCountExact == true &&
-                          summaryMetadataPage.TotalCount <= allProviderPosts.Count))
+                        !(summaryMetadataPage is { IsTotalCountExact: true, TotalCount: long exactTotal } &&
+                          exactTotal <= allProviderPosts.Count))
                     {
                         incompleteSources.Add(
                             $"{provider.DisplayName}: the ID continuation returned no new posts; results beyond the server search window could not be verified");
