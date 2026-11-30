@@ -33,10 +33,10 @@ internal sealed class GalleryDownloadAllSession
 internal sealed partial class GalleryDownloadAllJsonContext : JsonSerializerContext { }
 
 /// <summary>
-/// "Download all": walks the search result page by page and downloads image after image, strictly one at a
-/// time (no queue, no slots). Per image: up to 5 attempts one second apart, then on to the next image; an
-/// image that still failed gets a red frame and a line in download-all-failed.log. Per page it first waits
-/// for ~90% of the previews, then opens the next page. A rerun skips files that are already on disk.
+/// "Download all": walks the search result page by page and uses bounded per-source lanes. Each post is
+/// retried independently; Booru/Danbooru providers use the shared resumable transfer engine. A pause or
+/// process restart reopens the saved page, skips completed outputs and resumes validated partial files.
+/// Per page it first waits for ~90% of previews, then opens the next page.
 /// </summary>
 public sealed partial class MainWindow
 {
