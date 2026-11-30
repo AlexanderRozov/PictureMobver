@@ -60,7 +60,7 @@ public sealed class ResumableMediaTransferTests
         public Task<string> DownloadAsync(GalleryPost post, string destinationDirectory, CancellationToken cancellationToken = default) =>
             throw new NotSupportedException();
 
-        public async Task<GalleryMediaResponse> OpenDownloadAsync(
+        public Task<GalleryMediaResponse> OpenDownloadAsync(
             Uri mediaUri, long offset, string? entityTag, DateTimeOffset? lastModified,
             CancellationToken cancellationToken = default)
         {
@@ -69,17 +69,17 @@ public sealed class ResumableMediaTransferTests
             if (request == 1)
             {
                 var stream = new CancelAfterFirstChunkStream(payload.AsMemory(0, 4), cancellation);
-                return new GalleryMediaResponse(stream, (int)HttpStatusCode.OK,
+                return Task.FromResult(new GalleryMediaResponse(stream, (int)HttpStatusCode.OK,
                     payload.Length, null, null, "\"test-etag\"", null,
-                    () => { stream.Dispose(); return ValueTask.CompletedTask; });
+                    () => { stream.Dispose(); return ValueTask.CompletedTask; }));
             }
 
             Assert.Equal(4L, offset);
             Assert.Equal("\"test-etag\"", entityTag);
             var remainder = new MemoryStream(payload, 4, payload.Length - 4, writable: false);
-            return new GalleryMediaResponse(remainder, (int)HttpStatusCode.PartialContent,
+            return Task.FromResult(new GalleryMediaResponse(remainder, (int)HttpStatusCode.PartialContent,
                 payload.Length - 4, 4, payload.Length, "\"test-etag\"", null,
-                () => { remainder.Dispose(); return ValueTask.CompletedTask; });
+                () => { remainder.Dispose(); return ValueTask.CompletedTask; }));
         }
     }
 
