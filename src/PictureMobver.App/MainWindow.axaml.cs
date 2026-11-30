@@ -338,6 +338,7 @@ public sealed partial class MainWindow : Window
             GalleryPageLabel.Text = $"Page {_galleryPage}";
             GalleryPageInput.Text = _galleryPage.ToString();
             GalleryPreviousPageButton.IsEnabled = _galleryPage > 1;
+            GalleryNextPageButton.IsEnabled = _galleryHasMore;
         }
         finally
         {
