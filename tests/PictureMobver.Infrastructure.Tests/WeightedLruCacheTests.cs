@@ -21,6 +21,21 @@ public sealed class WeightedLruCacheTests
     }
 
     [Fact]
+    public void ClearRemovesAllEntriesAndResetsCurrentWeight()
+    {
+        var cache = new WeightedLruCache<string, string>(capacity: 10);
+        cache.Set("a", "A", weight: 4);
+        cache.Set("b", "B", weight: 3);
+
+        cache.Clear();
+
+        Assert.Equal(0, cache.CurrentWeight);
+        Assert.Equal(10, cache.Capacity);
+        Assert.False(cache.TryGet("a", out _));
+        Assert.False(cache.TryGet("b", out _));
+    }
+
+    [Fact]
     public void DoesNotCacheAnEntryLargerThanTheEntireBudget()
     {
         var cache = new WeightedLruCache<string, string>(capacity: 8);
