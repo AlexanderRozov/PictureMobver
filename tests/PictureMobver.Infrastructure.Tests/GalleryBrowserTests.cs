@@ -43,6 +43,55 @@ public sealed class GalleryBrowserTests
     }
 
     [Fact]
+    public async Task DanbooruProvider_ReturnsExactPostCountForSourceSupportedQuery()
+    {
+        using var client = new HttpClient(new StubHandler(request =>
+        {
+            if (request.RequestUri!.AbsolutePath.EndsWith("/counts/posts.json", StringComparison.Ordinal))
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent("""{"counts":{"posts":1234}}""", Encoding.UTF8, "application/json")
+                };
+
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent("""[{"id":1,"file_url":"https://cdn.example.test/1.jpg","tag_string":"taimanin_(series)"}]""", Encoding.UTF8, "application/json")
+            };
+        }));
+        using var provider = new DanbooruGalleryProvider(client);
+
+        var page = await provider.SearchAsync(new GallerySearchRequest("taimanin_(series)", PageSize: 50));
+
+        Assert.Equal(1234, page.TotalCount);
+        Assert.True(page.IsTotalCountExact);
+        Assert.Equal(25, page.TotalPages);
+    }
+
+    [Fact]
+    public async Task DanbooruProvider_MarksCountApproximateWhenLocalFiltersAreApplied()
+    {
+        using var client = new HttpClient(new StubHandler(request =>
+        {
+            if (request.RequestUri!.AbsolutePath.EndsWith("/counts/posts.json", StringComparison.Ordinal))
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent("""{"counts":{"posts":1234}}""", Encoding.UTF8, "application/json")
+                };
+
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent("""[{"id":1,"file_url":"https://cdn.example.test/1.jpg","tag_string":"taimanin_(series)"}]""", Encoding.UTF8, "application/json")
+            };
+        }));
+        using var provider = new DanbooruGalleryProvider(client);
+
+        var page = await provider.SearchAsync(new GallerySearchRequest("taimanin_(series) rating:safe", PageSize: 50));
+
+        Assert.Equal(1234, page.TotalCount);
+        Assert.False(page.IsTotalCountExact);
+    }
+
+    [Fact]
     public async Task DanbooruProvider_PostFiltersAdditionalTagsAndCachesPages()
     {
         const string json = """
@@ -114,6 +163,25 @@ public sealed class GalleryBrowserTests
         Assert.Equal(91, post.Id);
         Assert.Equal(new[] { "cat", "blue_eyes" }, post.Tags);
         Assert.Equal("https://img.example.test/91-preview.jpg", post.PreviewUrl);
+    }
+
+    [Fact]
+    public async Task GelbooruProvider_ReadsTotalCountFromXmlResponse()
+    {
+        const string xml = """
+        <posts count="421"><post id="94" file_url="https://img.example.test/94.jpg" preview_url="https://img.example.test/94-preview.jpg" tags="cat" width="640" height="480" file_size="1234" rating="safe" image="94.jpg" /></posts>
+        """;
+        using var client = new HttpClient(new StubHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent(xml, Encoding.UTF8, "application/xml")
+        }));
+        using var provider = new GelbooruGalleryProvider(client);
+
+        var page = await provider.SearchAsync(new GallerySearchRequest("cat", PageSize: 10));
+
+        Assert.Equal(421, page.TotalCount);
+        Assert.True(page.IsTotalCountExact);
+        Assert.Equal(43, page.TotalPages);
     }
 
     [Fact]
