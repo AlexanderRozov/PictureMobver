@@ -319,7 +319,30 @@ public sealed partial class MainWindow : Window
                                 allProviderPosts.Add(post);
                         }
 
-                        if (!page.HasMore || page.Posts.Count == 0)
+                        // Some gallery endpoints return an empty/short page before the advertised
+                        // last page (temporary CDN/cache inconsistency or pagination throttling).
+                        // Never report a complete scan while provider metadata says more pages exist.
+                        var providerStillHasPages = page.TotalPages.HasValue && page.Page < page.TotalPages.Value;
+                        if (page.Posts.Count == 0)
+                        {
+                            if (providerStillHasPages)
+                            {
+                                incompleteSources.Add(
+                                    $"{provider.DisplayName}: page {page.Page} was empty, but the provider reports {page.TotalPages:N0} pages");
+                            }
+                            stopLoading = true;
+                            break;
+                        }
+
+                        if (!page.HasMore && !providerStillHasPages)
+                        {
+                            stopLoading = true;
+                            break;
+                        }
+
+                        // TotalPages is an upper bound when supplied. It takes precedence over a
+                        // premature HasMore=false flag, which is unreliable on some HTML fallbacks.
+                        if (page.TotalPages.HasValue && page.Page >= page.TotalPages.Value)
                         {
                             stopLoading = true;
                             break;
@@ -330,7 +353,9 @@ public sealed partial class MainWindow : Window
                         reachedSafetyLimit = true;
                 }
 
-                if (!stopLoading && lastPage?.HasMore == true)
+                if (!stopLoading && lastPage is not null &&
+                    (lastPage.HasMore ||
+                     (lastPage.TotalPages.HasValue && lastPage.Page < lastPage.TotalPages.Value)))
                     reachedSafetyLimit = true;
 
                 if (reachedSafetyLimit)
