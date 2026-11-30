@@ -355,7 +355,7 @@ public sealed partial class MainWindow
         _downloadAllExistingTargets = await Task.Run(() => FindExistingDownloads(_galleryDestination!));
         _downloadAllScheduledTargets = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
-        var selectedSourceIds = GetSelectedGalleryProviders().Select(provider => provider.SourceId)
+        var selectedSourceIds = _galleryProviders.Providers.Select(provider => provider.SourceId)
             .Concat(_galleryPosts.Select(item => item.Post.SourceId))
             .Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
         if (selectedSourceIds.Length == 0)
