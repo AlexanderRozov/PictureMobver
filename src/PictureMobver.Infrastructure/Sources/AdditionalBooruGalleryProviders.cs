@@ -441,8 +441,17 @@ public class GelbooruGalleryProvider : BooruGalleryProviderBase
         GalleryPost post, CancellationToken cancellationToken = default)
     {
         var candidates = new List<Uri>();
-        var detailHtml = await GetTextAsync(
-            $"index.php?page=post&s=view&id={post.Id}", cancellationToken);
+        string detailHtml;
+        try
+        {
+            detailHtml = await GetTextAsync(
+                $"index.php?page=post&s=view&id={post.Id}", cancellationToken);
+        }
+        catch (HttpRequestException ex) when (ex.StatusCode == HttpStatusCode.NotFound)
+        {
+            return candidates;
+        }
+
         var imageElement = System.Text.RegularExpressions.Regex.Match(detailHtml,
             """<(?:a|img)\b(?=[^>]*\bid=["']image["'])[^>]*>""",
             System.Text.RegularExpressions.RegexOptions.IgnoreCase);
