@@ -282,7 +282,29 @@ public class GelbooruGalleryProvider : BooruGalleryProviderBase
 
         // The HTML site has a fixed 42-thumbnail page; keep that page boundary so
         // changing the UI page-size slider cannot create gaps or duplicate offsets.
-        return new GallerySearchPage(results, page, results.Count >= htmlPageSize);
+        // Pagination offsets can provide an upper-bound estimate, not an exact result count.
+        long? estimatedCount = null;
+        var pagination = System.Text.RegularExpressions.Regex.Match(html,
+            "<div[^>]*class=[\"'][^\"']*pagination[^\"']*[\"'][^>]*>(?<content>.*?)</div>",
+            System.Text.RegularExpressions.RegexOptions.Singleline | System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+        if (pagination.Success)
+        {
+            var offsets = System.Text.RegularExpressions.Regex.Matches(pagination.Groups["content"].Value,
+                @"[?&]pid=(?<offset>\d+)",
+                System.Text.RegularExpressions.RegexOptions.IgnoreCase)
+                .Select(match => long.TryParse(match.Groups["offset"].Value, out var value) ? (long?)value : null)
+                .Where(value => value.HasValue)
+                .Select(value => value!.Value)
+                .ToArray();
+            if (offsets.Length > 0)
+                estimatedCount = offsets.Max() + htmlPageSize;
+        }
+
+        var estimatedPages = pagination.Success && estimatedCount.HasValue
+            ? Math.Max(1, (int)(estimatedCount.Value / htmlPageSize))
+            : (int?)null;
+        return new GallerySearchPage(results, page, results.Count >= htmlPageSize,
+            estimatedCount, IsTotalCountExact: false, TotalPages: estimatedPages);
     }
 
     private GallerySearchPage ParseJsonPosts(JsonElement root, int page, int requestedLimit)
@@ -320,7 +342,17 @@ public class GelbooruGalleryProvider : BooruGalleryProviderBase
             throw new InvalidDataException("Gelbooru returned an unsupported DAPI post shape.");
         }
 
-        return new GallerySearchPage(results, page, results.Count >= Math.Clamp(requestedLimit, 1, 100));
+        long? totalCount = null;
+        if (root.ValueKind == JsonValueKind.Object &&
+            (root.TryGetProperty("@attributes", out var attributes) || root.TryGetProperty("attributes", out attributes)) &&
+            attributes.ValueKind == JsonValueKind.Object)
+            totalCount = Number(attributes, "count");
+
+        var totalPages = totalCount.HasValue
+            ? Math.Max(1, (int)Math.Ceiling(totalCount.Value / (double)Math.Clamp(requestedLimit, 1, 100)))
+            : (int?)null;
+        return new GallerySearchPage(results, page,
+            results.Count >= Math.Clamp(requestedLimit, 1, 100), totalCount, totalCount.HasValue, totalPages);
     }
 
     private GalleryPost? MapJsonPost(JsonElement item)
@@ -367,7 +399,13 @@ public class GelbooruGalleryProvider : BooruGalleryProviderBase
                 Attr("rating"), imageName is null ? Path.GetExtension(fileUrl) : Path.GetExtension(imageName));
             if (post is not null) results.Add(post);
         }
-        return new GallerySearchPage(results, page, results.Count >= Math.Clamp(requestedLimit, 1, 100));
+
+        var totalCount = long.TryParse(root.Attribute("count")?.Value, out var count) ? count : (long?)null;
+        var totalPages = totalCount.HasValue
+            ? Math.Max(1, (int)Math.Ceiling(totalCount.Value / (double)Math.Clamp(requestedLimit, 1, 100)))
+            : (int?)null;
+        return new GallerySearchPage(results, page,
+            results.Count >= Math.Clamp(requestedLimit, 1, 100), totalCount, totalCount.HasValue, totalPages);
     }
 
     public override async Task<IReadOnlyList<string>> SuggestTagsAsync(string prefix, CancellationToken cancellationToken = default)
