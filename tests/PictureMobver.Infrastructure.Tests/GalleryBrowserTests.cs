@@ -204,12 +204,37 @@ public sealed class GalleryBrowserTests
             Assert.Equal(new byte[] { 1, 2, 3, 4 }, await File.ReadAllBytesAsync(downloaded));
             Assert.Contains(requests, url => url.EndsWith("/original/911.png", StringComparison.Ordinal));
             Assert.Contains(requests, url => url.EndsWith("/sample/911.jpg", StringComparison.Ordinal));
-            Assert.DoesNotContain(requests, url => url.Contains("page=post&s=view&id=911", StringComparison.Ordinal));
+            Assert.Contains(requests, url => url.Contains("page=post&s=view&id=911", StringComparison.Ordinal));
         }
         finally
         {
             if (Directory.Exists(directory)) Directory.Delete(directory, recursive: true);
         }
+    }
+
+    [Fact]
+    public async Task GelbooruProvider_ResolvesOriginalCandidatesFromPostPageAfterIndexedUrl404()
+    {
+        using var client = new HttpClient(new StubHandler(request =>
+        {
+            if (request.RequestUri!.AbsoluteUri.Contains("page=post&s=view&id=779", StringComparison.Ordinal))
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent(
+                        """<a id="image" href="//img.example.test/images/original.png"><img src="https://img.example.test/sample.webp" /></a>""",
+                        Encoding.UTF8, "text/html")
+                };
+            return new HttpResponseMessage(HttpStatusCode.NotFound);
+        }));
+        using var provider = new GelbooruGalleryProvider(client);
+        var post = new GalleryPost("gelbooru", 779, "https://img.example.test/preview.jpg",
+            "https://img.example.test/missing.jpg", ["cat"], 100, 100, 4, "safe", ".jpg");
+
+        var candidates = await provider.ResolveOriginalMediaUrlsAsync(post);
+
+        Assert.Equal(2, candidates.Count);
+        Assert.Equal("https://img.example.test/images/original.png", candidates[0].AbsoluteUri);
+        Assert.Equal("https://img.example.test/sample.webp", candidates[1].AbsoluteUri);
     }
 
     [Fact]
