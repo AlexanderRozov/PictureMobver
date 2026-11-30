@@ -72,6 +72,7 @@ public sealed partial class MainWindow : Window
     private bool _galleryHasMore;
     private bool _gallerySearchInProgress;
     private bool _galleryDownloadRunning;
+    private bool _isApplyingQueueOrder;
     private readonly List<string> _gallerySelectedTags = [];
     private readonly List<string> _galleryExcludedTags = [];
     // Byte-bounded LRU: only disposable thumbnail/preview bytes live here; user originals never do.
@@ -231,8 +232,25 @@ public sealed partial class MainWindow : Window
 
     private async Task LoadGalleryQueueAsync()
     {
-        try { await _galleryQueue.LoadAsync(); RefreshGalleryQueueView(); }
-        catch (Exception ex) { GalleryStatusLabel.Text = $"Queue restore failed: {ex.Message}"; }
+        try
+        {
+            await _galleryQueue.LoadAsync();
+            _isApplyingQueueOrder = true;
+            GalleryQueueOrderComboBox.SelectedIndex = _galleryQueue.QueueOrder switch
+            {
+                GalleryDownloadOrder.NewestFirst => 1,
+                GalleryDownloadOrder.PostIdAscending => 2,
+                GalleryDownloadOrder.PostIdDescending => 3,
+                _ => 0
+            };
+            _isApplyingQueueOrder = false;
+            RefreshGalleryQueueView();
+        }
+        catch (Exception ex)
+        {
+            _isApplyingQueueOrder = false;
+            GalleryStatusLabel.Text = $"Queue restore failed: {ex.Message}";
+        }
     }
 
     private string BuildGalleryQuery()
@@ -1345,6 +1363,7 @@ public sealed partial class MainWindow : Window
 
     private async Task ChangeGalleryQueueOrderAsync()
     {
+        if (_isApplyingQueueOrder) return;
         var order = GalleryQueueOrderComboBox.SelectedIndex switch
         {
             1 => GalleryDownloadOrder.NewestFirst,
@@ -1354,7 +1373,14 @@ public sealed partial class MainWindow : Window
         };
         await _galleryQueueInitialization;
         await _galleryQueue.SetOrderAsync(order);
-        GalleryQueueFooterLabel.Text = $"Queue order saved · {GalleryQueueOrderComboBox.SelectedItem}";
+        var label = GalleryQueueOrderComboBox.SelectedIndex switch
+        {
+            1 => "newest first · from end",
+            2 => "post ID ascending",
+            3 => "post ID descending",
+            _ => "oldest first"
+        };
+        GalleryQueueFooterLabel.Text = $"Queue order saved · {label}";
     }
 
     private async Task ResumeGalleryDownloadsAsync()
