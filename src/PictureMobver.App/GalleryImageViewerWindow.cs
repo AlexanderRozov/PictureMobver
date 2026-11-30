@@ -158,16 +158,39 @@ public sealed class GalleryImageViewerWindow : Window
         try
         {
             var provider = _providers.GetRequired(post.SourceId);
-            await using var source = await provider.OpenReadAsync(new Uri(post.FileUrl), token);
-            using var memory = new MemoryStream();
-            var buffer = new byte[128 * 1024];
-            int read;
-            while ((read = await source.ReadAsync(buffer, token)) > 0)
+            var candidates = await provider.ResolveOriginalMediaUrlsAsync(post, token);
+            Exception? lastError = null;
+            MemoryStream? loadedMemory = null;
+            foreach (var mediaUri in candidates)
             {
-                if (memory.Length + read > 512L * 1024 * 1024)
-                    throw new InvalidDataException("The original image exceeds the 512 MB viewer limit.");
-                await memory.WriteAsync(buffer.AsMemory(0, read), token);
+                token.ThrowIfCancellationRequested();
+                try
+                {
+                    await using var source = await provider.OpenReadAsync(mediaUri, token);
+                    var candidateMemory = new MemoryStream();
+                    var buffer = new byte[128 * 1024];
+                    int read;
+                    while ((read = await source.ReadAsync(buffer, token)) > 0)
+                    {
+                        if (candidateMemory.Length + read > 512L * 1024 * 1024)
+                        {
+                            candidateMemory.Dispose();
+                            throw new InvalidDataException("The original image exceeds the 512 MB viewer limit.");
+                        }
+                        await candidateMemory.WriteAsync(buffer.AsMemory(0, read), token);
+                    }
+                    loadedMemory = candidateMemory;
+                    break;
+                }
+                catch (HttpRequestException ex) when (ex.StatusCode == System.Net.HttpStatusCode.NotFound)
+                {
+                    lastError = ex;
+                }
             }
+
+            if (loadedMemory is null)
+                throw lastError ?? new HttpRequestException("No usable original media URL was found.");
+            using var memory = loadedMemory;
 
             memory.Position = 0;
             var bitmap = new Bitmap(memory);
@@ -219,10 +242,26 @@ public sealed class GalleryImageViewerWindow : Window
         _status.Text = "Saving original…";
         try
         {
-            await using var input = await _providers.GetRequired(post.SourceId)
-                .OpenReadAsync(new Uri(post.FileUrl));
+            var provider = _providers.GetRequired(post.SourceId);
+            var candidates = await provider.ResolveOriginalMediaUrlsAsync(post);
+            Exception? lastError = null;
             await using var output = await file.OpenWriteAsync();
-            await input.CopyToAsync(output, 128 * 1024);
+            var saved = false;
+            foreach (var mediaUri in candidates)
+            {
+                try
+                {
+                    await using var input = await provider.OpenReadAsync(mediaUri);
+                    await input.CopyToAsync(output, 128 * 1024);
+                    saved = true;
+                    break;
+                }
+                catch (HttpRequestException ex) when (ex.StatusCode == System.Net.HttpStatusCode.NotFound)
+                {
+                    lastError = ex;
+                }
+            }
+            if (!saved) throw lastError ?? new HttpRequestException("No usable original media URL was found.");
             _status.Text = $"Saved: {file.Name}";
         }
         catch (Exception ex)
