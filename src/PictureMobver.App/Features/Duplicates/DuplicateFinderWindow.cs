@@ -194,8 +194,8 @@ public sealed class DuplicateFinderWindow : Window
             var previousScan = await _repository.LoadLastCompletedScanAsync();
             if (previousScan is not null)
             {
-                _pHashThresholdSlider.Value = previousScan.PHashDistanceThreshold;
-                _dHashThresholdSlider.Value = previousScan.DHashDistanceThreshold;
+                _pHashThresholdSlider.Value = previousScan.PHashDistanceThreshold ?? 8;
+                _dHashThresholdSlider.Value = previousScan.DHashDistanceThreshold ?? 10;
                 UpdateThresholdLabel();
                 RenderResults(previousScan);
                 _status.Text = $"Showing last completed scan from {previousScan.CompletedAtUtc.LocalDateTime:g}. Start a new scan when ready.";
