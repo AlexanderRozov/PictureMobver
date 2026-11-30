@@ -290,6 +290,7 @@ public sealed partial class MainWindow : Window
                 var seenPostIds = new HashSet<long>();
                 var activeQuery = query;
                 var cursorWindows = 0;
+                GallerySearchPage? summaryMetadataPage = null;
                 var canUseGelbooruCursor = provider.SourceId.Equals("gelbooru", StringComparison.OrdinalIgnoreCase) &&
                     !query.Split(' ', StringSplitOptions.RemoveEmptyEntries)
                         .Any(term => term.StartsWith("id:", StringComparison.OrdinalIgnoreCase));
@@ -322,6 +323,7 @@ public sealed partial class MainWindow : Window
                         {
                             var page = pageBatch[pageIndex];
                             firstPage ??= page;
+                            summaryMetadataPage ??= page;
                             lastPage = page;
 
                             foreach (var post in page.Posts)
@@ -406,9 +408,9 @@ public sealed partial class MainWindow : Window
                     allProviderPosts.ToArray(),
                     1,
                     false,
-                    lastPage?.TotalCount,
-                    lastPage?.IsTotalCountExact ?? false,
-                    lastPage?.TotalPages);
+                    summaryMetadataPage?.TotalCount,
+                    summaryMetadataPage?.IsTotalCountExact ?? false,
+                    summaryMetadataPage?.TotalPages);
                 pages.Add(summaryPage);
             }
 
