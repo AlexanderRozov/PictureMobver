@@ -5,6 +5,8 @@ using Avalonia.Input;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform.Storage;
+using Avalonia.Threading;
+using PictureMobver.Infrastructure.Imaging;
 using PictureMobver.Application.Sources;
 using PictureMobver.Core.Models;
 
@@ -22,7 +24,17 @@ public sealed class GalleryImageViewerWindow : Window
     private readonly Slider _zoomSlider;
     private readonly Button _previousButton;
     private readonly Button _nextButton;
+    private readonly Button _animationButton;
     private Bitmap? _bitmap;
+    private DispatcherTimer? _animationTimer;
+    private byte[]? _animationEncodedBytes;
+    private int[] _animationFrameDurations = [];
+    private int _animationFrameIndex;
+    private int _animationRepeatCount;
+    private int _animationCompletedLoops;
+    private bool _animationFrameLoading;
+    private bool _animationFinished;
+    private string _animationFormat = string.Empty;
     private CancellationTokenSource? _loadCancellation;
     private int _index;
     private double _fitScale = 1;
@@ -55,10 +67,12 @@ public sealed class GalleryImageViewerWindow : Window
         _previousButton = new Button { Content = "← Previous", MinWidth = 100, MinHeight = 36 };
         _nextButton = new Button { Content = "Next →", MinWidth = 100, MinHeight = 36 };
         var saveButton = new Button { Content = "Save image", MinWidth = 110, MinHeight = 36 };
+        _animationButton = new Button { Content = "Play animation", MinWidth = 120, MinHeight = 36, IsEnabled = false };
         var closeButton = new Button { Content = "Close", MinWidth = 90, MinHeight = 36 };
         _previousButton.Click += async (_, _) => await NavigateAsync(-1);
         _nextButton.Click += async (_, _) => await NavigateAsync(1);
         saveButton.Click += async (_, _) => await SaveCurrentAsync();
+        _animationButton.Click += async (_, _) => await ToggleAnimationAsync();
         closeButton.Click += (_, _) => Close();
 
         var header = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), Margin = new Thickness(14, 10) };
@@ -84,6 +98,7 @@ public sealed class GalleryImageViewerWindow : Window
         footer.Children.Add(_previousButton);
         footer.Children.Add(_nextButton);
         footer.Children.Add(saveButton);
+        footer.Children.Add(_animationButton);
         footer.Children.Add(new TextBlock { Text = "Zoom", VerticalAlignment = VerticalAlignment.Center, Foreground = new SolidColorBrush(Color.Parse("#AAB0BC")) });
         footer.Children.Add(_zoomSlider);
         footer.Children.Add(_zoomLabel);
@@ -123,6 +138,7 @@ public sealed class GalleryImageViewerWindow : Window
         };
         Closed += (_, _) =>
         {
+            StopAnimation();
             _loadCancellation?.Cancel();
             _loadCancellation?.Dispose();
             _bitmap?.Dispose();
@@ -142,6 +158,7 @@ public sealed class GalleryImageViewerWindow : Window
     private async Task LoadCurrentAsync()
     {
         if (_posts.Count == 0) return;
+        StopAnimation();
         _loadCancellation?.Cancel();
         _loadCancellation?.Dispose();
         _loadCancellation = new CancellationTokenSource();
@@ -197,16 +214,48 @@ public sealed class GalleryImageViewerWindow : Window
             if (loadedMemory is null)
                 throw lastError ?? new HttpRequestException("No usable original media URL was found.");
             using var memory = loadedMemory;
+            var encodedBytes = memory.ToArray();
+            var animationMetadata = await Task.Run(
+                () => AnimatedImageDecoder.TryGetMetadata(encodedBytes), token);
+            var isSupportedAnimation = animationMetadata is not null &&
+                (post.FileExtension.Equals(".gif", StringComparison.OrdinalIgnoreCase) ||
+                 post.FileExtension.Equals(".webp", StringComparison.OrdinalIgnoreCase));
 
-            memory.Position = 0;
-            var bitmap = new Bitmap(memory);
+            Bitmap bitmap;
+            if (isSupportedAnimation)
+            {
+                _animationEncodedBytes = encodedBytes;
+                _animationFrameDurations = animationMetadata!.Frames
+                    .Select(frame => frame.DurationMilliseconds)
+                    .ToArray();
+                _animationRepeatCount = animationMetadata.RepetitionCount;
+                _animationFormat = animationMetadata.Format;
+                var firstFramePng = await Task.Run(
+                    () => AnimatedImageDecoder.DecodeFrameToPng(encodedBytes, 0), token);
+                using var firstFrameStream = new MemoryStream(firstFramePng, writable: false);
+                bitmap = new Bitmap(firstFrameStream);
+            }
+            else
+            {
+                memory.Position = 0;
+                bitmap = new Bitmap(memory);
+            }
+
             if (token.IsCancellationRequested) { bitmap.Dispose(); return; }
             _bitmap = bitmap;
             _image.Source = bitmap;
             _fitScale = Math.Min(1d, Math.Min((Width - 70) / Math.Max(1, bitmap.PixelSize.Width), (Height - 190) / Math.Max(1, bitmap.PixelSize.Height)));
             _zoomSlider.Value = 100;
             ApplyZoom();
-            _status.Text = $"{bitmap.PixelSize.Width:N0} × {bitmap.PixelSize.Height:N0} · {memory.Length / 1024d / 1024d:N1} MB · {_index + 1}/{_posts.Count}";
+            _status.Text = isSupportedAnimation
+                ? $"{bitmap.PixelSize.Width:N0} × {bitmap.PixelSize.Height:N0} · {_animationFormat} · {_animationFrameDurations.Length} frames · {memory.Length / 1024d / 1024d:N1} MB · {_index + 1}/{_posts.Count}"
+                : $"{bitmap.PixelSize.Width:N0} × {bitmap.PixelSize.Height:N0} · {memory.Length / 1024d / 1024d:N1} MB · {_index + 1}/{_posts.Count}";
+
+            if (isSupportedAnimation)
+            {
+                _animationButton.IsEnabled = true;
+                StartAnimation();
+            }
         }
         catch (OperationCanceledException) { }
         catch (Exception ex)
@@ -214,6 +263,122 @@ public sealed class GalleryImageViewerWindow : Window
             if (!token.IsCancellationRequested)
                 _status.Text = $"Could not load original: {ex.Message}";
         }
+    }
+
+    private void StartAnimation()
+    {
+        if (_animationEncodedBytes is null || _animationFrameDurations.Length < 2)
+            return;
+
+        _animationTimer?.Stop();
+        _animationTimer = new DispatcherTimer
+        {
+            Interval = TimeSpan.FromMilliseconds(_animationFrameDurations[_animationFrameIndex])
+        };
+        _animationTimer.Tick += OnAnimationTimerTick;
+        _animationTimer.Start();
+        _animationButton.Content = "Pause animation";
+    }
+
+    private async Task ToggleAnimationAsync()
+    {
+        if (_animationTimer?.IsEnabled == true)
+        {
+            _animationTimer.Stop();
+            _animationButton.Content = "Play animation";
+            return;
+        }
+
+        if (_animationEncodedBytes is null) return;
+        if (_animationFinished)
+        {
+            _animationFinished = false;
+            _animationCompletedLoops = 0;
+            await DisplayAnimationFrameAsync(0);
+        }
+        StartAnimation();
+    }
+
+    private async void OnAnimationTimerTick(object? sender, EventArgs e)
+    {
+        if (_animationFrameLoading || _animationEncodedBytes is null)
+            return;
+
+        var nextFrame = _animationFrameIndex + 1;
+        if (nextFrame >= _animationFrameDurations.Length)
+        {
+            if (_animationRepeatCount >= 0 && _animationCompletedLoops >= _animationRepeatCount)
+            {
+                _animationTimer?.Stop();
+                _animationFinished = true;
+                _animationButton.Content = "Replay animation";
+                return;
+            }
+
+            _animationCompletedLoops++;
+            nextFrame = 0;
+        }
+
+        _animationFrameLoading = true;
+        try
+        {
+            await DisplayAnimationFrameAsync(nextFrame);
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception ex)
+        {
+            _animationTimer?.Stop();
+            _animationButton.Content = "Play animation";
+            _status.Text = $"Animation playback stopped: {ex.Message}";
+        }
+        finally
+        {
+            _animationFrameLoading = false;
+        }
+    }
+
+    private async Task DisplayAnimationFrameAsync(int frameIndex)
+    {
+        var encodedBytes = _animationEncodedBytes;
+        if (encodedBytes is null) return;
+        var token = _loadCancellation?.Token ?? CancellationToken.None;
+        var pngBytes = await Task.Run(
+            () => AnimatedImageDecoder.DecodeFrameToPng(encodedBytes, frameIndex), token);
+        token.ThrowIfCancellationRequested();
+        if (!ReferenceEquals(encodedBytes, _animationEncodedBytes)) return;
+
+        using var frameStream = new MemoryStream(pngBytes, writable: false);
+        var frameBitmap = new Bitmap(frameStream);
+        var previousBitmap = _bitmap;
+        _bitmap = frameBitmap;
+        _image.Source = frameBitmap;
+        previousBitmap?.Dispose();
+        _animationFrameIndex = frameIndex;
+        ApplyZoom();
+
+        if (_animationTimer is not null)
+            _animationTimer.Interval = TimeSpan.FromMilliseconds(_animationFrameDurations[frameIndex]);
+    }
+
+    private void StopAnimation()
+    {
+        if (_animationTimer is not null)
+        {
+            _animationTimer.Stop();
+            _animationTimer.Tick -= OnAnimationTimerTick;
+            _animationTimer = null;
+        }
+
+        _animationEncodedBytes = null;
+        _animationFrameDurations = [];
+        _animationFrameIndex = 0;
+        _animationRepeatCount = 0;
+        _animationCompletedLoops = 0;
+        _animationFrameLoading = false;
+        _animationFinished = false;
+        _animationFormat = string.Empty;
+        _animationButton.IsEnabled = false;
+        _animationButton.Content = "Play animation";
     }
 
     private void ApplyZoom()
