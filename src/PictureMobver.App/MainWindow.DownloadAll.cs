@@ -62,6 +62,7 @@ public sealed partial class MainWindow
     private int _downloadAllPageLimit;
     private int _downloadAllImageLimit;
     private bool _downloadAllStartingDiscovery;
+    private bool _downloadAllDiscoveryFailed;
 
     private sealed record DownloadWorkItem(GalleryPostPreview Preview, int Page);
 
@@ -296,6 +297,11 @@ public sealed partial class MainWindow
             GalleryStatusLabel.Text = "Pause the persistent queue before starting Download all";
             return;
         }
+        if (_gallerySearchInProgress && _downloadAllSettings.Session is { Active: true })
+        {
+            GalleryStatusLabel.Text = "The previous discovery request is still finishing after pause. Resume when the search settles.";
+            return;
+        }
 
         if (!await EnsureGalleryDestinationAsync()) return;
 
@@ -321,6 +327,7 @@ public sealed partial class MainWindow
         var token = _downloadAllCancellation.Token;
         _downloadAllRunning = true;
         _stopDownloadAllRequested = false;
+        _downloadAllDiscoveryFailed = false;
         _galleryPage = 1;
         _downloadAllSettings.Session = CaptureDownloadAllSession(active: true);
         _downloadAllSettings.Session.Page = 1;
@@ -366,8 +373,11 @@ public sealed partial class MainWindow
 
             // If discovery was already in progress, these are its first results. The same
             // target-key set prevents them from being enqueued twice when the search continues.
-            foreach (var preview in _galleryPosts.ToArray())
-                await QueueDiscoveredDownloadAsync(preview, _galleryPage);
+            if (!restartDiscovery)
+            {
+                foreach (var preview in _galleryPosts.ToArray())
+                    await QueueDiscoveredDownloadAsync(preview, _galleryPage);
+            }
 
             if (restartDiscovery)
             {
@@ -379,7 +389,7 @@ public sealed partial class MainWindow
                 channel.Writer.TryComplete();
 
             await Task.WhenAll(workers);
-            completed = !token.IsCancellationRequested;
+            completed = !token.IsCancellationRequested && !_downloadAllDiscoveryFailed;
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
         catch (Exception ex)
@@ -442,6 +452,11 @@ public sealed partial class MainWindow
                 GalleryDownloadAllProgressLabel.Text = $"Paused · {totals}";
                 GalleryStatusLabel.Text = $"Download all paused · {downloadedTotal:N0} downloaded. Resume will rediscover from the beginning and skip completed files.";
             }
+            else if (_downloadAllDiscoveryFailed)
+            {
+                GalleryDownloadAllProgressLabel.Text = $"Paused after discovery error · {totals}";
+                GalleryStatusLabel.Text = "Gallery discovery failed during Download all. Progress is saved; resume will retry discovery from the beginning.";
+            }
         }
     }
 
@@ -451,6 +466,9 @@ public sealed partial class MainWindow
         var state = _downloadAllPipelineState;
         if (channel is null || state is null) return;
         if (_downloadAllPageLimit > 0 && page > _downloadAllPageLimit) return;
+
+        if (_downloadAllImageLimit > 0 && Volatile.Read(ref state.Total) >= _downloadAllImageLimit)
+            return;
 
         var post = preview.Post;
         var postStem = $"{post.SourceId}_{post.Id}";
@@ -475,9 +493,6 @@ public sealed partial class MainWindow
             ShowPageProgress(page, state, _downloadLanes.Count);
             return;
         }
-
-        if (_downloadAllImageLimit > 0 && Volatile.Read(ref state.Total) >= _downloadAllImageLimit)
-            return;
 
         Interlocked.Increment(ref state.Total);
         await channel.Writer.WriteAsync(new DownloadWorkItem(preview, page),
