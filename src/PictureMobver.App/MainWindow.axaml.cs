@@ -2,6 +2,7 @@ using System.Collections.ObjectModel;
 using System.Collections.Concurrent;
 using System.Runtime.InteropServices;
 using System.Net.Http;
+using System.Threading.Channels;
 using PictureMobver.Infrastructure.Downloads;
 using Avalonia;
 using Avalonia.Controls;
@@ -459,42 +460,77 @@ public sealed partial class MainWindow : Window
         _galleryThumbnailsCancellation?.Dispose();
         _galleryThumbnailsCancellation = new CancellationTokenSource();
         var token = _galleryThumbnailsCancellation.Token;
-        using var limiter = new SemaphoreSlim(GalleryThumbnailConcurrency);
-        var tasks = posts.Where(x => x.Thumbnail is null).Select(async item =>
+
+        var channel = Channel.CreateBounded<GalleryPostPreview>(
+            new BoundedChannelOptions(GalleryThumbnailConcurrency * 2)
+            {
+                FullMode = BoundedChannelFullMode.Wait,
+                SingleWriter = true,
+                SingleReader = false
+            });
+
+        async Task ProduceAsync()
         {
-            await limiter.WaitAsync(token);
             try
             {
-                // Up to three attempts; after that the preview is marked failed and the walk moves on.
-                for (var attempt = 1; attempt <= GalleryPreviewMaxAttempts; attempt++)
+                foreach (var item in posts)
                 {
                     token.ThrowIfCancellationRequested();
-                    try
+                    if (item.Thumbnail is null)
+                        await channel.Writer.WriteAsync(item, token);
+                }
+            }
+            catch (OperationCanceledException) { }
+            finally
+            {
+                channel.Writer.TryComplete();
+            }
+        }
+
+        async Task ConsumeAsync()
+        {
+            try
+            {
+                await foreach (var item in channel.Reader.ReadAllAsync(token))
+                {
+                    for (var attempt = 1; attempt <= GalleryPreviewMaxAttempts; attempt++)
                     {
-                        var bitmap = await TryLoadThumbnailAsync(item, token);
-                        await Dispatcher.UIThread.InvokeAsync(() =>
+                        token.ThrowIfCancellationRequested();
+                        try
                         {
-                            if (token.IsCancellationRequested) bitmap.Dispose();
-                            else item.Thumbnail = bitmap;
-                        });
-                        return;
-                    }
-                    catch (OperationCanceledException) { throw; }
-                    catch (Exception) when (attempt < GalleryPreviewMaxAttempts)
-                    {
-                        await Task.Delay(TimeSpan.FromMilliseconds(500 * attempt), token);
-                    }
-                    catch (Exception)
-                    {
-                        // Keep the result usable even if its thumbnail is unavailable.
-                        await Dispatcher.UIThread.InvokeAsync(() => item.ThumbnailFailed = true);
+                            var bitmap = await TryLoadThumbnailAsync(item, token);
+                            await Dispatcher.UIThread.InvokeAsync(() =>
+                            {
+                                if (token.IsCancellationRequested) bitmap.Dispose();
+                                else item.Thumbnail = bitmap;
+                            });
+                            break;
+                        }
+                        catch (OperationCanceledException) { throw; }
+                        catch (Exception) when (attempt < GalleryPreviewMaxAttempts)
+                        {
+                            await Task.Delay(TimeSpan.FromMilliseconds(500 * attempt), token);
+                        }
+                        catch (Exception)
+                        {
+                            // Keep the result usable even if its thumbnail is unavailable.
+                            await Dispatcher.UIThread.InvokeAsync(() => item.ThumbnailFailed = true);
+                        }
                     }
                 }
             }
             catch (OperationCanceledException) { }
-            finally { limiter.Release(); }
-        }).ToArray();
-        try { await Task.WhenAll(tasks); }
+        }
+
+        var producer = ProduceAsync();
+        var consumers = Enumerable.Range(0, GalleryThumbnailConcurrency)
+            .Select(_ => ConsumeAsync())
+            .ToArray();
+
+        try
+        {
+            await Task.WhenAll(consumers.Append(producer));
+        }
         catch (OperationCanceledException) { }
     }
 
