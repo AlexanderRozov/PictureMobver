@@ -356,7 +356,8 @@ public class GelbooruGalleryProvider : BooruGalleryProviderBase
             ? Math.Max(1, (int)Math.Ceiling(estimatedCount.Value / (double)htmlPageSize))
             : (int?)null;
         var hasNextPage = results.Count >= htmlPageSize ||
-            offsets.Any(value => value > offset);
+            offsets.Any(value => value > offset) ||
+            (estimatedPages.HasValue && page < estimatedPages.Value);
         if (html.Contains("Just a moment", StringComparison.OrdinalIgnoreCase) ||
             html.Contains("cf-chl-", StringComparison.OrdinalIgnoreCase) ||
             html.Contains("Access denied", StringComparison.OrdinalIgnoreCase))
