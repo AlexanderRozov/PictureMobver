@@ -373,9 +373,9 @@ public sealed partial class MainWindow : Window
                          (lastPage.TotalPages.HasValue && lastPage.Page < lastPage.TotalPages.Value)))
                         reachedSafetyLimit = true;
 
-                    if (windowFirstPage is { IsTotalCountExact: false, TotalCount: long windowEstimate })
+                    if (windowFirstPage?.TotalCount is long windowEstimate)
                         estimatedCountAcrossWindows += windowEstimate;
-                    else if (windowFirstPage is { IsTotalCountExact: false })
+                    else
                         allWindowsHaveEstimatedCount = false;
 
                     if (reachedSafetyLimit)
