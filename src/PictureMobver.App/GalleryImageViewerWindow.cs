@@ -28,6 +28,7 @@ public sealed class GalleryImageViewerWindow : Window
     private Bitmap? _bitmap;
     private DispatcherTimer? _animationTimer;
     private byte[]? _animationEncodedBytes;
+    private int _animationEncodedLength;
     private int[] _animationFrameDurations = [];
     private int _animationFrameIndex;
     private int _animationRepeatCount;
@@ -214,9 +215,12 @@ public sealed class GalleryImageViewerWindow : Window
             if (loadedMemory is null)
                 throw lastError ?? new HttpRequestException("No usable original media URL was found.");
             using var memory = loadedMemory;
-            var encodedBytes = memory.ToArray();
+            if (!memory.TryGetBuffer(out var encodedSegment) || encodedSegment.Array is null)
+                throw new InvalidDataException("The viewer could not access the downloaded image buffer.");
+            var encodedBytes = encodedSegment.Array;
+            var encodedLength = checked((int)memory.Length);
             var animationMetadata = await Task.Run(
-                () => AnimatedImageDecoder.TryGetMetadata(encodedBytes), token);
+                () => AnimatedImageDecoder.TryGetMetadata(encodedBytes, encodedLength), token);
             var isSupportedAnimation = animationMetadata is not null &&
                 (post.FileExtension.Equals(".gif", StringComparison.OrdinalIgnoreCase) ||
                  post.FileExtension.Equals(".webp", StringComparison.OrdinalIgnoreCase));
@@ -225,13 +229,14 @@ public sealed class GalleryImageViewerWindow : Window
             if (isSupportedAnimation)
             {
                 _animationEncodedBytes = encodedBytes;
+                _animationEncodedLength = encodedLength;
                 _animationFrameDurations = animationMetadata!.Frames
                     .Select(frame => frame.DurationMilliseconds)
                     .ToArray();
                 _animationRepeatCount = animationMetadata.RepetitionCount;
                 _animationFormat = animationMetadata.Format;
                 var firstFramePng = await Task.Run(
-                    () => AnimatedImageDecoder.DecodeFrameToPng(encodedBytes, 0), token);
+                    () => AnimatedImageDecoder.DecodeFrameToPng(encodedBytes, encodedLength, 0), token);
                 using var firstFrameStream = new MemoryStream(firstFramePng, writable: false);
                 bitmap = new Bitmap(firstFrameStream);
             }
@@ -341,9 +346,10 @@ public sealed class GalleryImageViewerWindow : Window
     {
         var encodedBytes = _animationEncodedBytes;
         if (encodedBytes is null) return;
+        var encodedLength = _animationEncodedLength;
         var token = _loadCancellation?.Token ?? CancellationToken.None;
         var pngBytes = await Task.Run(
-            () => AnimatedImageDecoder.DecodeFrameToPng(encodedBytes, frameIndex), token);
+            () => AnimatedImageDecoder.DecodeFrameToPng(encodedBytes, encodedLength, frameIndex), token);
         token.ThrowIfCancellationRequested();
         if (!ReferenceEquals(encodedBytes, _animationEncodedBytes)) return;
 
@@ -370,6 +376,7 @@ public sealed class GalleryImageViewerWindow : Window
         }
 
         _animationEncodedBytes = null;
+        _animationEncodedLength = 0;
         _animationFrameDurations = [];
         _animationFrameIndex = 0;
         _animationRepeatCount = 0;
