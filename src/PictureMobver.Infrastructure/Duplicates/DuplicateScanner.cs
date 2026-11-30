@@ -39,7 +39,9 @@ public sealed class DuplicateScanner : IDuplicateScanner
 
         var startedAt = DateTimeOffset.UtcNow;
         var errors = new ConcurrentBag<DuplicateScanError>();
-        var paths = DiscoverFiles(options, errors, cancellationToken);
+        progress?.Report(new DuplicateScanProgress(0, 0, 0, null));
+        var paths = await Task.Run(
+            () => DiscoverFiles(options, errors, cancellationToken), cancellationToken).ConfigureAwait(false);
         var results = new ConcurrentBag<DuplicateFileRecord>();
         var processed = 0;
         var failed = 0;
@@ -96,10 +98,16 @@ public sealed class DuplicateScanner : IDuplicateScanner
         await SavePersistentCacheAsync(results, persistentRoots, cancellationToken).ConfigureAwait(false);
 
         var fileResults = results.OrderBy(file => file.FullPath, StringComparer.OrdinalIgnoreCase).ToArray();
-        var exactGroups = _matcher.FindExactGroups(fileResults);
-        IReadOnlyList<DuplicateGroup> visualGroups = options.IncludeVisualDuplicates
-            ? _matcher.FindVisualGroups(fileResults, options.PHashDistanceThreshold, options.DHashDistanceThreshold)
-            : Array.Empty<DuplicateGroup>();
+        var groups = await Task.Run(() =>
+        {
+            var exact = _matcher.FindExactGroups(fileResults);
+            IReadOnlyList<DuplicateGroup> visual = options.IncludeVisualDuplicates
+                ? _matcher.FindVisualGroups(fileResults, options.PHashDistanceThreshold, options.DHashDistanceThreshold)
+                : Array.Empty<DuplicateGroup>();
+            return (Exact: exact, Visual: visual);
+        }, cancellationToken).ConfigureAwait(false);
+        var exactGroups = groups.Exact;
+        var visualGroups = groups.Visual;
 
         return new DuplicateScanResult(
             startedAt,

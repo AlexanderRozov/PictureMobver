@@ -181,7 +181,11 @@ public sealed class DuplicateFinderWindow : Window
         _status.Text = "Temporary folder added. It will not be saved between runs.";
     }
 
-    private void ClearTemporaryRoots() => _temporaryRoots.Clear();
+    private Task ClearTemporaryRoots()
+    {
+        _temporaryRoots.Clear();
+        return Task.CompletedTask;
+    }
 
     private async Task<string?> PickFolderAsync(string title)
     {
