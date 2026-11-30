@@ -552,11 +552,11 @@ public sealed class GalleryBrowserTests
         using var provider = new GelbooruGalleryProvider(client);
 
         var page = await provider.SearchAsync(
-            new GallerySearchRequest("taimanin id:>123 sort:id:asc", Page: 1, PageSize: 42));
+            new GallerySearchRequest("taimanin id:<125 sort:id:desc", Page: 1, PageSize: 42));
 
         Assert.Equal(124, Assert.Single(page.Posts).Id);
-        Assert.Contains("id:>123", htmlQuery);
-        Assert.Contains("sort:id:asc", htmlQuery);
+        Assert.Contains("id:<125", htmlQuery);
+        Assert.Contains("sort:id:desc", htmlQuery);
     }
 
     [Fact]
