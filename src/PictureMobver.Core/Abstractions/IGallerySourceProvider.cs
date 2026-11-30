@@ -10,5 +10,7 @@ public interface IGallerySourceProvider
     Task<GallerySearchPage> SearchAsync(GallerySearchRequest request, CancellationToken cancellationToken = default);
     Task<IReadOnlyList<string>> SuggestTagsAsync(string prefix, CancellationToken cancellationToken = default);
     Task<Stream> OpenReadAsync(Uri mediaUri, CancellationToken cancellationToken = default);
+    Task<IReadOnlyList<Uri>> ResolveOriginalMediaUrlsAsync(GalleryPost post, CancellationToken cancellationToken = default) =>
+        Task.FromResult<IReadOnlyList<Uri>>([new Uri(post.FileUrl, UriKind.Absolute)]);
     Task<string> DownloadAsync(GalleryPost post, string destinationDirectory, CancellationToken cancellationToken = default);
 }
