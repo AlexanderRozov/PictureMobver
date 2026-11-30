@@ -60,6 +60,11 @@ public sealed class ResumableMediaTransferTests
         public Task<string> DownloadAsync(GalleryPost post, string destinationDirectory, CancellationToken cancellationToken = default) =>
             throw new NotSupportedException();
 
+        public Task<string> DownloadResumableAsync(
+            GalleryPost post, string destinationDirectory, IProgress<GalleryDownloadProgress>? progress,
+            CancellationToken cancellationToken = default) =>
+            new ResumableMediaTransferService().DownloadAsync(this, post, destinationDirectory, progress, cancellationToken);
+
         public Task<GalleryMediaResponse> OpenDownloadAsync(
             Uri mediaUri, long offset, string? entityTag, DateTimeOffset? lastModified,
             CancellationToken cancellationToken = default)
