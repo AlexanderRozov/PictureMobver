@@ -531,7 +531,7 @@ public sealed partial class MainWindow : Window
             _galleryThumbnailItems = _galleryPosts.ToArray();
             _galleryThumbnailNextIndex = 0;
             if (_galleryPosts.Count > 0)
-                await LoadNextGalleryThumbnailBatchAsync();
+                _ = LoadNextGalleryThumbnailBatchAsync();
             GalleryStatusLabel.Text = incompleteSources.Count == 0
                 ? $"Loaded {_galleryPosts.Count:N0} results from {selectedProviders.Count} source(s)"
                 : $"Loaded {_galleryPosts.Count:N0} results, but some sources may be incomplete: {string.Join("; ", incompleteSources)}";
