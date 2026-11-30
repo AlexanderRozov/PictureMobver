@@ -783,6 +783,11 @@ public sealed partial class MainWindow : Window
             if (generation == _galleryThumbnailGeneration)
                 _galleryThumbnailBatchLoading = false;
         }
+
+        // The pipeline may have evicted bitmaps that are currently in the viewport.
+        // Rehydrate that small visible window once background acquisition has settled.
+        if (generation == _galleryThumbnailGeneration && !token.IsCancellationRequested)
+            await RestoreVisibleGalleryThumbnailWindowAsync();
     }
 
     private async Task LoadGalleryThumbnailsAsync(
