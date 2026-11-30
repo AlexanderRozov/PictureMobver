@@ -547,11 +547,11 @@ public sealed partial class MainWindow : Window
             _galleryThumbnailNextIndex = 0;
             _galleryThumbnailSettledCount = _galleryThumbnailItems.Count(
                 item => item.ThumbnailLoaded || item.ThumbnailFailed);
-            if (_galleryPosts.Count > 0)
-                _ = LoadNextGalleryThumbnailBatchAsync();
             GalleryStatusLabel.Text = incompleteSources.Count == 0
                 ? $"Loaded {_galleryPosts.Count:N0} results from {selectedProviders.Count} source(s)"
                 : $"Loaded {_galleryPosts.Count:N0} results, but some sources may be incomplete: {string.Join("; ", incompleteSources)}";
+            if (_galleryPosts.Count > 0)
+                _ = LoadNextGalleryThumbnailBatchAsync();
         }
         catch (Exception ex)
         {
@@ -703,13 +703,30 @@ public sealed partial class MainWindow : Window
         if (_galleryResultsScrollViewer is null || _galleryResultsScrollViewer.Viewport.Height <= 0)
             return;
 
+        // The gallery-wide scheduler already owns every pending item. Scrolling only
+        // requests restoration of evicted visible bitmaps; it must not start a second
+        // producer or compete with the background batch pipeline.
         await RestoreVisibleGalleryThumbnailWindowAsync();
+    }
 
-        var remaining = _galleryResultsScrollViewer.Extent.Height -
-                        _galleryResultsScrollViewer.Viewport.Height -
-                        _galleryResultsScrollViewer.Offset.Y;
-        if (remaining <= _galleryResultsScrollViewer.Viewport.Height * 1.5)
-            await LoadNextGalleryThumbnailBatchAsync();
+    private GalleryPostPreview[] GetVisibleGalleryThumbnailWindow()
+    {
+        if (_galleryResultsScrollViewer is null ||
+            _galleryResultsScrollViewer.Viewport.Height <= 0 ||
+            _galleryThumbnailItems.Count == 0)
+            return [];
+
+        // Keep the estimate aligned with the VirtualizingWrapPanel's configured item size.
+        const double itemWidth = 182d;
+        const double itemHeight = 226d;
+        var columns = Math.Max(1, (int)(_galleryResultsScrollViewer.Viewport.Width / itemWidth));
+        var firstVisibleRow = Math.Max(0, (int)(_galleryResultsScrollViewer.Offset.Y / itemHeight));
+        var visibleRows = Math.Max(1, (int)Math.Ceiling(_galleryResultsScrollViewer.Viewport.Height / itemHeight));
+        var firstIndex = Math.Max(0, (firstVisibleRow - 2) * columns);
+        var itemCount = Math.Min(_galleryThumbnailItems.Count - firstIndex, (visibleRows + 4) * columns);
+        return itemCount <= 0
+            ? []
+            : _galleryThumbnailItems.Skip(firstIndex).Take(itemCount).ToArray();
     }
 
     private async Task RestoreVisibleGalleryThumbnailWindowAsync()
@@ -718,19 +735,10 @@ public sealed partial class MainWindow : Window
             _galleryResultsScrollViewer is null || _galleryThumbnailItems.Count == 0)
             return;
 
-        // GalleryResultsList uses VirtualizingWrapPanel with 182x226 item cells.
-        // Estimate the visible item range from the scroll offset and keep two cache rows
-        // around it warm so scrolling back does not leave evicted tiles blank.
-        const double itemWidth = 182d;
-        const double itemHeight = 226d;
-        var columns = Math.Max(1, (int)(_galleryResultsScrollViewer.Viewport.Width / itemWidth));
-        var firstVisibleRow = Math.Max(0, (int)(_galleryResultsScrollViewer.Offset.Y / itemHeight));
-        var visibleRows = Math.Max(1, (int)Math.Ceiling(_galleryResultsScrollViewer.Viewport.Height / itemHeight));
-        var firstIndex = Math.Max(0, (firstVisibleRow - 2) * columns);
-        var itemCount = Math.Min(_galleryThumbnailItems.Count - firstIndex, (visibleRows + 4) * columns);
-        if (itemCount <= 0) return;
-
-        var window = _galleryThumbnailItems.Skip(firstIndex).Take(itemCount).ToArray();
+        // Keep the visible window warm after LRU eviction. Fetching is still performed
+        // through the same bounded loader; the background scheduler owns initial acquisition.
+        var window = GetVisibleGalleryThumbnailWindow();
+        if (window.Length == 0) return;
         foreach (var item in window)
             _galleryThumbnailBitmapCache.Touch(item);
 
@@ -770,21 +778,44 @@ public sealed partial class MainWindow : Window
                 token.ThrowIfCancellationRequested();
                 if (generation != _galleryThumbnailGeneration) return;
 
-                var batch = items
-                    .Skip(_galleryThumbnailNextIndex)
-                    .Take(GalleryThumbnailBatchSize)
+                // Promote newly visible, not-yet-fetched items ahead of the sequential
+                // background cursor. The same bounded worker pool handles both priorities.
+                var visiblePriority = GetVisibleGalleryThumbnailWindow()
+                    .Where(item => !item.ThumbnailLoaded && !item.ThumbnailFailed)
+                    .Take(Math.Min(24, GalleryThumbnailBatchSize))
                     .ToArray();
+                var prioritized = visiblePriority.ToHashSet();
+                var background = items
+                    .Skip(_galleryThumbnailNextIndex)
+                    .Where(item => !prioritized.Contains(item) &&
+                                   !item.ThumbnailLoaded && !item.ThumbnailFailed)
+                    .Take(GalleryThumbnailBatchSize - visiblePriority.Length);
+                var batch = visiblePriority.Concat(background).Distinct().ToArray();
+
+                if (batch.Length == 0)
+                {
+                    while (_galleryThumbnailNextIndex < items.Count &&
+                           (items[_galleryThumbnailNextIndex].ThumbnailLoaded ||
+                            items[_galleryThumbnailNextIndex].ThumbnailFailed))
+                        _galleryThumbnailNextIndex++;
+                    if (_galleryThumbnailNextIndex >= items.Count)
+                        break;
+
+                    // A non-settled item remains at the cursor; do not silently skip it.
+                    batch = [items[_galleryThumbnailNextIndex]];
+                }
 
                 await LoadGalleryThumbnailsAsync(batch, token);
 
                 if (generation != _galleryThumbnailGeneration) return;
                 var batchSettled = batch.All(item => item.ThumbnailLoaded || item.ThumbnailFailed);
-                // Never skip unfinished items. A cancelled or incomplete batch is retried
-                // only by a subsequent pipeline; successful batches advance automatically.
                 if (!batchSettled)
                     break;
 
-                _galleryThumbnailNextIndex += batch.Length;
+                while (_galleryThumbnailNextIndex < items.Count &&
+                       (items[_galleryThumbnailNextIndex].ThumbnailLoaded ||
+                        items[_galleryThumbnailNextIndex].ThumbnailFailed))
+                    _galleryThumbnailNextIndex++;
             }
         }
         catch (OperationCanceledException)
