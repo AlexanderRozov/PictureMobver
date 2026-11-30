@@ -37,12 +37,16 @@ public sealed class SqliteDuplicateIndexRepositoryTests
                 [file],
                 [],
                 [],
-                []);
+                [],
+                PHashDistanceThreshold: 12,
+                DHashDistanceThreshold: 6);
             await repository.SaveLastCompletedScanAsync(scan);
 
             var restored = await repository.LoadLastCompletedScanAsync();
             Assert.NotNull(restored);
             Assert.Equal(file.FullPath, Assert.Single(restored.Files).FullPath);
+            Assert.Equal(12, restored.PHashDistanceThreshold);
+            Assert.Equal(6, restored.DHashDistanceThreshold);
 
             await repository.ClearLastCompletedScanAsync();
             Assert.Null(await repository.LoadLastCompletedScanAsync());
