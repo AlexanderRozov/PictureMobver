@@ -747,7 +747,7 @@ public sealed partial class MainWindow : Window
         try
         {
             await LoadGalleryThumbnailsAsync(batch);
-            batchSettled = batch.All(item => item.Thumbnail is not null || item.ThumbnailFailed);
+            batchSettled = batch.All(item => item.ThumbnailLoaded || item.ThumbnailFailed);
             // Advance only after every item has either a thumbnail or a recorded terminal
             // thumbnail failure. If the batch was cancelled, the next scroll retries it.
             if (batchSettled)
@@ -820,6 +820,7 @@ public sealed partial class MainWindow : Window
                                 else
                                 {
                                     item.Thumbnail = bitmap;
+                                    item.ThumbnailLoaded = true;
                                     _galleryThumbnailBitmapCache.Touch(item);
                                     ReportGalleryThumbnailProgress(posts.Count);
                                 }
