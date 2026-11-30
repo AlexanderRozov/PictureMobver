@@ -68,19 +68,18 @@ public sealed class DanbooruGalleryProvider : IGalleryProgressSourceProvider, ID
                    state.Posts.Count < MaximumCachedPostsPerQuery)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                var rawPosts = await FetchSourcePageAsync(state.SourceQuery, state.NextSourcePage, cancellationToken);
+                var sourcePage = await FetchSourcePageAsync(state.SourceQuery, state.NextSourcePage, cancellationToken);
                 state.NextSourcePage++;
 
-                foreach (var post in rawPosts)
+                foreach (var post in sourcePage.Posts)
                 {
                     if (parsed.Matches(post))
                         state.Posts.Add(post);
                 }
 
-                if (rawPosts.Count < ApiPageSize)
-                    state.Exhausted = true;
-
-                if (rawPosts.Count == 0)
+                // Exhaustion is determined by the raw API array length, not by how many
+                // records could be converted into gallery models.
+                if (sourcePage.RawCount < ApiPageSize || sourcePage.RawCount == 0)
                     state.Exhausted = true;
             }
 
@@ -133,7 +132,7 @@ public sealed class DanbooruGalleryProvider : IGalleryProgressSourceProvider, ID
         return null;
     }
 
-    private async Task<IReadOnlyList<GalleryPost>> FetchSourcePageAsync(
+    private async Task<SourcePageResult> FetchSourcePageAsync(
         string sourceQuery, int sourcePage, CancellationToken cancellationToken)
     {
         var query = $"posts.json?limit={ApiPageSize}&page={sourcePage}&tags={Uri.EscapeDataString(sourceQuery)}";
@@ -146,14 +145,15 @@ public sealed class DanbooruGalleryProvider : IGalleryProgressSourceProvider, ID
         if (document.RootElement.ValueKind != JsonValueKind.Array)
             throw new InvalidDataException("Danbooru returned an unexpected posts response.");
 
-        var posts = new List<GalleryPost>();
+        var rawCount = document.RootElement.GetArrayLength();
+        var posts = new List<GalleryPost>(rawCount);
         foreach (var element in document.RootElement.EnumerateArray())
         {
             var post = ParsePost(element);
             if (post is not null) posts.Add(post);
         }
 
-        return posts;
+        return new SourcePageResult(posts, rawCount);
     }
 
     public async Task<IReadOnlyList<string>> SuggestTagsAsync(string prefix, CancellationToken cancellationToken = default)
@@ -343,6 +343,8 @@ public sealed class DanbooruGalleryProvider : IGalleryProgressSourceProvider, ID
         if (_ownsClient) _httpClient.Dispose();
         _searchGate.Dispose();
     }
+
+    private sealed record SourcePageResult(IReadOnlyList<GalleryPost> Posts, int RawCount);
 
     private sealed class SearchState(string sourceQuery)
     {
