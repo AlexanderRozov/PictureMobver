@@ -27,6 +27,7 @@ public sealed partial class MainWindow : Window
     private const int ScanBatchSize = 128;
     private const int MaxGalleryPreviewItems = 100;
     private const int GalleryThumbnailConcurrency = 8;
+    private const int GalleryPreviewMaxAttempts = 3;
     private readonly LocalFolderImageSourceProvider _sourceProvider = new();
     private readonly StreamImageCatalog _catalog;
     private readonly IImagePreviewProvider _previewProvider;
@@ -165,6 +166,7 @@ public sealed partial class MainWindow : Window
         GalleryDestinationButton.Click += async (_, _) => await ChooseGalleryDestinationAsync();
         GalleryDownloadCurrentButton.Click += async (_, _) => await EnqueueSelectedGalleryPostAsync();
         GalleryDownloadAllButton.Click += async (_, _) => await EnqueueGalleryResultsAsync();
+        GalleryDownloadAllPagesButton.Click += async (_, _) => await ToggleDownloadAllAsync();
         GalleryQueuePauseButton.Click += (_, _) => PauseGalleryDownloads();
         GalleryQueueResumeButton.Click += async (_, _) => await ResumeGalleryDownloadsAsync();
         GalleryQueueRetryButton.Click += async (_, _) => await RetryFailedGalleryDownloadsAsync();
@@ -191,6 +193,7 @@ public sealed partial class MainWindow : Window
             }
         };
         UpdateControls();
+        LoadDownloadAllSettings();
     }
 
     private sealed record GallerySourceOption(string Id, string Name)
@@ -216,6 +219,11 @@ public sealed partial class MainWindow : Window
     private async Task SearchGalleryAsync(bool resetPage, int? fallbackPage = null)
     {
         if (_gallerySearchInProgress) return;
+        if (_downloadAllRunning && !_downloadAllNavigating)
+        {
+            GalleryStatusLabel.Text = "Stop Download all before changing the search or page";
+            return;
+        }
         var selectedProviders = GetSelectedGalleryProviders();
         if (selectedProviders.Count == 0)
         {
@@ -391,71 +399,94 @@ public sealed partial class MainWindow : Window
             await limiter.WaitAsync(token);
             try
             {
-                byte[]? imageBytes = null;
-                Exception? lastThumbnailError = null;
-                var sourceId = item.Post.SourceId;
-                var thumbnailCandidates = new[] { item.Post.PreviewUrl, item.Post.FileUrl }
-                    .Where(url => !string.IsNullOrWhiteSpace(url))
-                    // E-Hentai posts are galleries: FileUrl/PreviewUrl may be an HTML page, not an image.
-                    .Where(url => !(item.Post.FileExtension.Equals(".html", StringComparison.OrdinalIgnoreCase) &&
-                                    string.Equals(url, item.Post.FileUrl, StringComparison.OrdinalIgnoreCase)))
-                    .Distinct(StringComparer.OrdinalIgnoreCase);
-
-                foreach (var candidateUrl in thumbnailCandidates)
+                // Up to three attempts; after that the preview is marked failed and the walk moves on.
+                for (var attempt = 1; attempt <= GalleryPreviewMaxAttempts; attempt++)
                 {
-                    if (_galleryThumbnailCache.TryGetValue(candidateUrl, out imageBytes))
-                        break;
-
+                    token.ThrowIfCancellationRequested();
                     try
                     {
-                        if (!Uri.TryCreate(candidateUrl, UriKind.Absolute, out var thumbnailUri) ||
-                            thumbnailUri.Scheme != Uri.UriSchemeHttps)
-                            throw new InvalidDataException("Invalid thumbnail URL.");
-
-                        await using var requestPermit = await _galleryQueue.AcquireProviderRequestAsync(sourceId, token);
-                        await using var stream = await _galleryProviders.GetRequired(sourceId)
-                            .OpenReadAsync(thumbnailUri, token);
-                        var candidateBytes = await ReadGalleryImageBytesAsync(stream, 4 * 1024 * 1024, token);
-                        if (LooksLikeHtmlResponse(candidateBytes))
-                            throw new InvalidDataException("The source returned HTML instead of a thumbnail.");
-
-                        imageBytes = candidateBytes;
-                        _galleryQueue.ReportProviderRequestSuccess(sourceId);
-
-                        // Keep a bounded in-memory cache for back/forward page navigation.
-                        if (imageBytes.Length <= 1024 * 1024 && _galleryThumbnailCache.Count < 64)
-                            _galleryThumbnailCache.TryAdd(candidateUrl, imageBytes);
-                        break;
+                        var bitmap = await TryLoadThumbnailAsync(item, token);
+                        await Dispatcher.UIThread.InvokeAsync(() =>
+                        {
+                            if (token.IsCancellationRequested) bitmap.Dispose();
+                            else item.Thumbnail = bitmap;
+                        });
+                        return;
                     }
                     catch (OperationCanceledException) { throw; }
-                    catch (Exception ex)
+                    catch (Exception) when (attempt < GalleryPreviewMaxAttempts)
                     {
-                        lastThumbnailError = ex;
-                        if (ex is HttpRequestException httpError && IsTransientGalleryHttpFailure(httpError))
-                            _galleryQueue.ReportProviderRequestFailure(sourceId,
-                                httpError.StatusCode == System.Net.HttpStatusCode.TooManyRequests);
-                        else if (ex is InvalidDataException or IOException)
-                            _galleryQueue.ReportProviderRequestFailure(sourceId);
+                        await Task.Delay(TimeSpan.FromMilliseconds(500 * attempt), token);
+                    }
+                    catch (Exception)
+                    {
+                        // Keep the result usable even if its thumbnail is unavailable.
+                        await Dispatcher.UIThread.InvokeAsync(() => item.ThumbnailFailed = true);
                     }
                 }
-
-                if (imageBytes is null)
-                    throw lastThumbnailError ?? new InvalidDataException("No usable thumbnail URL.");
-
-                using var bitmapStream = new MemoryStream(imageBytes, writable: false);
-                var bitmap = new Bitmap(bitmapStream);
-                await Dispatcher.UIThread.InvokeAsync(() =>
-                {
-                    if (token.IsCancellationRequested) bitmap.Dispose();
-                    else item.Thumbnail = bitmap;
-                });
             }
             catch (OperationCanceledException) { }
-            catch (Exception) { /* Keep the result usable even if its thumbnail is unavailable. */ }
             finally { limiter.Release(); }
         }).ToArray();
         try { await Task.WhenAll(tasks); }
         catch (OperationCanceledException) { }
+    }
+
+    private async Task<Bitmap> TryLoadThumbnailAsync(GalleryPostPreview item, CancellationToken token)
+    {
+        byte[]? imageBytes = null;
+        Exception? lastThumbnailError = null;
+        var sourceId = item.Post.SourceId;
+        var thumbnailCandidates = new[] { item.Post.PreviewUrl, item.Post.FileUrl }
+            .Where(url => !string.IsNullOrWhiteSpace(url))
+            // E-Hentai posts are galleries: FileUrl/PreviewUrl may be an HTML page, not an image.
+            .Where(url => !(item.Post.FileExtension.Equals(".html", StringComparison.OrdinalIgnoreCase) &&
+                            string.Equals(url, item.Post.FileUrl, StringComparison.OrdinalIgnoreCase)))
+            .Distinct(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var candidateUrl in thumbnailCandidates)
+        {
+            if (_galleryThumbnailCache.TryGetValue(candidateUrl, out imageBytes))
+                break;
+
+            try
+            {
+                if (!Uri.TryCreate(candidateUrl, UriKind.Absolute, out var thumbnailUri) ||
+                    thumbnailUri.Scheme != Uri.UriSchemeHttps)
+                    throw new InvalidDataException("Invalid thumbnail URL.");
+
+                await using var requestPermit = await _galleryQueue.AcquireProviderRequestAsync(sourceId, token);
+                await using var stream = await _galleryProviders.GetRequired(sourceId)
+                    .OpenReadAsync(thumbnailUri, token);
+                var candidateBytes = await ReadGalleryImageBytesAsync(stream, 4 * 1024 * 1024, token);
+                if (LooksLikeHtmlResponse(candidateBytes))
+                    throw new InvalidDataException("The source returned HTML instead of a thumbnail.");
+
+                imageBytes = candidateBytes;
+                _galleryQueue.ReportProviderRequestSuccess(sourceId);
+
+                // Bounded in-memory cache: used for back/forward navigation and by the large preview.
+                if (imageBytes.Length <= 512 * 1024 && _galleryThumbnailCache.Count < 400)
+                    _galleryThumbnailCache.TryAdd(candidateUrl, imageBytes);
+                break;
+            }
+            catch (OperationCanceledException) { throw; }
+            catch (Exception ex)
+            {
+                lastThumbnailError = ex;
+                if (ex is HttpRequestException httpError && IsTransientGalleryHttpFailure(httpError))
+                    _galleryQueue.ReportProviderRequestFailure(sourceId,
+                        httpError.StatusCode == System.Net.HttpStatusCode.TooManyRequests);
+                else if (ex is InvalidDataException or IOException)
+                    _galleryQueue.ReportProviderRequestFailure(sourceId);
+            }
+        }
+
+        if (imageBytes is null)
+            throw lastThumbnailError ?? new InvalidDataException("No usable thumbnail URL.");
+
+        using var bitmapStream = new MemoryStream(imageBytes, writable: false);
+        return new Bitmap(bitmapStream);
     }
 
     private async Task ShowGalleryPostAsync()
@@ -484,12 +515,22 @@ public sealed partial class MainWindow : Window
                     mediaUri.Scheme != Uri.UriSchemeHttps)
                     throw new InvalidDataException("The provider returned an invalid or non-HTTPS media URL.");
 
-                await using var requestPermit = await _galleryQueue.AcquireProviderRequestAsync(post.SourceId, token);
-                await using var input = await _galleryProviders.GetRequired(post.SourceId)
-                    .OpenReadAsync(mediaUri, token);
-                var bytes = await ReadGalleryImageBytesAsync(input, 32 * 1024 * 1024, token);
-                if (LooksLikeHtmlResponse(bytes))
-                    throw new InvalidDataException("The server returned HTML instead of an image (possible hotlink protection or access challenge).");
+                byte[] bytes;
+                if (_galleryThumbnailCache.TryGetValue(url, out var cachedBytes))
+                {
+                    bytes = cachedBytes;
+                }
+                else
+                {
+                    await using var requestPermit = await _galleryQueue.AcquireProviderRequestAsync(post.SourceId, token);
+                    await using var input = await _galleryProviders.GetRequired(post.SourceId)
+                        .OpenReadAsync(mediaUri, token);
+                    bytes = await ReadGalleryImageBytesAsync(input, 32 * 1024 * 1024, token);
+                    if (LooksLikeHtmlResponse(bytes))
+                        throw new InvalidDataException("The server returned HTML instead of an image (possible hotlink protection or access challenge).");
+                    if (bytes.Length <= 512 * 1024 && _galleryThumbnailCache.Count < 400)
+                        _galleryThumbnailCache.TryAdd(url, bytes);
+                }
 
                 using var memory = new MemoryStream(bytes, writable: false);
                 var bitmap = new Bitmap(memory);
@@ -565,6 +606,7 @@ public sealed partial class MainWindow : Window
         var path = folders.FirstOrDefault()?.Path.LocalPath;
         if (string.IsNullOrWhiteSpace(path)) return;
         _galleryDestination = path;
+        PersistGalleryDestination(path);
         GalleryDestinationButton.Content = Path.GetFileName(path.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
         GalleryStatusLabel.Text = $"Download folder: {path}";
     }

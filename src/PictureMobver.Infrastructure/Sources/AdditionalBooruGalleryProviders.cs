@@ -748,7 +748,7 @@ public sealed class YandereGalleryProvider(HttpClient? client = null)
 /// Login-only ExHentai galleries are not supported by this public provider.
 /// </summary>
 public sealed class EHentaiGalleryProvider(HttpClient? client = null)
-    : BooruGalleryProviderBase("e-hentai", "E-Hentai", "https://e-hentai.org", client)
+    : BooruGalleryProviderBase("e-hentai", "E-Hentai", "https://e-hentai.org", client), IGallerySingleImageProvider
 {
     private readonly Dictionary<string, Dictionary<int, string>> _searchPageUrls = new(StringComparer.Ordinal);
     private readonly SemaphoreSlim _requestGate = new(1, 1);
@@ -849,16 +849,31 @@ public sealed class EHentaiGalleryProvider(HttpClient? client = null)
             if (string.IsNullOrWhiteSpace(title))
                 title = $"Gallery {id}";
 
-            var imageMatch = System.Text.RegularExpressions.Regex.Match(
-                row,
-                @"<img\b[^>]*\b(?:data-src|src)=""(?<url>[^""]+)""",
-                System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+            // Lazy-loaded listings keep the real URL in data-src and a placeholder (blank.gif or a data: URI)
+            // in src. Prefer data-src, skip placeholders, resolve protocol-relative "//ehgt.org/..." URLs.
+            string? preview = null;
+            var imageTag = System.Text.RegularExpressions.Regex.Match(
+                row, @"<img\b[^>]*>",
+                System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.Singleline);
+            if (imageTag.Success)
+            {
+                foreach (var attribute in new[] { "data-src", "src" })
+                {
+                    var attributeMatch = System.Text.RegularExpressions.Regex.Match(
+                        imageTag.Value,
+                        $@"(?<![\w-]){attribute}\s*=\s*[""'](?<url>[^""']+)[""']",
+                        System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+                    if (!attributeMatch.Success) continue;
+                    var candidate = System.Net.WebUtility.HtmlDecode(attributeMatch.Groups["url"].Value).Trim();
+                    if (candidate.StartsWith("data:", StringComparison.OrdinalIgnoreCase) ||
+                        candidate.Contains("blank.gif", StringComparison.OrdinalIgnoreCase))
+                        continue;
+                    preview = ResolveMedia(candidate)?.AbsoluteUri;
+                    if (preview is not null) break;
+                }
+            }
 
-            var preview = imageMatch.Success
-                ? System.Net.WebUtility.HtmlDecode(imageMatch.Groups["url"].Value)
-                : galleryUrl;
-
-            results.Add(new GalleryPost(SourceId, id, preview, galleryUrl,
+            results.Add(new GalleryPost(SourceId, id, preview ?? galleryUrl, galleryUrl,
                 [title], null, null, null, "gallery", ".html"));
         }
 
@@ -875,6 +890,62 @@ public sealed class EHentaiGalleryProvider(HttpClient? client = null)
 
     public override Task<IReadOnlyList<string>> SuggestTagsAsync(string prefix, CancellationToken cancellationToken = default) =>
         Task.FromResult<IReadOnlyList<string>>([]);
+
+    /// <summary>Opens an E-Hentai image page (/s/...) and returns the URL of the full image on it.</summary>
+    private async Task<Uri> ResolveImageUriAsync(string imagePageUrl, CancellationToken cancellationToken)
+    {
+        var imageHtml = await GetTextAsync(imagePageUrl, cancellationToken);
+        var sourceMatch = System.Text.RegularExpressions.Regex.Match(imageHtml,
+            "<img[^>]+id=\"img\"[^>]+src=\"(?<url>[^\"]+)\"|<img[^>]+src=\"(?<url2>[^\"]+)\"[^>]+id=\"img\"",
+            System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+        var imageUrl = sourceMatch.Groups["url"].Success ? sourceMatch.Groups["url"].Value : sourceMatch.Groups["url2"].Value;
+        if (string.IsNullOrWhiteSpace(imageUrl))
+            throw new InvalidDataException($"E-Hentai image URL was not found for {imagePageUrl}");
+        return new Uri(System.Net.WebUtility.HtmlDecode(imageUrl), UriKind.Absolute);
+    }
+
+    /// <summary>
+    /// Downloads only the first image of a gallery (the one its listing preview was taken from) instead of
+    /// the whole gallery: gallery page -> first /s/ image page -> full image.
+    /// </summary>
+    public async Task<string> DownloadSingleImageAsync(
+        GalleryPost post, string destinationDirectory, CancellationToken cancellationToken = default)
+    {
+        Directory.CreateDirectory(destinationDirectory);
+        var existing = Directory.EnumerateFiles(destinationDirectory, $"e-hentai_{post.Id}.*")
+            .FirstOrDefault(path => !path.EndsWith(".part", StringComparison.OrdinalIgnoreCase));
+        if (existing is not null) return existing;
+
+        var galleryHtml = await GetTextAsync(ResolveSitePage(post.FileUrl).AbsoluteUri, cancellationToken);
+        var firstImagePage = System.Text.RegularExpressions.Regex.Match(
+            galleryHtml, "href=\"(?<url>(?:(?:https?:)?//[^\"]+)?/s/[^\"]+)\"",
+            System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+        if (!firstImagePage.Success)
+            throw new InvalidDataException("E-Hentai gallery contains no accessible image pages.");
+
+        var imageUri = await ResolveImageUriAsync(
+            ResolveSitePage(System.Net.WebUtility.HtmlDecode(firstImagePage.Groups["url"].Value)).AbsoluteUri,
+            cancellationToken);
+        var extension = Path.GetExtension(imageUri.AbsolutePath);
+        if (string.IsNullOrWhiteSpace(extension) || extension.Length > 8) extension = ".jpg";
+        var destination = Path.Combine(destinationDirectory, $"e-hentai_{post.Id}{extension}");
+
+        var temporary = destination + "." + Guid.NewGuid().ToString("N") + ".part";
+        try
+        {
+            await using var source = await OpenReadAsync(imageUri, cancellationToken);
+            await using (var target = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None,
+                128 * 1024, FileOptions.Asynchronous | FileOptions.SequentialScan))
+            {
+                await source.CopyToAsync(target, 128 * 1024, cancellationToken);
+            }
+
+            if (File.Exists(destination)) File.Delete(temporary);
+            else File.Move(temporary, destination);
+            return destination;
+        }
+        finally { if (File.Exists(temporary)) File.Delete(temporary); }
+    }
 
     public override Task<string> DownloadAsync(GalleryPost post, string destinationDirectory, CancellationToken cancellationToken = default) =>
         DownloadWithProgressAsync(post, destinationDirectory, null, cancellationToken);
@@ -914,15 +985,7 @@ public sealed class EHentaiGalleryProvider(HttpClient? client = null)
         foreach (var imagePageUrl in imagePageUrls)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var imageHtml = await GetTextAsync(imagePageUrl, cancellationToken);
-            var sourceMatch = System.Text.RegularExpressions.Regex.Match(imageHtml,
-                "<img[^>]+id=\"img\"[^>]+src=\"(?<url>[^\"]+)\"|<img[^>]+src=\"(?<url2>[^\"]+)\"[^>]+id=\"img\"",
-                System.Text.RegularExpressions.RegexOptions.IgnoreCase);
-            var imageUrl = sourceMatch.Groups["url"].Success ? sourceMatch.Groups["url"].Value : sourceMatch.Groups["url2"].Value;
-            if (string.IsNullOrWhiteSpace(imageUrl))
-                throw new InvalidDataException($"E-Hentai image URL was not found for {imagePageUrl}");
-
-            var uri = new Uri(System.Net.WebUtility.HtmlDecode(imageUrl), UriKind.Absolute);
+            var uri = await ResolveImageUriAsync(imagePageUrl, cancellationToken);
             var extension = Path.GetExtension(uri.AbsolutePath);
             if (string.IsNullOrWhiteSpace(extension) || extension.Length > 8) extension = ".jpg";
             var destination = Path.Combine(galleryDirectory, $"{downloaded + 1:0000}{extension}");

@@ -172,8 +172,8 @@
 			  <ListBox.ItemTemplate>
 				<DataTemplate DataType="app:GalleryPostPreview">
 				  <Border Width="174" Height="218" Margin="4" Padding="5" Background="#202329"
-                          BorderBrush="#303640" BorderThickness="1" CornerRadius="5"
-                          ToolTip.Tip="{Binding DisplayTitle}">
+                          BorderBrush="{Binding TileBorderBrush}" BorderThickness="{Binding TileBorderThickness}" CornerRadius="5"
+                          ToolTip.Tip="{Binding TileToolTip}">
                     <Grid RowDefinitions="*,Auto,Auto">
                       <Border Background="#0D0F12" CornerRadius="3" ClipToBounds="True">
                         <Image Source="{Binding Thumbnail}" Stretch="UniformToFill"/>
@@ -202,7 +202,7 @@
                        Foreground="#AAB0BC" FontSize="10" TextWrapping="Wrap" Margin="2,4,2,0"/>
             <TextBlock Grid.Row="3" x:Name="GalleryPreviewErrorLabel" Text="" Foreground="#F0A0A0"
                        FontSize="10" TextWrapping="Wrap" Margin="2,4,2,0"/>
-			<Grid Grid.Row="4" ColumnDefinitions="*,*,*" RowDefinitions="Auto,Auto,Auto" ColumnSpacing="8" RowSpacing="4" Margin="0,10,0,0">
+			<Grid Grid.Row="4" ColumnDefinitions="*,*,*" RowDefinitions="Auto,Auto,Auto,Auto" ColumnSpacing="8" RowSpacing="4" Margin="0,10,0,0">
               <StackPanel Spacing="3">
                 <TextBlock Text="Start page" FontSize="10" Foreground="#9299A6"/>
                 <TextBox x:Name="GalleryDownloadStartPageInput" Text="1" MinHeight="32"/>
@@ -217,6 +217,8 @@
               </StackPanel>
               <Button Grid.Row="1" Grid.ColumnSpan="3" x:Name="GalleryDownloadCurrentButton" Content="Download selected" MinHeight="36" Margin="0,4,0,0"/>
               <Button Grid.Row="2" Grid.ColumnSpan="3" x:Name="GalleryDownloadAllButton" Content="Build download list" MinHeight="36"/>
+              <Button Grid.Row="3" Grid.ColumnSpan="3" x:Name="GalleryDownloadAllPagesButton" Content="Download all" MinHeight="36"
+                      ToolTip.Tip="Downloads image after image, page after page (5 attempts per image, failed ones get a red frame). An interrupted run can be resumed."/>
             </Grid>
 			<TextBlock Grid.Row="5" x:Name="GalleryInlineQueueSummaryLabel" Text="0 pending · 0 completed" Foreground="#AAB0BC" FontSize="10" Margin="0,8,0,8"/>
 			<TextBlock Grid.Row="6" Text="Manage downloads in the Downloads tab" Foreground="#727B8A" FontSize="10" TextWrapping="Wrap"/>
