@@ -659,7 +659,8 @@ public sealed partial class MainWindow : Window
         if (GalleryResultsList.SelectedItem is not GalleryPostPreview selected) return;
         var post = selected.Post;
         GallerySelectedPostLabel.Text = $"{post.SourceId} · Post #{post.Id}" + (post.Rating is null ? string.Empty : $" · Rating {post.Rating}");
-        GalleryPreviewDetailsLabel.Text = $"{post.DimensionsText} · {post.FileExtension.ToUpperInvariant()} · {post.FileSizeText}\nTags: {post.TagText}";
+        GalleryPreviewDetailsLabel.Text = $"{post.DimensionsText} · {post.FileExtension.ToUpperInvariant()} · {post.FileSizeText}";
+        RenderGalleryPostTags(post);
         GalleryPreviewErrorLabel.Text = "Loading preview…";
         _galleryPreviewCancellation?.Cancel();
         _galleryPreviewCancellation?.Dispose();
@@ -704,7 +705,7 @@ public sealed partial class MainWindow : Window
                 _galleryPreviewBitmap = bitmap;
                 GalleryPreviewImage.Source = bitmap;
                 GalleryPreviewErrorLabel.Text = string.Empty;
-                GalleryPreviewDetailsLabel.Text = $"{post.Width?.ToString() ?? "?"} × {post.Height?.ToString() ?? "?"} · {post.FileExtension.ToUpperInvariant()} · {FormatByteCount(bytes.LongLength)} actual response\n{post.FileSizeText} reported by source · Tags: {post.TagText}";
+                GalleryPreviewDetailsLabel.Text = $"{post.Width?.ToString() ?? "?"} × {post.Height?.ToString() ?? "?"} · {post.FileExtension.ToUpperInvariant()} · {FormatByteCount(bytes.LongLength)} actual response · {post.FileSizeText} reported by source";
                 return;
             }
             catch (OperationCanceledException) { return; }
@@ -723,8 +724,44 @@ public sealed partial class MainWindow : Window
         {
             var reason = lastError?.Message ?? "No usable image URL";
             GalleryPreviewErrorLabel.Text = $"Preview unavailable: {reason}";
-            GalleryPreviewDetailsLabel.Text = $"{post.SourceId} · #{post.Id} · {post.DimensionsText} · {post.FileExtension.ToUpperInvariant()} · {post.FileSizeText}\nTags: {post.TagText}";
+            GalleryPreviewDetailsLabel.Text = $"{post.SourceId} · #{post.Id} · {post.DimensionsText} · {post.FileExtension.ToUpperInvariant()} · {post.FileSizeText}";
+            RenderGalleryPostTags(post);
             GalleryStatusLabel.Text = $"Preview failed: {reason}";
+        }
+    }
+
+    private void RenderGalleryPostTags(GalleryPost post)
+    {
+        GalleryPreviewTagsPanel.Children.Clear();
+        foreach (var tag in post.Tags
+                     .Where(value => !string.IsNullOrWhiteSpace(value))
+                     .Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            var alreadyIncluded = _gallerySelectedTags.Contains(tag, StringComparer.OrdinalIgnoreCase);
+            var alreadyExcluded = _galleryExcludedTags.Contains(tag, StringComparer.OrdinalIgnoreCase);
+            var chip = new Button
+            {
+                Content = tag,
+                Padding = new Thickness(7, 3),
+                Margin = new Thickness(2),
+                MinHeight = 25,
+                FontSize = 10,
+                Background = new SolidColorBrush(Color.Parse(
+                    alreadyIncluded ? "#244A38" : alreadyExcluded ? "#4A292D" : "#303640")),
+                Foreground = new SolidColorBrush(Color.Parse(
+                    alreadyIncluded ? "#A7E3BC" : alreadyExcluded ? "#F0B8B8" : "#D8DDE7")),
+                BorderThickness = new Thickness(0),
+                CornerRadius = new CornerRadius(5),
+                ToolTip.Tip = alreadyIncluded
+                    ? $"Already included: {tag}"
+                    : alreadyExcluded ? $"Currently excluded: {tag}" : $"Add '{tag}' to included search tags"
+            };
+            chip.Click += (_, _) =>
+            {
+                AddGalleryTag(tag);
+                RenderGalleryPostTags(post);
+            };
+            GalleryPreviewTagsPanel.Children.Add(chip);
         }
     }
 
