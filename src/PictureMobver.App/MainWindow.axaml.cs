@@ -1044,12 +1044,12 @@ public sealed partial class MainWindow : Window
         if (!int.TryParse(GalleryDownloadPageLimitInput.Text, out var requestedPageLimit) ||
             requestedPageLimit < 0 || requestedPageLimit > 100_000)
         {
-            GalleryStatusLabel.Text = "Page limit must be between 0 and 100000 (0 = automatic, up to 1000 pages)";
+            GalleryStatusLabel.Text = "Page limit must be between 0 and 100000 (0 = automatic, up to 2500 pages)";
             return;
         }
 
         const int pageSize = 100;
-        const int safetyMaxPages = 1000;
+        const int safetyMaxPages = GallerySearchSafetyPageLimit;
         var maxPages = requestedPageLimit == 0 ? safetyMaxPages : requestedPageLimit;
         var allPosts = new List<GalleryPost>(imageLimit > 0 ? Math.Min(imageLimit, 10_000) : 4096);
         var seen = new HashSet<(string SourceId, long Id)>();
@@ -1062,40 +1062,65 @@ public sealed partial class MainWindow : Window
         {
             foreach (var provider in providers)
             {
-                for (var pageNumber = startPage; pageNumber < startPage + maxPages; pageNumber++)
+                var stopSource = false;
+                var reachedPageLimit = false;
+                for (var firstPageNumber = startPage;
+                     firstPageNumber < startPage + maxPages && !stopSource;
+                     firstPageNumber += GallerySearchPageConcurrency)
                 {
                     if (imageLimit > 0 && allPosts.Count >= imageLimit) break;
-                    GalleryStatusLabel.Text = $"Building list · {provider.DisplayName} · page {pageNumber} · {allPosts.Count:N0}/{(imageLimit == 0 ? "all" : imageLimit.ToString("N0"))} collected…";
-                    GallerySearchPage page;
+
+                    var pageNumbers = Enumerable.Range(firstPageNumber, GallerySearchPageConcurrency)
+                        .Where(pageNumber => pageNumber < startPage + maxPages)
+                        .ToArray();
+                    GalleryStatusLabel.Text =
+                        $"Building list · {provider.DisplayName} · pages {pageNumbers[0]}–{pageNumbers[^1]} · " +
+                        $"{allPosts.Count:N0}/{(imageLimit == 0 ? "all" : imageLimit.ToString("N0"))} collected…";
+
+                    GallerySearchPage[] pageBatch;
                     try
                     {
-                        page = await SearchGalleryPageWithRetriesAsync(
-                            provider, new GallerySearchRequest(query, pageNumber, pageSize));
+                        pageBatch = await Task.WhenAll(pageNumbers.Select(pageNumber =>
+                            SearchGalleryPageWithRetriesAsync(
+                                provider, new GallerySearchRequest(query, pageNumber, pageSize))));
                     }
                     catch (Exception ex)
                     {
-                        // Keep already collected complete pages. Stop this source at the failed
-                        // page rather than silently jumping over it or discarding the whole manifest.
+                        // Do not jump over a failed page. Keep complete earlier batches for review.
                         scanComplete = false;
-                        scanWarnings.Add($"{provider.DisplayName}, page {pageNumber}: {ex.Message}");
+                        scanWarnings.Add($"{provider.DisplayName}, pages {pageNumbers[0]}–{pageNumbers[^1]}: {ex.Message}");
                         break;
                     }
 
-                    foreach (var post in page.Posts)
+                    for (var pageIndex = 0; pageIndex < pageBatch.Length; pageIndex++)
                     {
-                        if (seen.Add((post.SourceId, post.Id)))
-                            allPosts.Add(post);
-                        if (imageLimit > 0 && allPosts.Count >= imageLimit) break;
+                        var page = pageBatch[pageIndex];
+                        foreach (var post in page.Posts)
+                        {
+                            if (seen.Add((post.SourceId, post.Id)))
+                                allPosts.Add(post);
+                            if (imageLimit > 0 && allPosts.Count >= imageLimit) break;
+                        }
+
+                        if ((imageLimit > 0 && allPosts.Count >= imageLimit) ||
+                            !page.HasMore || page.Posts.Count == 0)
+                        {
+                            stopSource = true;
+                            break;
+                        }
                     }
 
-                    if ((imageLimit > 0 && allPosts.Count >= imageLimit) || !page.HasMore || page.Posts.Count == 0) break;
-                    if (pageNumber == startPage + maxPages - 1 && page.HasMore)
-                    {
-                        scanComplete = false;
-                        GalleryStatusLabel.Text = requestedPageLimit == 0
-                            ? $"Safety limit reached for {provider.DisplayName} ({maxPages:N0} pages from start page)"
-                            : $"Requested page limit reached for {provider.DisplayName} ({maxPages:N0} pages)";
-                    }
+                    if (!stopSource && firstPageNumber + pageNumbers.Length >= startPage + maxPages &&
+                        pageBatch[^1].HasMore)
+                        reachedPageLimit = true;
+                }
+
+                if (reachedPageLimit)
+                {
+                    scanComplete = false;
+                    scanWarnings.Add(requestedPageLimit == 0
+                        ? $"{provider.DisplayName}: safety limit reached ({maxPages:N0} pages from start page)"
+                        : $"{provider.DisplayName}: requested page limit reached ({maxPages:N0} pages)");
                 }
             }
 
