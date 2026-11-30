@@ -256,6 +256,7 @@ public sealed partial class MainWindow : Window
         {
             var query = BuildGalleryQuery();
             var pages = new List<GallerySearchPage>(selectedProviders.Count);
+            var incompleteSources = new List<string>();
             var batchSize = (int)GalleryPageSizeSlider.Value;
 
             foreach (var provider in selectedProviders)
@@ -322,8 +323,8 @@ public sealed partial class MainWindow : Window
                     reachedSafetyLimit = true;
 
                 if (reachedSafetyLimit)
-                    GalleryStatusLabel.Text =
-                        $"{provider.DisplayName}: safety limit reached ({GallerySearchSafetyPageLimit:N0} pages); results may be incomplete.";
+                    incompleteSources.Add(
+                        $"{provider.DisplayName}: safety limit reached ({GallerySearchSafetyPageLimit:N0} pages)");
 
                 var summaryPage = firstPage ?? new GallerySearchPage([], 1, false);
                 pages.Add(new GallerySearchPage(
@@ -397,7 +398,9 @@ public sealed partial class MainWindow : Window
             GalleryResultsList.SelectedIndex = _galleryPosts.Count > 0 ? 0 : -1;
             if (_galleryPosts.Count > 0)
                 await LoadGalleryThumbnailsAsync(_galleryPosts.ToArray());
-            GalleryStatusLabel.Text = $"Loaded {_galleryPosts.Count:N0} results from {selectedProviders.Count} source(s)";
+            GalleryStatusLabel.Text = incompleteSources.Count == 0
+                ? $"Loaded {_galleryPosts.Count:N0} results from {selectedProviders.Count} source(s)"
+                : $"Loaded {_galleryPosts.Count:N0} results, but some sources may be incomplete: {string.Join("; ", incompleteSources)}";
         }
         catch (Exception ex)
         {
