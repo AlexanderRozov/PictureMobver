@@ -292,7 +292,6 @@ public sealed partial class MainWindow : Window
             GalleryStatusLabel.Text = "Select at least one gallery source";
             return;
         }
-        await EnsureLocalGalleryFileIndexAsync();
         if (!_downloadAllRunning)
             _downloadAllSearchCancellationRequested = false;
         if (resetPage) _galleryPage = 1;
@@ -319,6 +318,7 @@ public sealed partial class MainWindow : Window
         GalleryStatusLabel.Text = $"Loading all results from {selectedProviders.Count} source(s)…";
         try
         {
+            await EnsureLocalGalleryFileIndexAsync();
             var query = BuildGalleryQuery();
             var pages = new List<GallerySearchPage>(selectedProviders.Count);
             var incompleteSources = new List<string>();
