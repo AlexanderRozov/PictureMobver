@@ -20,6 +20,7 @@ internal sealed class LocalGalleryFileIndex
         new(StringComparer.OrdinalIgnoreCase);
 
     public int Count => _files.Count;
+    public IReadOnlyCollection<string> Stems => _files.Keys.ToArray();
 
     public static LocalGalleryFileIndex Build(string directory)
     {
@@ -38,7 +39,7 @@ internal sealed class LocalGalleryFileIndex
                         continue;
 
                     var info = new FileInfo(path);
-                    if (info.Length <= 0)
+                    if (info.Length <= 0 || !HasValidImageHeader(path, extension))
                         continue;
 
                     var stem = Path.GetFileNameWithoutExtension(path);
@@ -69,7 +70,7 @@ internal sealed class LocalGalleryFileIndex
         return index;
     }
 
-    public bool TryGet(string sourceId, long postId, string? preferredExtension, out LocalGalleryFile file)
+    public bool TryGet(string sourceId, long postId, out LocalGalleryFile file)
     {
         var key = $"{sourceId}_{postId}";
         if (!_files.TryGetValue(key, out file!))
@@ -85,6 +86,9 @@ internal sealed class LocalGalleryFileIndex
         return true;
     }
 
+    public void Remove(string sourceId, long postId) =>
+        _files.TryRemove($"{sourceId}_{postId}", out _);
+
     public void Add(string sourceId, long postId, string path)
     {
         if (string.IsNullOrWhiteSpace(path) || !File.Exists(path))
@@ -92,7 +96,8 @@ internal sealed class LocalGalleryFileIndex
 
         var stem = $"{sourceId}_{postId}";
         var file = new FileInfo(path);
-        if (file.Length <= 0 || !SupportedExtensions.Contains(file.Extension))
+        if (file.Length <= 0 || !SupportedExtensions.Contains(file.Extension) ||
+            !HasValidImageHeader(path, file.Extension))
             return;
 
         var isSample = GalleryFileNaming.IsSampleFile(path);
@@ -102,6 +107,29 @@ internal sealed class LocalGalleryFileIndex
         var key = isSample ? stem[..^GalleryFileNaming.SampleSuffix.Length] : stem;
         var candidate = new LocalGalleryFile(path, isSample, file.Length);
         _files.AddOrUpdate(key, candidate, (_, existing) => Prefer(candidate, existing));
+    }
+
+    private static bool HasValidImageHeader(string path, string extension)
+    {
+        Span<byte> header = stackalloc byte[16];
+        using var stream = File.OpenRead(path);
+        var read = stream.Read(header);
+        return extension.ToLowerInvariant() switch
+        {
+            ".jpg" or ".jpeg" => read >= 3 && header[0] == 0xFF && header[1] == 0xD8 && header[2] == 0xFF,
+            ".png" => read >= 8 && header[..8].SequenceEqual(new byte[] { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A }),
+            ".gif" => read >= 6 && (header[..6].SequenceEqual("GIF87a"u8) || header[..6].SequenceEqual("GIF89a"u8)),
+            ".webp" => read >= 12 && header[..4].SequenceEqual("RIFF"u8) && header.Slice(8, 4).SequenceEqual("WEBP"u8),
+            ".bmp" => read >= 2 && header[0] == (byte)'B' && header[1] == (byte)'M',
+            ".tif" or ".tiff" => read >= 4 &&
+                (header[..4].SequenceEqual(new byte[] { 0x49, 0x49, 0x2A, 0x00 }) ||
+                 header[..4].SequenceEqual(new byte[] { 0x4D, 0x4D, 0x00, 0x2A })),
+            ".avif" => read >= 12 && header.Slice(4, 4).SequenceEqual("ftyp"u8) &&
+                (header.Slice(8, 4).SequenceEqual("avif"u8) ||
+                 header.Slice(8, 4).SequenceEqual("avis"u8) ||
+                 header.Slice(8, 4).SequenceEqual("mif1"u8)),
+            _ => false
+        };
     }
 
     private static LocalGalleryFile Prefer(LocalGalleryFile candidate, LocalGalleryFile existing)
