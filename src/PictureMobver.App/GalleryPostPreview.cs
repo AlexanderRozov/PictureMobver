@@ -32,6 +32,7 @@ public sealed class GalleryPostPreview : INotifyPropertyChanged, IDisposable
     public string? LocalFilePath { get; private set; }
     public bool LocalFileIsSample { get; private set; }
     public bool HasLocalFile => !string.IsNullOrWhiteSpace(LocalFilePath);
+    public string LocalFileLabel => LocalFileIsSample ? "LOCAL SAMPLE" : "LOCAL";
     public string DisplayTitle => Post.DisplayTitle;
     public string TagText => Post.TagText;
 
@@ -87,6 +88,7 @@ public sealed class GalleryPostPreview : INotifyPropertyChanged, IDisposable
         OnPropertyChanged(nameof(LocalFilePath));
         OnPropertyChanged(nameof(LocalFileIsSample));
         OnPropertyChanged(nameof(HasLocalFile));
+        OnPropertyChanged(nameof(LocalFileLabel));
     }
 
     /// <summary>Sets the tile state: lane colour while downloading, green done, orange sample-only, red failed.</summary>
