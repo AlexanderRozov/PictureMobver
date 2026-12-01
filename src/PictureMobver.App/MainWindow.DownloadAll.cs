@@ -779,8 +779,8 @@ public sealed partial class MainWindow
             if (!string.IsNullOrWhiteSpace(result.FilePath) && File.Exists(result.FilePath))
             {
                 _localGalleryFileIndex.Add(post.SourceId, post.Id, result.FilePath);
-                var localInfo = new FileInfo(result.FilePath);
-                item.SetLocalFile(new LocalGalleryFile(result.FilePath, IsSample: true, localInfo.Length));
+                if (_localGalleryFileIndex.TryGet(post.SourceId, post.Id, out var localFile))
+                    item.SetLocalFile(localFile);
             }
             item.SetDownloadState(GalleryDownloadState.ReducedQuality,
                 message: "Reduced-size sample saved locally");
