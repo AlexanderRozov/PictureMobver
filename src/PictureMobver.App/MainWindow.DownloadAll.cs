@@ -789,17 +789,11 @@ public sealed partial class MainWindow
         else
         {
             Interlocked.Increment(ref state.Downloaded);
-            if (!string.IsNullOrWhiteSpace(result.FilePath))
+            if (!string.IsNullOrWhiteSpace(result.FilePath) && File.Exists(result.FilePath))
             {
                 _localGalleryFileIndex.Add(post.SourceId, post.Id, result.FilePath);
-                if (File.Exists(result.FilePath))
-                {
-                    var localInfo = new FileInfo(result.FilePath);
-                    item.SetLocalFile(new LocalGalleryFile(
-                        result.FilePath,
-                        result.IsReducedQuality,
-                        localInfo.Length));
-                }
+                if (_localGalleryFileIndex.TryGet(post.SourceId, post.Id, out var localFile))
+                    item.SetLocalFile(localFile);
             }
             item.SetDownloadState(
                 result.IsReducedQuality ? GalleryDownloadState.ReducedQuality : GalleryDownloadState.Done,
