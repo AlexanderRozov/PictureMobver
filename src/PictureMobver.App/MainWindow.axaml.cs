@@ -1037,7 +1037,7 @@ public sealed partial class MainWindow : Window
             catch (Exception)
             {
                 // A stale or damaged local file must not prevent the normal remote preview fallback.
-                item.SetLocalFile(null);
+                InvalidateLocalGalleryFile(item);
             }
         }
 
@@ -1195,6 +1195,7 @@ public sealed partial class MainWindow : Window
             catch
             {
                 // Fall through to the remote preview if the local file disappeared or cannot be decoded.
+                InvalidateLocalGalleryFile(selected);
             }
         }
 
@@ -1393,6 +1394,16 @@ public sealed partial class MainWindow : Window
         {
             preview.SetLocalFile(null);
         }
+    }
+
+    private void InvalidateLocalGalleryFile(GalleryPostPreview preview)
+    {
+        var stem = $"{preview.Post.SourceId}_{preview.Post.Id}";
+        _localGalleryFileIndex.Remove(preview.Post.SourceId, preview.Post.Id);
+        _downloadAllExistingTargets?.Remove(stem);
+        _downloadAllExistingTargets?.Remove(stem + GalleryFileNaming.SampleSuffix);
+        preview.SetLocalFile(null);
+        preview.SetDownloadState(GalleryDownloadState.None);
     }
 
     private async Task EnqueueSelectedGalleryPostAsync()
