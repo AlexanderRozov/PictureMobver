@@ -180,6 +180,7 @@ public sealed class GalleryImageViewerWindow : Window
         {
             Exception? lastError = null;
             MemoryStream? loadedMemory = null;
+            var loadedFromLocal = false;
             if (_localFiles.TryGetValue((post.SourceId, post.Id), out var localPath) && File.Exists(localPath))
             {
                 try
@@ -189,7 +190,9 @@ public sealed class GalleryImageViewerWindow : Window
                         throw new InvalidDataException("The local image exceeds the 512 MB viewer limit.");
 
                     var localBytes = await File.ReadAllBytesAsync(localPath, token);
-                    loadedMemory = new MemoryStream(localBytes, writable: false);
+                    loadedMemory = new MemoryStream(
+                        localBytes, 0, localBytes.Length, writable: false, publiclyVisible: true);
+                    loadedFromLocal = true;
                     _status.Text = $"Opening local file · {_index + 1}/{_posts.Count}";
                 }
                 catch (OperationCanceledException) { throw; }
@@ -293,9 +296,10 @@ public sealed class GalleryImageViewerWindow : Window
             _fitScale = Math.Min(1d, Math.Min((Width - 70) / Math.Max(1, bitmap.PixelSize.Width), (Height - 190) / Math.Max(1, bitmap.PixelSize.Height)));
             _zoomSlider.Value = 100;
             ApplyZoom();
+            var localSuffix = loadedFromLocal ? " · local file" : string.Empty;
             _status.Text = isSupportedAnimation
-                ? $"{bitmap.PixelSize.Width:N0} × {bitmap.PixelSize.Height:N0} · {_animationFormat} · {_animationFrameDurations.Length} frames · {memory.Length / 1024d / 1024d:N1} MB · {_index + 1}/{_posts.Count}"
-                : $"{bitmap.PixelSize.Width:N0} × {bitmap.PixelSize.Height:N0} · {memory.Length / 1024d / 1024d:N1} MB · {_index + 1}/{_posts.Count}";
+                ? $"{bitmap.PixelSize.Width:N0} × {bitmap.PixelSize.Height:N0} · {_animationFormat} · {_animationFrameDurations.Length} frames · {memory.Length / 1024d / 1024d:N1} MB · {_index + 1}/{_posts.Count}{localSuffix}"
+                : $"{bitmap.PixelSize.Width:N0} × {bitmap.PixelSize.Height:N0} · {memory.Length / 1024d / 1024d:N1} MB · {_index + 1}/{_posts.Count}{localSuffix}";
 
             if (isSupportedAnimation)
             {
