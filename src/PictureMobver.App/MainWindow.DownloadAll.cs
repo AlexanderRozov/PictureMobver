@@ -308,6 +308,7 @@ public sealed partial class MainWindow
         }
 
         if (!await EnsureGalleryDestinationAsync()) return;
+        await EnsureLocalGalleryFileIndexAsync();
 
         var restartDiscovery = false;
         if (_downloadAllSettings.Session is { Active: true } saved &&
@@ -778,7 +779,21 @@ public sealed partial class MainWindow
         else
         {
             Interlocked.Increment(ref state.Downloaded);
-            item.SetDownloadState(GalleryDownloadState.Done);
+            if (!string.IsNullOrWhiteSpace(result.FilePath))
+            {
+                _localGalleryFileIndex.Add(post.SourceId, post.Id, result.FilePath);
+                if (File.Exists(result.FilePath))
+                {
+                    var localInfo = new FileInfo(result.FilePath);
+                    item.SetLocalFile(new LocalGalleryFile(
+                        result.FilePath,
+                        result.IsReducedQuality,
+                        localInfo.Length));
+                }
+            }
+            item.SetDownloadState(
+                result.IsReducedQuality ? GalleryDownloadState.ReducedQuality : GalleryDownloadState.Done,
+                message: result.IsReducedQuality ? "Reduced-size sample saved locally" : "Downloaded · local file ready");
         }
 
         lane.Progress = 100;
