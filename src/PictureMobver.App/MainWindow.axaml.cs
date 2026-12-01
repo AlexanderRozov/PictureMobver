@@ -1370,14 +1370,24 @@ public sealed partial class MainWindow : Window
         _localGalleryIndexBuildingDirectory = directory;
         var refreshTask = Task.Run(() => LocalGalleryFileIndex.Build(directory));
         _localGalleryIndexRefreshTask = refreshTask;
-        var index = await refreshTask;
-        if (!string.Equals(_galleryDestination, directory, StringComparison.OrdinalIgnoreCase))
-            return;
+        try
+        {
+            var index = await refreshTask;
+            // A forced refresh can supersede an earlier build for the same destination.
+            if (!ReferenceEquals(_localGalleryIndexRefreshTask, refreshTask) ||
+                !string.Equals(_galleryDestination, directory, StringComparison.OrdinalIgnoreCase))
+                return;
 
-        _localGalleryFileIndex = index;
-        _localGalleryIndexedDirectory = directory;
-        foreach (var preview in _galleryPosts)
-            ApplyLocalGalleryFile(preview);
+            _localGalleryFileIndex = index;
+            _localGalleryIndexedDirectory = directory;
+            foreach (var preview in _galleryPosts)
+                ApplyLocalGalleryFile(preview);
+        }
+        finally
+        {
+            if (ReferenceEquals(_localGalleryIndexRefreshTask, refreshTask))
+                _localGalleryIndexBuildingDirectory = null;
+        }
     }
 
     private void ApplyLocalGalleryFile(GalleryPostPreview preview)
@@ -1392,7 +1402,10 @@ public sealed partial class MainWindow : Window
         }
         else
         {
+            var hadLocalFile = preview.HasLocalFile;
             preview.SetLocalFile(null);
+            if (hadLocalFile)
+                preview.SetDownloadState(GalleryDownloadState.None);
         }
     }
 
