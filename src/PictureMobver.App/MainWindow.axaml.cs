@@ -1580,14 +1580,17 @@ public sealed partial class MainWindow : Window
                 .Select(item => (item.SourceId, item.PostId))
                 .ToHashSet();
             var alreadyQueued = allPosts.Count(post => alreadyQueuedKeys.Contains((post.SourceId, post.Id)));
-            var newCandidates = allPosts.Count - alreadyQueued;
+            var localCount = allPosts.Count(post =>
+                !alreadyQueuedKeys.Contains((post.SourceId, post.Id)) &&
+                _localGalleryFileIndex.TryGet(post.SourceId, post.Id, out _));
+            var newCandidates = Math.Max(0, allPosts.Count - alreadyQueued - localCount);
             var sourceBreakdown = allPosts
                 .GroupBy(post => post.SourceId, StringComparer.OrdinalIgnoreCase)
                 .OrderBy(group => group.Key, StringComparer.OrdinalIgnoreCase)
                 .Select(group => $"{group.Key}: {group.Count():N0} unique")
                 .ToArray();
             var confirmation = await ShowGalleryQueueConfirmationAsync(
-                allPosts.Count, alreadyQueued, newCandidates, sourceBreakdown, startPage, maxPages,
+                allPosts.Count, alreadyQueued, localCount, newCandidates, sourceBreakdown, startPage, maxPages,
                 requestedPageLimit > 0, scanComplete, scanWarnings);
             if (!confirmation)
             {
@@ -1595,10 +1598,8 @@ public sealed partial class MainWindow : Window
                 return;
             }
 
-            var localCount = allPosts.Count(post =>
-                _localGalleryFileIndex.TryGet(post.SourceId, post.Id, out _));
             var missingPosts = allPosts.Where(post =>
-                !_localGalleryFileIndex.TryGet(post.SourceId, post.Id, post.FileExtension, out _)).ToArray();
+                !_localGalleryFileIndex.TryGet(post.SourceId, post.Id, out _)).ToArray();
             var added = missingPosts.Length == 0
                 ? 0
                 : await _galleryQueue.EnqueueAsync(missingPosts, _galleryDestination!);
@@ -1625,6 +1626,7 @@ public sealed partial class MainWindow : Window
     private async Task<bool> ShowGalleryQueueConfirmationAsync(
         int uniqueCount,
         int alreadyQueued,
+        int alreadyLocal,
         int newCandidates,
         IReadOnlyList<string> sourceBreakdown,
         int startPage,
@@ -1657,7 +1659,7 @@ public sealed partial class MainWindow : Window
         });
         content.Children.Add(new TextBlock
         {
-            Text = $"Start page: {startPage:N0}\nPage depth per source: {(userSelectedPageLimit ? maxPagesPerSource.ToString("N0") : "until end / safety cap")}\nUnique posts collected: {uniqueCount:N0}\nAlready present in queue: {alreadyQueued:N0}\nNew queue candidates: {newCandidates:N0}",
+            Text = $"Start page: {startPage:N0}\nPage depth per source: {(userSelectedPageLimit ? maxPagesPerSource.ToString("N0") : "until end / safety cap")}\nUnique posts collected: {uniqueCount:N0}\nAlready present in queue: {alreadyQueued:N0}\nAlready available locally: {alreadyLocal:N0}\nNew queue candidates: {newCandidates:N0}",
             FontSize = 13,
             TextWrapping = TextWrapping.Wrap
         });
