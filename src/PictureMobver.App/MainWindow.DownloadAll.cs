@@ -308,7 +308,7 @@ public sealed partial class MainWindow
         }
 
         if (!await EnsureGalleryDestinationAsync()) return;
-        await EnsureLocalGalleryFileIndexAsync(forceRefresh: true);
+        await EnsureLocalGalleryFileIndexAsync(forceRefresh: true, reloadThumbnails: true);
 
         var restartDiscovery = false;
         if (_downloadAllSettings.Session is { Active: true } saved &&
