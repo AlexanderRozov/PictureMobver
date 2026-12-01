@@ -638,7 +638,18 @@ public sealed partial class MainWindow : Window
         GalleryDownloadAllButton.IsEnabled = !isLoading && !_downloadAllRunning;
         // Keep the button active during Download all's internal page transition so it can be paused.
         GalleryDownloadAllPagesButton.IsEnabled = !isLoading || _downloadAllRunning || _galleryPosts.Count > 0;
-        GalleryQueueResumeButton.IsEnabled = !isLoading && !_galleryDownloadRunning && !_downloadAllRunning;
+        UpdateGalleryQueueControlState();
+    }
+
+    private void UpdateGalleryQueueControlState()
+    {
+        var hasPendingItems = _galleryQueue.Items.Any(item =>
+            item.Status is global::PictureMobver.Infrastructure.Downloads.GalleryDownloadStatus.Pending
+                or global::PictureMobver.Infrastructure.Downloads.GalleryDownloadStatus.Downloading);
+
+        GalleryQueuePauseButton.IsEnabled = _galleryDownloadRunning;
+        GalleryQueueResumeButton.IsEnabled =
+            hasPendingItems && !_galleryDownloadRunning && !_gallerySearchInProgress && !_downloadAllRunning;
     }
 
     private void AddGalleryTag(string? rawTag, bool negative = false)
@@ -1820,7 +1831,7 @@ public sealed partial class MainWindow : Window
         _galleryDownloadCancellation?.Dispose();
         _galleryDownloadCancellation = new CancellationTokenSource();
         _galleryDownloadRunning = true;
-        GalleryQueuePauseButton.IsEnabled = true;
+        UpdateGalleryQueueControlState();
         GalleryStatusLabel.Text = "Downloading queued posts…";
         var queueCompletedAnyItem = false;
         try
@@ -1867,7 +1878,6 @@ public sealed partial class MainWindow : Window
         finally
         {
             _galleryDownloadRunning = false;
-            GalleryQueuePauseButton.IsEnabled = false;
             _galleryDownloadCancellation?.Dispose();
             _galleryDownloadCancellation = null;
             RefreshGalleryQueueView();
@@ -1944,6 +1954,7 @@ public sealed partial class MainWindow : Window
         GalleryQueueSummaryLabel.Text = $"{pending} pending · {completed} completed · {failed} failed · {unavailable} unavailable";
         GalleryInlineQueueSummaryLabel.Text = $"{pending} pending · {completed} completed · {failed} failed · {unavailable} unavailable";
         GalleryQueueFooterLabel.Text = $"{items.Count} total · {completed + failed + unavailable} processed · queue is saved automatically";
+        UpdateGalleryQueueControlState();
     }
 
     private IReadOnlyList<IGallerySourceProvider> GetSelectedGalleryProviders() =>
