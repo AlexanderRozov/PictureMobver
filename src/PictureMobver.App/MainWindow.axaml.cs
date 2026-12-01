@@ -1465,7 +1465,7 @@ public sealed partial class MainWindow : Window
         if (selectedPreviews.Length == 0) { GalleryStatusLabel.Text = "Select one or more gallery posts"; return; }
         await _galleryQueueInitialization;
         if (!await EnsureGalleryDestinationAsync()) return;
-        await EnsureLocalGalleryFileIndexAsync();
+        await EnsureLocalGalleryFileIndexAsync(forceRefresh: true, reloadThumbnails: true);
         foreach (var preview in selectedPreviews) ApplyLocalGalleryFile(preview);
         var missing = selectedPreviews.Where(preview => !preview.HasLocalFile).Select(preview => preview.Post).ToArray();
         if (missing.Length == 0)
@@ -1523,7 +1523,7 @@ public sealed partial class MainWindow : Window
         if (_gallerySearchInProgress) { GalleryStatusLabel.Text = "Wait until the gallery finishes loading before building the download list"; return; }
         await _galleryQueueInitialization;
         if (!await EnsureGalleryDestinationAsync()) return;
-        await EnsureLocalGalleryFileIndexAsync();
+        await EnsureLocalGalleryFileIndexAsync(forceRefresh: true, reloadThumbnails: true);
 
         var providers = GetSelectedGalleryProviders();
         if (providers.Count == 0)
@@ -1859,7 +1859,7 @@ public sealed partial class MainWindow : Window
             _galleryDownloadCancellation = null;
             RefreshGalleryQueueView();
             if (queueCompletedAnyItem)
-                await EnsureLocalGalleryFileIndexAsync(forceRefresh: true);
+                await EnsureLocalGalleryFileIndexAsync(forceRefresh: true, reloadThumbnails: true);
         }
     }
 
