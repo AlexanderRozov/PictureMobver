@@ -1036,8 +1036,9 @@ public sealed partial class MainWindow : Window
             catch (OperationCanceledException) { throw; }
             catch (Exception)
             {
-                // A stale or damaged local file must not prevent the normal remote preview fallback.
-                InvalidateLocalGalleryFile(item);
+                // Keep a valid indexed file even if this decoder cannot preview its format.
+                if (!File.Exists(localPath))
+                    InvalidateLocalGalleryFile(item);
             }
         }
 
@@ -1201,7 +1202,8 @@ public sealed partial class MainWindow : Window
             catch
             {
                 // Fall through to the remote preview if the local file disappeared or cannot be decoded.
-                InvalidateLocalGalleryFile(selected);
+                if (!File.Exists(localPreviewPath))
+                    InvalidateLocalGalleryFile(selected);
             }
         }
 
