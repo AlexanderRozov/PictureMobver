@@ -1809,6 +1809,7 @@ public sealed partial class MainWindow : Window
         _galleryDownloadRunning = true;
         GalleryQueuePauseButton.IsEnabled = true;
         GalleryStatusLabel.Text = "Downloading queued posts…";
+        var queueCompletedAnyItem = false;
         try
         {
             var completedSinceQueueRefresh = 0;
@@ -1832,10 +1833,14 @@ public sealed partial class MainWindow : Window
                 GalleryQueueProgressDetailLabel.Text = (total > 0
                     ? $"{FormatByteCount(value.BytesReceived)} / {FormatByteCount(total)}"
                     : $"{FormatByteCount(value.BytesReceived)} downloaded") + concurrencyText;
-                if (value.IsCompleted && ++completedSinceQueueRefresh >= 50)
+                if (value.IsCompleted)
                 {
-                    completedSinceQueueRefresh = 0;
-                    RefreshGalleryQueueView();
+                    queueCompletedAnyItem = true;
+                    if (++completedSinceQueueRefresh >= 50)
+                    {
+                        completedSinceQueueRefresh = 0;
+                        RefreshGalleryQueueView();
+                    }
                 }
             });
 
@@ -1853,6 +1858,8 @@ public sealed partial class MainWindow : Window
             _galleryDownloadCancellation?.Dispose();
             _galleryDownloadCancellation = null;
             RefreshGalleryQueueView();
+            if (queueCompletedAnyItem)
+                await EnsureLocalGalleryFileIndexAsync(forceRefresh: true);
         }
     }
 
