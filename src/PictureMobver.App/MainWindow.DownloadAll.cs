@@ -490,8 +490,10 @@ public sealed partial class MainWindow
         var targetStem = postStem + (post.IsSample ? GalleryFileNaming.SampleSuffix : string.Empty);
         var existing = _downloadAllExistingTargets;
         var scheduled = _downloadAllScheduledTargets;
-        if (existing is not null &&
-            (existing.Contains(postStem) || existing.Contains(postStem + GalleryFileNaming.SampleSuffix)))
+        var targetAlreadyListed = existing is not null &&
+            (existing.Contains(postStem) || existing.Contains(postStem + GalleryFileNaming.SampleSuffix));
+        var localFileExists = preview.LocalFilePath is { } localPath && File.Exists(localPath);
+        if (targetAlreadyListed && localFileExists)
         {
             // Preserve the local original/sample distinction already resolved by the gallery index.
             preview.SetDownloadState(
@@ -506,6 +508,15 @@ public sealed partial class MainWindow
                 Interlocked.Increment(ref state.Skipped);
             ShowPageProgress(page, state, _downloadLanes.Count);
             return;
+        }
+
+        if (targetAlreadyListed && !localFileExists)
+        {
+            existing!.Remove(postStem);
+            existing.Remove(postStem + GalleryFileNaming.SampleSuffix);
+            _localGalleryFileIndex.Remove(post.SourceId, post.Id);
+            preview.SetLocalFile(null);
+            preview.SetDownloadState(GalleryDownloadState.None);
         }
 
         if (scheduled is null || !scheduled.Add(targetStem))
