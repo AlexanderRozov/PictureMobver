@@ -421,7 +421,7 @@ public sealed class GalleryDownloadQueue
                 await _gate.WaitAsync(cancellationToken);
                 try
                 {
-                    if (_contentHashPaths.TryGetValue(hash, out var existingPath) &&
+                    if (_contentHashPaths.TryGetValue(hash, out existingPath) &&
                         !string.Equals(existingPath, path, StringComparison.OrdinalIgnoreCase) &&
                         (File.Exists(existingPath) || Directory.Exists(existingPath)))
                     {
