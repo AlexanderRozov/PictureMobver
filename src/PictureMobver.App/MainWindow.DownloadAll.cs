@@ -308,7 +308,7 @@ public sealed partial class MainWindow
         }
 
         if (!await EnsureGalleryDestinationAsync()) return;
-        await EnsureLocalGalleryFileIndexAsync();
+        await EnsureLocalGalleryFileIndexAsync(forceRefresh: true);
 
         var restartDiscovery = false;
         if (_downloadAllSettings.Session is { Active: true } saved &&
@@ -345,7 +345,8 @@ public sealed partial class MainWindow
         GalleryDownloadAllProgressLabel.Text = "Starting downloads while discovery continues…";
         UpdateDownloadAllButton();
 
-        var existingTargets = await Task.Run(() => FindExistingDownloads(_galleryDestination!));
+        var existingTargets = new HashSet<string>(
+            _localGalleryFileIndex.Stems, StringComparer.OrdinalIgnoreCase);
         var channel = Channel.CreateBounded<DownloadWorkItem>(new BoundedChannelOptions(DownloadAllChannelCapacity)
         {
             FullMode = BoundedChannelFullMode.Wait,
