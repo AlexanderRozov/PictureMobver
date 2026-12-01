@@ -506,7 +506,8 @@ public sealed class GalleryDownloadQueue
         {
             try
             {
-                if (File.Exists(candidate) && new FileInfo(candidate).Length > 0)
+                if (File.Exists(candidate) && new FileInfo(candidate).Length > 0 &&
+                    HasValidImageHeader(candidate))
                     return candidate;
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
@@ -514,6 +515,30 @@ public sealed class GalleryDownloadQueue
 
         var galleryDirectory = Path.Combine(item.DestinationDirectory, baseStem);
         return Directory.Exists(galleryDirectory) ? galleryDirectory : null;
+    }
+
+    private static bool HasValidImageHeader(string path)
+    {
+        var extension = Path.GetExtension(path).ToLowerInvariant();
+        Span<byte> header = stackalloc byte[16];
+        using var stream = File.OpenRead(path);
+        var read = stream.Read(header);
+        return extension switch
+        {
+            ".jpg" or ".jpeg" => read >= 3 && header[0] == 0xFF && header[1] == 0xD8 && header[2] == 0xFF,
+            ".png" => read >= 8 && header[..8].SequenceEqual(new byte[] { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A }),
+            ".gif" => read >= 6 && (header[..6].SequenceEqual("GIF87a"u8) || header[..6].SequenceEqual("GIF89a"u8)),
+            ".webp" => read >= 12 && header[..4].SequenceEqual("RIFF"u8) && header.Slice(8, 4).SequenceEqual("WEBP"u8),
+            ".bmp" => read >= 2 && header[0] == (byte)'B' && header[1] == (byte)'M',
+            ".tif" or ".tiff" => read >= 4 &&
+                (header[..4].SequenceEqual(new byte[] { 0x49, 0x49, 0x2A, 0x00 }) ||
+                 header[..4].SequenceEqual(new byte[] { 0x4D, 0x4D, 0x00, 0x2A })),
+            ".avif" => read >= 12 && header.Slice(4, 4).SequenceEqual("ftyp"u8) &&
+                (header.Slice(8, 4).SequenceEqual("avif"u8) ||
+                 header.Slice(8, 4).SequenceEqual("avis"u8) ||
+                 header.Slice(8, 4).SequenceEqual("mif1"u8)),
+            _ => false
+        };
     }
 
     private async Task<string> DownloadWithRetriesAsync(
