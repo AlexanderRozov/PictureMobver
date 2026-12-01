@@ -492,7 +492,12 @@ public sealed partial class MainWindow
         if (existing is not null &&
             (existing.Contains(postStem) || existing.Contains(postStem + GalleryFileNaming.SampleSuffix)))
         {
-            preview.SetDownloadState(GalleryDownloadState.Done, message: "Already downloaded");
+            // Preserve the local original/sample distinction already resolved by the gallery index.
+            preview.SetDownloadState(
+                preview.LocalFileIsSample ? GalleryDownloadState.ReducedQuality : GalleryDownloadState.Done,
+                message: preview.LocalFileIsSample
+                    ? "Local sample file · original is not present"
+                    : "Already downloaded · using local file");
             Interlocked.Increment(ref state.Total);
             Interlocked.Increment(ref state.Skipped);
             ShowPageProgress(page, state, _downloadLanes.Count);
@@ -632,9 +637,16 @@ public sealed partial class MainWindow
                 existing.Contains(postStem + GalleryFileNaming.SampleSuffix) ||
                 !scheduledTargets.Add(targetStem))
             {
-                items[i].SetDownloadState(GalleryDownloadState.Done,
-                    message: existing.Contains(postStem) || existing.Contains(postStem + GalleryFileNaming.SampleSuffix)
-                        ? "Already downloaded"
+                var isExistingFile = existing.Contains(postStem) ||
+                    existing.Contains(postStem + GalleryFileNaming.SampleSuffix);
+                items[i].SetDownloadState(
+                    isExistingFile && items[i].LocalFileIsSample
+                        ? GalleryDownloadState.ReducedQuality
+                        : GalleryDownloadState.Done,
+                    message: isExistingFile
+                        ? items[i].LocalFileIsSample
+                            ? "Local sample file · original is not present"
+                            : "Already downloaded · using local file"
                         : "Duplicate post in this page");
                 state.Skipped++;
             }
@@ -764,7 +776,14 @@ public sealed partial class MainWindow
         {
             Interlocked.Increment(ref state.Reduced);
             const string note = "the original is unavailable (404); a smaller sample was saved instead";
-            item.SetDownloadState(GalleryDownloadState.ReducedQuality, message: note);
+            if (!string.IsNullOrWhiteSpace(result.FilePath) && File.Exists(result.FilePath))
+            {
+                _localGalleryFileIndex.Add(post.SourceId, post.Id, result.FilePath);
+                var localInfo = new FileInfo(result.FilePath);
+                item.SetLocalFile(new LocalGalleryFile(result.FilePath, IsSample: true, localInfo.Length));
+            }
+            item.SetDownloadState(GalleryDownloadState.ReducedQuality,
+                message: "Reduced-size sample saved locally");
             AppendDownloadFailure(page, post, note);
         }
         else
