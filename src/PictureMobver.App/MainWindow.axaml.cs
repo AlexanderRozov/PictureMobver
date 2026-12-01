@@ -1189,15 +1189,19 @@ public sealed partial class MainWindow : Window
         {
             try
             {
-                var localBitmap = await Task.Run(() => new Bitmap(localPreviewPath), token);
+                var localBitmap = await Task.Run(() =>
+                {
+                    using var localStream = File.OpenRead(localPreviewPath);
+                    return Bitmap.DecodeToWidth(localStream, 1400);
+                }, token);
                 if (token.IsCancellationRequested) { localBitmap.Dispose(); return; }
                 _galleryPreviewBitmap = localBitmap;
                 GalleryPreviewImage.Source = localBitmap;
                 GalleryPreviewErrorLabel.Text = string.Empty;
                 var localInfo = new FileInfo(localPreviewPath);
                 GalleryPreviewDetailsLabel.Text =
-                    $"{localBitmap.PixelSize.Width:N0} × {localBitmap.PixelSize.Height:N0} · {post.FileExtension.ToUpperInvariant()} · " +
-                    $"{FormatByteCount(localInfo.Length)} local {(selected.LocalFileIsSample ? "sample" : "original")}";
+                    $"{post.Width?.ToString() ?? localBitmap.PixelSize.Width.ToString("N0")} × {post.Height?.ToString() ?? localBitmap.PixelSize.Height.ToString("N0")} · " +
+                    $"{post.FileExtension.ToUpperInvariant()} · {FormatByteCount(localInfo.Length)} local {(selected.LocalFileIsSample ? "sample" : "original")}";
                 return;
             }
             catch (OperationCanceledException) { return; }
@@ -1348,7 +1352,7 @@ public sealed partial class MainWindow : Window
         _galleryDestination = path;
         PersistGalleryDestination(path);
         GalleryDestinationButton.Content = Path.GetFileName(path.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
-        await EnsureLocalGalleryFileIndexAsync(forceRefresh: true);
+        await EnsureLocalGalleryFileIndexAsync(forceRefresh: true, reloadThumbnails: true);
         GalleryStatusLabel.Text = $"Download folder indexed · {_localGalleryFileIndex.Count:N0} local images";
     }
 
@@ -1359,7 +1363,7 @@ public sealed partial class MainWindow : Window
         return !string.IsNullOrWhiteSpace(_galleryDestination);
     }
 
-    private async Task EnsureLocalGalleryFileIndexAsync(bool forceRefresh = false)
+    private async Task EnsureLocalGalleryFileIndexAsync(bool forceRefresh = false, bool reloadThumbnails = false)
     {
         var directory = _galleryDestination;
         if (string.IsNullOrWhiteSpace(directory) || !Directory.Exists(directory))
@@ -1391,12 +1395,36 @@ public sealed partial class MainWindow : Window
             _localGalleryIndexedDirectory = directory;
             foreach (var preview in _galleryPosts)
                 ApplyLocalGalleryFile(preview);
+            if (reloadThumbnails && _galleryPosts.Count > 0)
+                RestartGalleryThumbnailPipeline();
         }
         finally
         {
             if (ReferenceEquals(_localGalleryIndexRefreshTask, refreshTask))
                 _localGalleryIndexBuildingDirectory = null;
         }
+    }
+
+    private void RestartGalleryThumbnailPipeline()
+    {
+        _galleryThumbnailsCancellation?.Cancel();
+        _galleryThumbnailsCancellation?.Dispose();
+        _galleryThumbnailsCancellation = new CancellationTokenSource();
+        _galleryThumbnailGeneration++;
+        _galleryThumbnailBatchLoading = false;
+        _galleryThumbnailRestoreLoading = false;
+        _galleryThumbnailBitmapCache.Clear();
+        foreach (var item in _galleryPosts)
+        {
+            item.ReleaseThumbnail();
+            item.ThumbnailLoaded = false;
+            item.ThumbnailFailed = false;
+        }
+
+        _galleryThumbnailItems = _galleryPosts.ToArray();
+        _galleryThumbnailNextIndex = 0;
+        _galleryThumbnailViewportPrioritySeen.Clear();
+        _ = LoadNextGalleryThumbnailBatchAsync();
     }
 
     private void ApplyLocalGalleryFile(GalleryPostPreview preview)
