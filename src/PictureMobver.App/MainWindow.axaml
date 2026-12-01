@@ -192,6 +192,10 @@
                               Margin="5" Padding="7,1" CornerRadius="9" Background="{Binding LaneBrush}">
                         <TextBlock Text="{Binding LaneText}" FontSize="11" FontWeight="Bold" Foreground="#0D0F12"/>
                       </Border>
+                      <Border IsVisible="{Binding HasLocalFile}" HorizontalAlignment="Left" VerticalAlignment="Top"
+                              Margin="5" Padding="7,2" CornerRadius="8" Background="#244A38">
+                        <TextBlock Text="{Binding LocalFileLabel}" FontSize="9" FontWeight="Bold" Foreground="#A7E3BC"/>
+                      </Border>
                       <CheckBox HorizontalAlignment="Right" VerticalAlignment="Top" Margin="5"
                                 Width="22" Height="22" Padding="2"
                                 Background="#D91C1F25" IsChecked="{Binding IsSelected, Mode=TwoWay}"

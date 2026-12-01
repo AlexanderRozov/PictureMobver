@@ -41,6 +41,7 @@ internal sealed partial class GalleryDownloadAllJsonContext : JsonSerializerCont
 /// </summary>
 public sealed partial class MainWindow
 {
+    private const int DownloadAllPageAttempts = 5;
 
     private static readonly string DownloadAllSettingsPath = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "PictureMobver", "gallery-download-all.json");
@@ -307,6 +308,7 @@ public sealed partial class MainWindow
         }
 
         if (!await EnsureGalleryDestinationAsync()) return;
+        await EnsureLocalGalleryFileIndexAsync(forceRefresh: true, reloadThumbnails: true);
 
         var restartDiscovery = false;
         if (_downloadAllSettings.Session is { Active: true } saved &&
@@ -343,7 +345,8 @@ public sealed partial class MainWindow
         GalleryDownloadAllProgressLabel.Text = "Starting downloads while discovery continues…";
         UpdateDownloadAllButton();
 
-        var existingTargets = await Task.Run(() => FindExistingDownloads(_galleryDestination!));
+        var existingTargets = new HashSet<string>(
+            _localGalleryFileIndex.Stems, StringComparer.OrdinalIgnoreCase);
         var channel = Channel.CreateBounded<DownloadWorkItem>(new BoundedChannelOptions(DownloadAllChannelCapacity)
         {
             FullMode = BoundedChannelFullMode.Wait,
@@ -487,14 +490,33 @@ public sealed partial class MainWindow
         var targetStem = postStem + (post.IsSample ? GalleryFileNaming.SampleSuffix : string.Empty);
         var existing = _downloadAllExistingTargets;
         var scheduled = _downloadAllScheduledTargets;
-        if (existing is not null &&
-            (existing.Contains(postStem) || existing.Contains(postStem + GalleryFileNaming.SampleSuffix)))
+        var targetAlreadyListed = existing is not null &&
+            (existing.Contains(postStem) || existing.Contains(postStem + GalleryFileNaming.SampleSuffix));
+        var localFileExists = preview.LocalFilePath is { } localPath && File.Exists(localPath);
+        if (targetAlreadyListed && localFileExists)
         {
-            preview.SetDownloadState(GalleryDownloadState.Done, message: "Already downloaded");
+            // Preserve the local original/sample distinction already resolved by the gallery index.
+            preview.SetDownloadState(
+                preview.LocalFileIsSample ? GalleryDownloadState.ReducedQuality : GalleryDownloadState.Done,
+                message: preview.LocalFileIsSample
+                    ? "Local sample file · original is not present"
+                    : "Already downloaded · using local file");
             Interlocked.Increment(ref state.Total);
-            Interlocked.Increment(ref state.Skipped);
+            if (preview.LocalFileIsSample)
+                Interlocked.Increment(ref state.Reduced);
+            else
+                Interlocked.Increment(ref state.Skipped);
             ShowPageProgress(page, state, _downloadLanes.Count);
             return;
+        }
+
+        if (targetAlreadyListed && !localFileExists)
+        {
+            existing!.Remove(postStem);
+            existing.Remove(postStem + GalleryFileNaming.SampleSuffix);
+            _localGalleryFileIndex.Remove(post.SourceId, post.Id);
+            preview.SetLocalFile(null);
+            preview.SetDownloadState(GalleryDownloadState.None);
         }
 
         if (scheduled is null || !scheduled.Add(targetStem))
@@ -586,18 +608,9 @@ public sealed partial class MainWindow
          error.Contains("503", StringComparison.Ordinal) ||
          error.Contains("Too Many Requests", StringComparison.OrdinalIgnoreCase));
 
-    /// <summary>Names of files already in the folder ("danbooru_123"), read once per page without any network.</summary>
-    private static HashSet<string> FindExistingDownloads(string directory)
-    {
-        var stems = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        try
-        {
-            foreach (var path in Directory.EnumerateFileSystemEntries(directory))
-                stems.Add(Path.GetFileNameWithoutExtension(path));
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
-        return stems;
-    }
+    /// <summary>Returns validated image stems already present in the destination folder.</summary>
+    private static HashSet<string> FindExistingDownloads(string directory) =>
+        new(LocalGalleryFileIndex.Build(directory).Stems, StringComparer.OrdinalIgnoreCase);
 
     private void ShowPageProgress(int page, PageDownloadState state, int lanes)
     {
@@ -618,7 +631,76 @@ public sealed partial class MainWindow
         GalleryStatusLabel.Text = "Download all · " + text;
     }
 
+    /// <summary>
+    /// Downloads one page with several lanes. Every lane takes the next free image in page order, so the page
+    /// is still covered front to back; the page is a barrier: the caller only turns to the next page after
+    /// every lane has finished, which keeps page navigation exactly as it was.
+    /// </summary>
+    private async Task<PageDownloadResult> DownloadPageAsync(GalleryPostPreview[] items, int page, CancellationToken token)
+    {
+        var destination = _galleryDestination!;
+        var existing = await Task.Run(() => FindExistingDownloads(destination), token);
+        var state = new PageDownloadState { Total = items.Length };
+        var pending = new List<int>(items.Length);
+        var scheduledTargets = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        for (var i = 0; i < items.Length; i++)
+        {
+            var post = items[i].Post;
+            var postStem = $"{post.SourceId}_{post.Id}";
+            var targetStem = postStem + (post.IsSample ? GalleryFileNaming.SampleSuffix : string.Empty);
+            var localFileExists = items[i].LocalFilePath is { } localPath && File.Exists(localPath);
+            var alreadyOnDisk = localFileExists &&
+                (existing.Contains(postStem) || existing.Contains(postStem + GalleryFileNaming.SampleSuffix));
+            if (alreadyOnDisk || !scheduledTargets.Add(targetStem))
+            {
+                var isExistingFile = alreadyOnDisk;
+                items[i].SetDownloadState(
+                    isExistingFile && items[i].LocalFileIsSample
+                        ? GalleryDownloadState.ReducedQuality
+                        : GalleryDownloadState.Done,
+                    message: isExistingFile
+                        ? items[i].LocalFileIsSample
+                            ? "Local sample file · original is not present"
+                            : "Already downloaded · using local file"
+                        : "Duplicate post in this page");
+                state.Skipped++;
+            }
+            else
+            {
+                pending.Add(i);
+            }
+        }
 
+        if (pending.Count == 0)
+        {
+            _downloadLanes.Clear();
+            ShowPageProgress(page, state, 0);
+            return new PageDownloadResult(0, state.Skipped, 0, 0);
+        }
+
+        var gates = items.Select(x => x.Post.SourceId).Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(id => id, id => new SemaphoreSlim(LaneLimit(id)), StringComparer.OrdinalIgnoreCase);
+        var configured = Math.Clamp((int)GalleryDownloadLanesSlider.Value, 1, MaxDownloadLanes);
+        var laneCount = Math.Max(1, Math.Min(Math.Min(configured, pending.Count), gates.Keys.Select(LaneLimit).Max()));
+        state.AllowedLanes = laneCount;
+
+        _downloadLanes.Clear();
+        for (var number = 1; number <= laneCount; number++) _downloadLanes.Add(new DownloadLane(number));
+        ShowPageProgress(page, state, laneCount);
+
+        try
+        {
+            await Task.WhenAll(_downloadLanes.ToArray()
+                .Select(lane => RunDownloadLaneAsync(lane, items, pending, page, state, gates, laneCount, token)));
+        }
+        finally
+        {
+            foreach (var gate in gates.Values) gate.Dispose();
+            foreach (var lane in _downloadLanes) lane.SetIdle();
+        }
+
+        return new PageDownloadResult(state.Downloaded, state.Skipped, state.Reduced, state.Failed);
+    }
 
     private async Task RunDownloadLaneAsync(
         DownloadLane lane, GalleryPostPreview[] items, List<int> pending, int page, PageDownloadState state,
@@ -709,13 +791,28 @@ public sealed partial class MainWindow
         {
             Interlocked.Increment(ref state.Reduced);
             const string note = "the original is unavailable (404); a smaller sample was saved instead";
-            item.SetDownloadState(GalleryDownloadState.ReducedQuality, message: note);
+            if (!string.IsNullOrWhiteSpace(result.FilePath) && File.Exists(result.FilePath))
+            {
+                _localGalleryFileIndex.Add(post.SourceId, post.Id, result.FilePath);
+                if (_localGalleryFileIndex.TryGet(post.SourceId, post.Id, out var localFile))
+                    item.SetLocalFile(localFile);
+            }
+            item.SetDownloadState(GalleryDownloadState.ReducedQuality,
+                message: "Reduced-size sample saved locally");
             AppendDownloadFailure(page, post, note);
         }
         else
         {
             Interlocked.Increment(ref state.Downloaded);
-            item.SetDownloadState(GalleryDownloadState.Done);
+            if (!string.IsNullOrWhiteSpace(result.FilePath) && File.Exists(result.FilePath))
+            {
+                _localGalleryFileIndex.Add(post.SourceId, post.Id, result.FilePath);
+                if (_localGalleryFileIndex.TryGet(post.SourceId, post.Id, out var localFile))
+                    item.SetLocalFile(localFile);
+            }
+            item.SetDownloadState(
+                result.IsReducedQuality ? GalleryDownloadState.ReducedQuality : GalleryDownloadState.Done,
+                message: result.IsReducedQuality ? "Reduced-size sample saved locally" : "Downloaded · local file ready");
         }
 
         lane.Progress = 100;

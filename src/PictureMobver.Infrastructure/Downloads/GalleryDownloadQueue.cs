@@ -399,6 +399,20 @@ public sealed class GalleryDownloadQueue
 
             try
             {
+                var existingPath = FindExistingDownloadedPath(provider, item);
+                if (existingPath is not null)
+                {
+                    await UpdateAsync(item, current => current with
+                    {
+                        Status = GalleryDownloadStatus.Completed,
+                        DownloadedPath = existingPath,
+                        Error = "Already present in destination; reused local file."
+                    }, cancellationToken);
+                    progress?.Report(new GalleryDownloadProgress(
+                        item.Post.FileSize ?? 0, item.Post.FileSize, 0, item.SourceId, item.PostId, true));
+                    continue;
+                }
+
                 progress?.Report(new GalleryDownloadProgress(0, item.Post.FileSize, 0, item.SourceId, item.PostId));
                 var path = await DownloadWithRetriesAsync(provider, item, controller, progress, cancellationToken);
                 var hash = await ComputeSha256Async(path, cancellationToken);
@@ -407,7 +421,7 @@ public sealed class GalleryDownloadQueue
                 await _gate.WaitAsync(cancellationToken);
                 try
                 {
-                    if (_contentHashPaths.TryGetValue(hash, out var existingPath) &&
+                    if (_contentHashPaths.TryGetValue(hash, out existingPath) &&
                         !string.Equals(existingPath, path, StringComparison.OrdinalIgnoreCase) &&
                         (File.Exists(existingPath) || Directory.Exists(existingPath)))
                     {
@@ -454,6 +468,77 @@ public sealed class GalleryDownloadQueue
                 await UpdateAsync(item, x => x with { Status = GalleryDownloadStatus.Failed, Error = ex.Message }, CancellationToken.None);
             }
         }
+    }
+
+    private static string? FindExistingDownloadedPath(
+        IGallerySourceProvider provider,
+        GalleryDownloadQueueItem item)
+    {
+        if (!Directory.Exists(item.DestinationDirectory))
+            return null;
+
+        var baseStem = $"{item.SourceId}_{item.PostId}";
+        var extension = item.Post.FileExtension?.Trim().ToLowerInvariant() ?? string.Empty;
+        if (!extension.StartsWith(".", StringComparison.Ordinal))
+            extension = "." + extension;
+        if (extension.Length is < 2 or > 12 || !extension[1..].All(char.IsAsciiLetterOrDigit))
+            extension = ".jpg";
+
+        if (provider is IResumableGalleryDownloadProvider resumable)
+        {
+            var providerFileName = resumable.GetDownloadFileName(item.Post);
+            var providerStem = Path.GetFileNameWithoutExtension(providerFileName);
+            if (providerStem.EndsWith(GalleryFileNaming.SampleSuffix, StringComparison.OrdinalIgnoreCase))
+                providerStem = providerStem[..^GalleryFileNaming.SampleSuffix.Length];
+            if (!string.IsNullOrWhiteSpace(providerStem))
+                baseStem = providerStem;
+            var providerExtension = Path.GetExtension(providerFileName);
+            if (!string.IsNullOrWhiteSpace(providerExtension))
+                extension = providerExtension;
+        }
+
+        var candidates = new[]
+        {
+            Path.Combine(item.DestinationDirectory, baseStem + extension),
+            Path.Combine(item.DestinationDirectory, baseStem + GalleryFileNaming.SampleSuffix + extension)
+        };
+        foreach (var candidate in candidates)
+        {
+            try
+            {
+                if (File.Exists(candidate) && new FileInfo(candidate).Length > 0 &&
+                    HasValidImageHeader(candidate))
+                    return candidate;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        }
+
+        var galleryDirectory = Path.Combine(item.DestinationDirectory, baseStem);
+        return Directory.Exists(galleryDirectory) ? galleryDirectory : null;
+    }
+
+    private static bool HasValidImageHeader(string path)
+    {
+        var extension = Path.GetExtension(path).ToLowerInvariant();
+        Span<byte> header = stackalloc byte[16];
+        using var stream = File.OpenRead(path);
+        var read = stream.Read(header);
+        return extension switch
+        {
+            ".jpg" or ".jpeg" => read >= 3 && header[0] == 0xFF && header[1] == 0xD8 && header[2] == 0xFF,
+            ".png" => read >= 8 && header[..8].SequenceEqual(new byte[] { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A }),
+            ".gif" => read >= 6 && (header[..6].SequenceEqual("GIF87a"u8) || header[..6].SequenceEqual("GIF89a"u8)),
+            ".webp" => read >= 12 && header[..4].SequenceEqual("RIFF"u8) && header.Slice(8, 4).SequenceEqual("WEBP"u8),
+            ".bmp" => read >= 2 && header[0] == (byte)'B' && header[1] == (byte)'M',
+            ".tif" or ".tiff" => read >= 4 &&
+                (header[..4].SequenceEqual(new byte[] { 0x49, 0x49, 0x2A, 0x00 }) ||
+                 header[..4].SequenceEqual(new byte[] { 0x4D, 0x4D, 0x00, 0x2A })),
+            ".avif" => read >= 12 && header.Slice(4, 4).SequenceEqual("ftyp"u8) &&
+                (header.Slice(8, 4).SequenceEqual("avif"u8) ||
+                 header.Slice(8, 4).SequenceEqual("avis"u8) ||
+                 header.Slice(8, 4).SequenceEqual("mif1"u8)),
+            _ => false
+        };
     }
 
     private async Task<string> DownloadWithRetriesAsync(
