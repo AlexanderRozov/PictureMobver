@@ -500,7 +500,10 @@ public sealed partial class MainWindow
                     ? "Local sample file · original is not present"
                     : "Already downloaded · using local file");
             Interlocked.Increment(ref state.Total);
-            Interlocked.Increment(ref state.Skipped);
+            if (preview.LocalFileIsSample)
+                Interlocked.Increment(ref state.Reduced);
+            else
+                Interlocked.Increment(ref state.Skipped);
             ShowPageProgress(page, state, _downloadLanes.Count);
             return;
         }
