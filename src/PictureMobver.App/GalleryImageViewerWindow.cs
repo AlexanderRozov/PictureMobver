@@ -17,6 +17,7 @@ public sealed class GalleryImageViewerWindow : Window
 {
     private readonly GallerySourceProviderRegistry _providers;
     private readonly IReadOnlyList<GalleryPost> _posts;
+    private readonly IReadOnlyDictionary<(string SourceId, long Id), string> _localFiles;
     private readonly Image _image;
     private readonly TextBlock _title;
     private readonly TextBlock _status;
@@ -43,10 +44,12 @@ public sealed class GalleryImageViewerWindow : Window
     public GalleryImageViewerWindow(
         GallerySourceProviderRegistry providers,
         IReadOnlyList<GalleryPost> posts,
-        int selectedIndex)
+        int selectedIndex,
+        IReadOnlyDictionary<(string SourceId, long Id), string>? localFiles = null)
     {
         _providers = providers;
         _posts = posts;
+        _localFiles = localFiles ?? new Dictionary<(string SourceId, long Id), string>();
         _index = Math.Clamp(selectedIndex, 0, Math.Max(0, posts.Count - 1));
 
         Title = "PictureMobver · Full-size viewer";
@@ -175,39 +178,62 @@ public sealed class GalleryImageViewerWindow : Window
 
         try
         {
-            var provider = _providers.GetRequired(post.SourceId);
-            var candidates = new List<Uri> { new(post.FileUrl, UriKind.Absolute) };
             Exception? lastError = null;
             MemoryStream? loadedMemory = null;
-            var resolvedAlternates = false;
-            for (var candidateIndex = 0; candidateIndex < candidates.Count; candidateIndex++)
+            if (_localFiles.TryGetValue((post.SourceId, post.Id), out var localPath) && File.Exists(localPath))
             {
-                token.ThrowIfCancellationRequested();
                 try
                 {
-                    await using var source = await provider.OpenReadAsync(candidates[candidateIndex], token);
-                    var candidateMemory = new MemoryStream();
-                    var buffer = new byte[128 * 1024];
-                    int read;
-                    while ((read = await source.ReadAsync(buffer, token)) > 0)
-                    {
-                        if (candidateMemory.Length + read > 512L * 1024 * 1024)
-                        {
-                            candidateMemory.Dispose();
-                            throw new InvalidDataException("The original image exceeds the 512 MB viewer limit.");
-                        }
-                        await candidateMemory.WriteAsync(buffer.AsMemory(0, read), token);
-                    }
-                    loadedMemory = candidateMemory;
-                    break;
+                    var localInfo = new FileInfo(localPath);
+                    if (localInfo.Length > 512L * 1024 * 1024)
+                        throw new InvalidDataException("The local image exceeds the 512 MB viewer limit.");
+
+                    var localBytes = await File.ReadAllBytesAsync(localPath, token);
+                    loadedMemory = new MemoryStream(localBytes, writable: false);
+                    _status.Text = $"Opening local file · {_index + 1}/{_posts.Count}";
                 }
-                catch (HttpRequestException ex) when (ex.StatusCode == System.Net.HttpStatusCode.NotFound)
+                catch (OperationCanceledException) { throw; }
+                catch (Exception ex)
                 {
+                    // If the indexed file was removed or damaged, fall back to the provider URL.
                     lastError = ex;
-                    if (!resolvedAlternates)
+                }
+            }
+
+            if (loadedMemory is null)
+            {
+                var provider = _providers.GetRequired(post.SourceId);
+                var candidates = new List<Uri> { new(post.FileUrl, UriKind.Absolute) };
+                var resolvedAlternates = false;
+                for (var candidateIndex = 0; candidateIndex < candidates.Count; candidateIndex++)
+                {
+                    token.ThrowIfCancellationRequested();
+                    try
                     {
-                        resolvedAlternates = true;
-                        candidates.AddRange(await provider.ResolveOriginalMediaUrlsAsync(post, token));
+                        await using var source = await provider.OpenReadAsync(candidates[candidateIndex], token);
+                        var candidateMemory = new MemoryStream();
+                        var buffer = new byte[128 * 1024];
+                        int read;
+                        while ((read = await source.ReadAsync(buffer, token)) > 0)
+                        {
+                            if (candidateMemory.Length + read > 512L * 1024 * 1024)
+                            {
+                                candidateMemory.Dispose();
+                                throw new InvalidDataException("The original image exceeds the 512 MB viewer limit.");
+                            }
+                            await candidateMemory.WriteAsync(buffer.AsMemory(0, read), token);
+                        }
+                        loadedMemory = candidateMemory;
+                        break;
+                    }
+                    catch (HttpRequestException ex) when (ex.StatusCode == System.Net.HttpStatusCode.NotFound)
+                    {
+                        lastError = ex;
+                        if (!resolvedAlternates)
+                        {
+                            resolvedAlternates = true;
+                            candidates.AddRange(await provider.ResolveOriginalMediaUrlsAsync(post, token));
+                        }
                     }
                 }
             }
