@@ -399,6 +399,20 @@ public sealed class GalleryDownloadQueue
 
             try
             {
+                var existingPath = FindExistingDownloadedPath(provider, item);
+                if (existingPath is not null)
+                {
+                    await UpdateAsync(item, current => current with
+                    {
+                        Status = GalleryDownloadStatus.Completed,
+                        DownloadedPath = existingPath,
+                        Error = "Already present in destination; reused local file."
+                    }, cancellationToken);
+                    progress?.Report(new GalleryDownloadProgress(
+                        item.Post.FileSize ?? 0, item.Post.FileSize, 0, item.SourceId, item.PostId, true));
+                    continue;
+                }
+
                 progress?.Report(new GalleryDownloadProgress(0, item.Post.FileSize, 0, item.SourceId, item.PostId));
                 var path = await DownloadWithRetriesAsync(provider, item, controller, progress, cancellationToken);
                 var hash = await ComputeSha256Async(path, cancellationToken);
@@ -454,6 +468,52 @@ public sealed class GalleryDownloadQueue
                 await UpdateAsync(item, x => x with { Status = GalleryDownloadStatus.Failed, Error = ex.Message }, CancellationToken.None);
             }
         }
+    }
+
+    private static string? FindExistingDownloadedPath(
+        IGallerySourceProvider provider,
+        GalleryDownloadQueueItem item)
+    {
+        if (!Directory.Exists(item.DestinationDirectory))
+            return null;
+
+        var baseStem = $"{item.SourceId}_{item.PostId}";
+        var extension = item.Post.FileExtension?.Trim().ToLowerInvariant() ?? string.Empty;
+        if (!extension.StartsWith(".", StringComparison.Ordinal))
+            extension = "." + extension;
+        if (extension.Length is < 2 or > 12 || !extension[1..].All(char.IsAsciiLetterOrDigit))
+            extension = ".jpg";
+
+        if (provider is IResumableGalleryDownloadProvider resumable)
+        {
+            var providerFileName = resumable.GetDownloadFileName(item.Post);
+            var providerStem = Path.GetFileNameWithoutExtension(providerFileName);
+            if (providerStem.EndsWith(GalleryFileNaming.SampleSuffix, StringComparison.OrdinalIgnoreCase))
+                providerStem = providerStem[..^GalleryFileNaming.SampleSuffix.Length];
+            if (!string.IsNullOrWhiteSpace(providerStem))
+                baseStem = providerStem;
+            var providerExtension = Path.GetExtension(providerFileName);
+            if (!string.IsNullOrWhiteSpace(providerExtension))
+                extension = providerExtension;
+        }
+
+        var candidates = new[]
+        {
+            Path.Combine(item.DestinationDirectory, baseStem + extension),
+            Path.Combine(item.DestinationDirectory, baseStem + GalleryFileNaming.SampleSuffix + extension)
+        };
+        foreach (var candidate in candidates)
+        {
+            try
+            {
+                if (File.Exists(candidate) && new FileInfo(candidate).Length > 0)
+                    return candidate;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        }
+
+        var galleryDirectory = Path.Combine(item.DestinationDirectory, baseStem);
+        return Directory.Exists(galleryDirectory) ? galleryDirectory : null;
     }
 
     private async Task<string> DownloadWithRetriesAsync(
