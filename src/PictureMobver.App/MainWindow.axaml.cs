@@ -1023,22 +1023,29 @@ public sealed partial class MainWindow : Window
 
     private async Task<Bitmap> TryLoadThumbnailAsync(GalleryPostPreview item, CancellationToken token)
     {
-        if (item.LocalFilePath is { } localPath && File.Exists(localPath))
+        if (item.LocalFilePath is { } localPath)
         {
-            try
+            if (!File.Exists(localPath))
             {
-                return await Task.Run(() =>
-                {
-                    using var localStream = File.OpenRead(localPath);
-                    return Bitmap.DecodeToWidth(localStream, 320);
-                }, token);
+                InvalidateLocalGalleryFile(item);
             }
-            catch (OperationCanceledException) { throw; }
-            catch (Exception)
+            else
             {
-                // Keep a valid indexed file even if this decoder cannot preview its format.
-                if (!File.Exists(localPath))
-                    InvalidateLocalGalleryFile(item);
+                try
+                {
+                    return await Task.Run(() =>
+                    {
+                        using var localStream = File.OpenRead(localPath);
+                        return Bitmap.DecodeToWidth(localStream, 320);
+                    }, token);
+                }
+                catch (OperationCanceledException) { throw; }
+                catch (Exception)
+                {
+                    // Keep a valid indexed file even if this decoder cannot preview its format.
+                    if (!File.Exists(localPath))
+                        InvalidateLocalGalleryFile(item);
+                }
             }
         }
 
@@ -1179,31 +1186,38 @@ public sealed partial class MainWindow : Window
         _galleryPreviewBitmap?.Dispose();
         _galleryPreviewBitmap = null;
 
-        if (selected.LocalFilePath is { } localPreviewPath && File.Exists(localPreviewPath))
+        if (selected.LocalFilePath is { } localPreviewPath)
         {
-            try
+            if (!File.Exists(localPreviewPath))
             {
-                var localBitmap = await Task.Run(() =>
-                {
-                    using var localStream = File.OpenRead(localPreviewPath);
-                    return Bitmap.DecodeToWidth(localStream, 1400);
-                }, token);
-                if (token.IsCancellationRequested) { localBitmap.Dispose(); return; }
-                _galleryPreviewBitmap = localBitmap;
-                GalleryPreviewImage.Source = localBitmap;
-                GalleryPreviewErrorLabel.Text = string.Empty;
-                var localInfo = new FileInfo(localPreviewPath);
-                GalleryPreviewDetailsLabel.Text =
-                    $"{post.Width?.ToString() ?? localBitmap.PixelSize.Width.ToString("N0")} × {post.Height?.ToString() ?? localBitmap.PixelSize.Height.ToString("N0")} · " +
-                    $"{post.FileExtension.ToUpperInvariant()} · {FormatByteCount(localInfo.Length)} local {(selected.LocalFileIsSample ? "sample" : "original")}";
-                return;
+                InvalidateLocalGalleryFile(selected);
             }
-            catch (OperationCanceledException) { return; }
-            catch
+            else
             {
-                // Fall through to the remote preview if the local file disappeared or cannot be decoded.
-                if (!File.Exists(localPreviewPath))
-                    InvalidateLocalGalleryFile(selected);
+                try
+                {
+                    var localBitmap = await Task.Run(() =>
+                    {
+                        using var localStream = File.OpenRead(localPreviewPath);
+                        return Bitmap.DecodeToWidth(localStream, 1400);
+                    }, token);
+                    if (token.IsCancellationRequested) { localBitmap.Dispose(); return; }
+                    _galleryPreviewBitmap = localBitmap;
+                    GalleryPreviewImage.Source = localBitmap;
+                    GalleryPreviewErrorLabel.Text = string.Empty;
+                    var localInfo = new FileInfo(localPreviewPath);
+                    GalleryPreviewDetailsLabel.Text =
+                        $"{post.Width?.ToString() ?? localBitmap.PixelSize.Width.ToString("N0")} × {post.Height?.ToString() ?? localBitmap.PixelSize.Height.ToString("N0")} · " +
+                        $"{post.FileExtension.ToUpperInvariant()} · {FormatByteCount(localInfo.Length)} local {(selected.LocalFileIsSample ? "sample" : "original")}";
+                    return;
+                }
+                catch (OperationCanceledException) { return; }
+                catch
+                {
+                    // Fall through to the remote preview if the local file disappeared or cannot be decoded.
+                    if (!File.Exists(localPreviewPath))
+                        InvalidateLocalGalleryFile(selected);
+                }
             }
         }
 
