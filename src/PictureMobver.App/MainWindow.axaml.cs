@@ -292,7 +292,7 @@ public sealed partial class MainWindow : Window
             GalleryStatusLabel.Text = "Select at least one gallery source";
             return;
         }
-        await EnsureLocalGalleryFileIndexAsync(forceRefresh: true);
+        await EnsureLocalGalleryFileIndexAsync();
         if (!_downloadAllRunning)
             _downloadAllSearchCancellationRequested = false;
         if (resetPage) _galleryPage = 1;
