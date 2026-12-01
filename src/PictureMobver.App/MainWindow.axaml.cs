@@ -1111,7 +1111,16 @@ public sealed partial class MainWindow : Window
         var localFiles = _galleryPosts
             .Where(item => !string.IsNullOrWhiteSpace(item.LocalFilePath))
             .GroupBy(item => (item.Post.SourceId, item.Post.Id))
-            .ToDictionary(group => group.Key, group => group.First().LocalFilePath!);
+            .ToDictionary(
+                group => group.Key,
+                group =>
+                {
+                    var preview = group.First();
+                    return new LocalGalleryFile(
+                        preview.LocalFilePath!,
+                        preview.LocalFileIsSample,
+                        new FileInfo(preview.LocalFilePath!).Length);
+                });
         var viewer = new GalleryImageViewerWindow(_galleryProviders, posts, index, localFiles);
         await viewer.ShowDialog(this);
     }
