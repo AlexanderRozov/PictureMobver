@@ -588,18 +588,9 @@ public sealed partial class MainWindow
          error.Contains("503", StringComparison.Ordinal) ||
          error.Contains("Too Many Requests", StringComparison.OrdinalIgnoreCase));
 
-    /// <summary>Names of files already in the folder ("danbooru_123"), read once per page without any network.</summary>
-    private static HashSet<string> FindExistingDownloads(string directory)
-    {
-        var stems = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        try
-        {
-            foreach (var path in Directory.EnumerateFileSystemEntries(directory))
-                stems.Add(Path.GetFileNameWithoutExtension(path));
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
-        return stems;
-    }
+    /// <summary>Returns validated image stems already present in the destination folder.</summary>
+    private static HashSet<string> FindExistingDownloads(string directory) =>
+        new(LocalGalleryFileIndex.Build(directory).Stems, StringComparer.OrdinalIgnoreCase);
 
     private void ShowPageProgress(int page, PageDownloadState state, int lanes)
     {
