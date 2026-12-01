@@ -648,12 +648,12 @@ public sealed partial class MainWindow
             var post = items[i].Post;
             var postStem = $"{post.SourceId}_{post.Id}";
             var targetStem = postStem + (post.IsSample ? GalleryFileNaming.SampleSuffix : string.Empty);
-            if (existing.Contains(postStem) ||
-                existing.Contains(postStem + GalleryFileNaming.SampleSuffix) ||
-                !scheduledTargets.Add(targetStem))
+            var localFileExists = items[i].LocalFilePath is { } localPath && File.Exists(localPath);
+            var alreadyOnDisk = localFileExists &&
+                (existing.Contains(postStem) || existing.Contains(postStem + GalleryFileNaming.SampleSuffix));
+            if (alreadyOnDisk || !scheduledTargets.Add(targetStem))
             {
-                var isExistingFile = existing.Contains(postStem) ||
-                    existing.Contains(postStem + GalleryFileNaming.SampleSuffix);
+                var isExistingFile = alreadyOnDisk;
                 items[i].SetDownloadState(
                     isExistingFile && items[i].LocalFileIsSample
                         ? GalleryDownloadState.ReducedQuality
