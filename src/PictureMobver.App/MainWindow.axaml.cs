@@ -1382,7 +1382,7 @@ public sealed partial class MainWindow : Window
     private void ApplyLocalGalleryFile(GalleryPostPreview preview)
     {
         if (_localGalleryFileIndex.TryGet(
-                preview.Post.SourceId, preview.Post.Id, preview.Post.FileExtension, out var file))
+                preview.Post.SourceId, preview.Post.Id, out var file))
         {
             preview.SetLocalFile(file);
             preview.SetDownloadState(
@@ -1585,7 +1585,7 @@ public sealed partial class MainWindow : Window
             }
 
             var localCount = allPosts.Count(post =>
-                _localGalleryFileIndex.TryGet(post.SourceId, post.Id, post.FileExtension, out _));
+                _localGalleryFileIndex.TryGet(post.SourceId, post.Id, out _));
             var missingPosts = allPosts.Where(post =>
                 !_localGalleryFileIndex.TryGet(post.SourceId, post.Id, post.FileExtension, out _)).ToArray();
             var added = missingPosts.Length == 0
