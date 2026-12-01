@@ -1391,11 +1391,15 @@ public sealed partial class MainWindow : Window
                 !string.Equals(_galleryDestination, directory, StringComparison.OrdinalIgnoreCase))
                 return;
 
+            var previousLocalPaths = _galleryPosts.ToDictionary(
+                preview => preview, preview => preview.LocalFilePath);
             _localGalleryFileIndex = index;
             _localGalleryIndexedDirectory = directory;
             foreach (var preview in _galleryPosts)
                 ApplyLocalGalleryFile(preview);
-            if (reloadThumbnails && _galleryPosts.Count > 0)
+            var localAssignmentsChanged = _galleryPosts.Any(preview =>
+                !string.Equals(previousLocalPaths[preview], preview.LocalFilePath, StringComparison.OrdinalIgnoreCase));
+            if (reloadThumbnails && localAssignmentsChanged)
                 RestartGalleryThumbnailPipeline();
         }
         finally
