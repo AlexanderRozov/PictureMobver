@@ -68,6 +68,10 @@ public sealed partial class MainWindow : Window
     private CancellationTokenSource? _galleryThumbnailsCancellation;
     private CancellationTokenSource? _galleryDownloadCancellation;
     private string? _galleryDestination;
+    private LocalGalleryFileIndex _localGalleryFileIndex = new();
+    private string? _localGalleryIndexedDirectory;
+    private string? _localGalleryIndexBuildingDirectory;
+    private Task _localGalleryIndexRefreshTask = Task.CompletedTask;
     private int _galleryPage = 1;
     private bool _galleryHasMore;
     private bool _gallerySearchInProgress;
@@ -227,6 +231,7 @@ public sealed partial class MainWindow : Window
         };
         UpdateControls();
         LoadDownloadAllSettings();
+        _ = EnsureLocalGalleryFileIndexAsync();
     }
 
     private void OpenDuplicateFinderWindow()
@@ -287,6 +292,7 @@ public sealed partial class MainWindow : Window
             GalleryStatusLabel.Text = "Select at least one gallery source";
             return;
         }
+        await EnsureLocalGalleryFileIndexAsync();
         if (!_downloadAllRunning)
             _downloadAllSearchCancellationRequested = false;
         if (resetPage) _galleryPage = 1;
@@ -403,6 +409,7 @@ public sealed partial class MainWindow : Window
                                         livePostKeys.Add((post.SourceId, post.Id)))
                                     {
                                         var preview = new GalleryPostPreview(post, page.Page);
+                                        ApplyLocalGalleryFile(preview);
                                         preview.PropertyChanged += OnGalleryPostPreviewPropertyChanged;
                                         _galleryPosts.Add(preview);
                                         if (!_downloadAllRunning)
@@ -1016,6 +1023,24 @@ public sealed partial class MainWindow : Window
 
     private async Task<Bitmap> TryLoadThumbnailAsync(GalleryPostPreview item, CancellationToken token)
     {
+        if (item.LocalFilePath is { } localPath && File.Exists(localPath))
+        {
+            try
+            {
+                return await Task.Run(() =>
+                {
+                    using var localStream = File.OpenRead(localPath);
+                    return Bitmap.DecodeToWidth(localStream, 320);
+                }, token);
+            }
+            catch (OperationCanceledException) { throw; }
+            catch (Exception)
+            {
+                // A stale or damaged local file must not prevent the normal remote preview fallback.
+                item.SetLocalFile(null);
+            }
+        }
+
         byte[]? imageBytes = null;
         Exception? lastThumbnailError = null;
         var sourceId = item.Post.SourceId;
@@ -1083,7 +1108,11 @@ public sealed partial class MainWindow : Window
             post.Id == selected.Post.Id);
         if (index < 0) return;
 
-        var viewer = new GalleryImageViewerWindow(_galleryProviders, posts, index);
+        var localFiles = _galleryPosts
+            .Where(item => !string.IsNullOrWhiteSpace(item.LocalFilePath))
+            .GroupBy(item => (item.Post.SourceId, item.Post.Id))
+            .ToDictionary(group => group.Key, group => group.First().LocalFilePath!);
+        var viewer = new GalleryImageViewerWindow(_galleryProviders, posts, index, localFiles);
         await viewer.ShowDialog(this);
     }
 
@@ -1146,6 +1175,28 @@ public sealed partial class MainWindow : Window
         GalleryPreviewImage.Source = null;
         _galleryPreviewBitmap?.Dispose();
         _galleryPreviewBitmap = null;
+
+        if (selected.LocalFilePath is { } localPreviewPath && File.Exists(localPreviewPath))
+        {
+            try
+            {
+                var localBitmap = await Task.Run(() => new Bitmap(localPreviewPath), token);
+                if (token.IsCancellationRequested) { localBitmap.Dispose(); return; }
+                _galleryPreviewBitmap = localBitmap;
+                GalleryPreviewImage.Source = localBitmap;
+                GalleryPreviewErrorLabel.Text = string.Empty;
+                var localInfo = new FileInfo(localPreviewPath);
+                GalleryPreviewDetailsLabel.Text =
+                    $"{localBitmap.PixelSize.Width:N0} × {localBitmap.PixelSize.Height:N0} · {post.FileExtension.ToUpperInvariant()} · " +
+                    $"{FormatByteCount(localInfo.Length)} local {(selected.LocalFileIsSample ? "sample" : "original")}";
+                return;
+            }
+            catch (OperationCanceledException) { return; }
+            catch
+            {
+                // Fall through to the remote preview if the local file disappeared or cannot be decoded.
+            }
+        }
 
         var candidates = new[] { post.PreviewUrl, post.FileUrl }
             .Where(x => !string.IsNullOrWhiteSpace(x)).Distinct(StringComparer.OrdinalIgnoreCase);
@@ -1287,7 +1338,8 @@ public sealed partial class MainWindow : Window
         _galleryDestination = path;
         PersistGalleryDestination(path);
         GalleryDestinationButton.Content = Path.GetFileName(path.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
-        GalleryStatusLabel.Text = $"Download folder: {path}";
+        await EnsureLocalGalleryFileIndexAsync(forceRefresh: true);
+        GalleryStatusLabel.Text = $"Download folder indexed · {_localGalleryFileIndex.Count:N0} local images";
     }
 
     private async Task<bool> EnsureGalleryDestinationAsync()
@@ -1297,17 +1349,72 @@ public sealed partial class MainWindow : Window
         return !string.IsNullOrWhiteSpace(_galleryDestination);
     }
 
+    private async Task EnsureLocalGalleryFileIndexAsync(bool forceRefresh = false)
+    {
+        var directory = _galleryDestination;
+        if (string.IsNullOrWhiteSpace(directory) || !Directory.Exists(directory))
+            return;
+
+        if (!forceRefresh &&
+            string.Equals(_localGalleryIndexedDirectory, directory, StringComparison.OrdinalIgnoreCase))
+            return;
+
+        if (!forceRefresh &&
+            string.Equals(_localGalleryIndexBuildingDirectory, directory, StringComparison.OrdinalIgnoreCase))
+        {
+            await _localGalleryIndexRefreshTask;
+            return;
+        }
+
+        _localGalleryIndexBuildingDirectory = directory;
+        var refreshTask = Task.Run(() => LocalGalleryFileIndex.Build(directory));
+        _localGalleryIndexRefreshTask = refreshTask;
+        var index = await refreshTask;
+        if (!string.Equals(_galleryDestination, directory, StringComparison.OrdinalIgnoreCase))
+            return;
+
+        _localGalleryFileIndex = index;
+        _localGalleryIndexedDirectory = directory;
+        foreach (var preview in _galleryPosts)
+            ApplyLocalGalleryFile(preview);
+    }
+
+    private void ApplyLocalGalleryFile(GalleryPostPreview preview)
+    {
+        if (_localGalleryFileIndex.TryGet(
+                preview.Post.SourceId, preview.Post.Id, preview.Post.FileExtension, out var file))
+        {
+            preview.SetLocalFile(file);
+            preview.SetDownloadState(
+                file.IsSample ? GalleryDownloadState.ReducedQuality : GalleryDownloadState.Done,
+                message: file.IsSample ? "Local sample file · original is not present" : "Already downloaded · using local file");
+        }
+        else
+        {
+            preview.SetLocalFile(null);
+        }
+    }
+
     private async Task EnqueueSelectedGalleryPostAsync()
     {
         if (_gallerySearchInProgress) { GalleryStatusLabel.Text = "Wait until the gallery finishes loading before starting downloads"; return; }
-        var selected = GalleryResultsList.SelectedItems?.OfType<GalleryPostPreview>().Select(x => x.Post).ToArray() ?? [];
-        if (selected.Length == 0 && GalleryResultsList.SelectedItem is GalleryPostPreview current) selected = [current.Post];
-        if (selected.Length == 0) { GalleryStatusLabel.Text = "Select one or more gallery posts"; return; }
+        var selectedPreviews = GalleryResultsList.SelectedItems?.OfType<GalleryPostPreview>().ToArray() ?? [];
+        if (selectedPreviews.Length == 0 && GalleryResultsList.SelectedItem is GalleryPostPreview current)
+            selectedPreviews = [current];
+        if (selectedPreviews.Length == 0) { GalleryStatusLabel.Text = "Select one or more gallery posts"; return; }
         await _galleryQueueInitialization;
         if (!await EnsureGalleryDestinationAsync()) return;
-        var added = await _galleryQueue.EnqueueAsync(selected, _galleryDestination!);
+        await EnsureLocalGalleryFileIndexAsync();
+        foreach (var preview in selectedPreviews) ApplyLocalGalleryFile(preview);
+        var missing = selectedPreviews.Where(preview => !preview.HasLocalFile).Select(preview => preview.Post).ToArray();
+        if (missing.Length == 0)
+        {
+            GalleryStatusLabel.Text = $"All {selectedPreviews.Length:N0} selected images already exist locally";
+            return;
+        }
+        var added = await _galleryQueue.EnqueueAsync(missing, _galleryDestination!);
         RefreshGalleryQueueView();
-        GalleryStatusLabel.Text = added == 0 ? "This post is already in the queue" : "Post added to download queue";
+        GalleryStatusLabel.Text = $"Queued {added:N0} missing images · {selectedPreviews.Length - missing.Length:N0} already local";
         await ResumeGalleryDownloadsAsync();
     }
 
@@ -1355,6 +1462,7 @@ public sealed partial class MainWindow : Window
         if (_gallerySearchInProgress) { GalleryStatusLabel.Text = "Wait until the gallery finishes loading before building the download list"; return; }
         await _galleryQueueInitialization;
         if (!await EnsureGalleryDestinationAsync()) return;
+        await EnsureLocalGalleryFileIndexAsync();
 
         var providers = GetSelectedGalleryProviders();
         if (providers.Count == 0)
@@ -1476,17 +1584,21 @@ public sealed partial class MainWindow : Window
                 return;
             }
 
-            var added = allPosts.Count == 0
+            var localCount = allPosts.Count(post =>
+                _localGalleryFileIndex.TryGet(post.SourceId, post.Id, post.FileExtension, out _));
+            var missingPosts = allPosts.Where(post =>
+                !_localGalleryFileIndex.TryGet(post.SourceId, post.Id, post.FileExtension, out _)).ToArray();
+            var added = missingPosts.Length == 0
                 ? 0
-                : await _galleryQueue.EnqueueAsync(allPosts, _galleryDestination!);
+                : await _galleryQueue.EnqueueAsync(missingPosts, _galleryDestination!);
             RefreshGalleryQueueView();
             GalleryStatusLabel.Text = scanWarnings.Count > 0
-                ? $"Partial list added · {allPosts.Count:N0} unique · {added:N0} new · stopped at source page errors"
+                ? $"Partial list added · {allPosts.Count:N0} unique · {localCount:N0} already local · {added:N0} queued · stopped at source page errors"
                 : scanComplete
-                    ? $"List added · {allPosts.Count:N0} unique · {alreadyQueued:N0} already queued · {added:N0} new · downloads not started"
+                    ? $"List added · {allPosts.Count:N0} unique · {localCount:N0} already local · {alreadyQueued:N0} already queued · {added:N0} new · downloads not started"
                     : requestedPageLimit > 0
-                        ? $"Limited list added · {allPosts.Count:N0} unique · {added:N0} new · stopped at {maxPages:N0} pages per source"
-                        : $"Partial list added · {allPosts.Count:N0} unique · {alreadyQueued:N0} already queued · {added:N0} new · safety limit reached";
+                        ? $"Limited list added · {allPosts.Count:N0} unique · {localCount:N0} already local · {added:N0} queued · stopped at {maxPages:N0} pages per source"
+                        : $"Partial list added · {allPosts.Count:N0} unique · {localCount:N0} already local · {added:N0} queued · safety limit reached";
             MainTabs.SelectedIndex = 2;
         }
         catch (Exception ex)
