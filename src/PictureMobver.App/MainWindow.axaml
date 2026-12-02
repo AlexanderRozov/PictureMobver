@@ -4,6 +4,7 @@
 		xmlns:app="using:PictureMobver.App"
         xmlns:panels="clr-namespace:Avalonia.Labs.Controls;assembly=Avalonia.Labs.Panels"
         xmlns:downloads="using:PictureMobver.Infrastructure.Downloads"
+        xmlns:compression="using:PictureMobver.App.Features.Compression.Views"
 		x:Class="PictureMobver.App.MainWindow"
 		Title="PictureMobver"
 		Width="1500" Height="900" MinWidth="1050" MinHeight="650"
@@ -312,6 +313,9 @@
 		<TextBlock Grid.Row="5" x:Name="GalleryQueueFooterLabel" Text="Queue is saved automatically and restored when the application starts." Foreground="#727B8A" FontSize="10" Margin="0,10,0,0"/>
 	  </Grid>
 	</TabItem>
+    <TabItem Header="Compressor">
+      <compression:CompressorView />
+    </TabItem>
   </TabControl>
   </LayoutTransformControl>
 </Window>
