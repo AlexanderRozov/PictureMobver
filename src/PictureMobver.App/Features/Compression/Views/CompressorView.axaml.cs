@@ -12,6 +12,7 @@ public sealed partial class CompressorView : UserControl
     private readonly ObservableCollection<CompressionRow> _rows = [];
     private string? _sourceDirectory;
     private string? _outputDirectory;
+    private bool _outputDirectoryChosenByUser;
     private CancellationTokenSource? _runCancellation;
     private TaskCompletionSource<bool> _resumeSignal = CompletedSignal();
     private bool _isPaused;
@@ -51,7 +52,7 @@ public sealed partial class CompressorView : UserControl
         {
             _sourceDirectory = Path.GetFullPath(path);
             SourcePathLabel.Text = _sourceDirectory;
-            if (_outputDirectory is null)
+            if (!_outputDirectoryChosenByUser)
             {
                 _outputDirectory = GetDefaultOutputDirectory(_sourceDirectory);
                 OutputPathLabel.Text = _outputDirectory;
@@ -61,6 +62,7 @@ public sealed partial class CompressorView : UserControl
         else
         {
             _outputDirectory = Path.GetFullPath(path);
+            _outputDirectoryChosenByUser = true;
             OutputPathLabel.Text = _outputDirectory;
         }
     }
@@ -87,6 +89,7 @@ public sealed partial class CompressorView : UserControl
         try
         {
             _rows.Clear();
+            StartButton.IsEnabled = false;
             var threshold = GetThresholdBytes();
             var outputRoot = _outputDirectory is null ? null : Path.GetFullPath(_outputDirectory);
             if (outputRoot is not null &&
