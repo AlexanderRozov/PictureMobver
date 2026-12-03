@@ -250,6 +250,8 @@ public sealed partial class MainWindow : Window
             var labels = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             if (result is not null)
             {
+                foreach (var file in result.Files)
+                    labels[Path.GetFullPath(file.FullPath)] = "UNIQUE · scanned, no duplicate match";
                 for (var index = 0; index < result.ExactGroups.Count; index++)
                 {
                     var group = result.ExactGroups[index];
