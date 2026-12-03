@@ -235,7 +235,7 @@ public sealed class XWebViewGalleryProvider : IGallerySourceProvider, IDisposabl
         if (terms.Count == 0)
             return true;
 
-        var searchable = string.Join(' ', post.SourceAuthor, post.SourceText, post.TagText);
+        var searchable = string.Concat(post.SourceAuthor, " ", post.SourceText, " ", post.TagText);
         foreach (var term in terms)
         {
             if (term.StartsWith("-", StringComparison.Ordinal))
@@ -295,9 +295,9 @@ public sealed class XWebViewGalleryProvider : IGallerySourceProvider, IDisposabl
         }
 
         var builder = new UriBuilder(uri);
-        builder.Query = string.Join('&', query.Append("name=large"));
+        builder.Query = string.Join("&", query.Append("name=large"));
         fileUrl = builder.Uri.AbsoluteUri;
-        builder.Query = string.Join('&', query.Append("name=small"));
+        builder.Query = string.Join("&", query.Append("name=small"));
         previewUrl = builder.Uri.AbsoluteUri;
         return true;
     }
