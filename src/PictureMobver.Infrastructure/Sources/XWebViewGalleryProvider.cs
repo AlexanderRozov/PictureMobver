@@ -239,7 +239,7 @@ public sealed class XWebViewGalleryProvider : IGallerySourceProvider, IDisposabl
         var searchable = string.Join(' ', post.SourceAuthor, post.SourceText, post.TagText);
         foreach (var term in terms)
         {
-            if (term.StartsWith('-', StringComparison.Ordinal))
+            if (term.StartsWith("-", StringComparison.Ordinal))
             {
                 if (searchable.Contains(term[1..], StringComparison.OrdinalIgnoreCase))
                     return false;
