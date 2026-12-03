@@ -325,7 +325,7 @@
 	  </Grid>
 	</TabItem>
     <TabItem Header="X Browser">
-      <Grid RowDefinitions="Auto,*">
+      <Grid RowDefinitions="Auto,Auto,*">
         <Border Background="#202329" Padding="12">
           <Grid ColumnDefinitions="*,Auto,Auto" RowDefinitions="Auto,Auto">
             <TextBox x:Name="XBrowserAddressBox" Text="https://x.com/home" MinHeight="34"
@@ -333,11 +333,24 @@
             <Button Grid.Column="1" x:Name="XBrowserOpenButton" Content="Open page" Margin="8,0,0,0" MinWidth="100"/>
             <Button Grid.Column="2" x:Name="XBrowserCaptureButton" Content="Capture visible posts" Margin="8,0,0,0" MinWidth="160"/>
             <TextBlock Grid.Row="1" Grid.ColumnSpan="3" x:Name="XBrowserStatusLabel"
-                       Text="Sign in to X, scroll the feed, then capture visible posts. Captured media becomes available in Gallery Browser."
+                       Text="Sign in to X. Start automatic feed collection to scroll, detect posts and queue images."
                        Foreground="#AAB0BC" FontSize="10" Margin="2,7,0,0" TextWrapping="Wrap"/>
           </Grid>
         </Border>
-        <NativeWebView Grid.Row="1" x:Name="XBrowserWebView"/>
+        <Border Grid.Row="1" Background="#252932" Padding="10">
+          <StackPanel Spacing="7">
+            <StackPanel Orientation="Horizontal" Spacing="12">
+              <Button x:Name="XBrowserStartButton" Content="Start automatic collection" MinWidth="190"/>
+              <Button x:Name="XBrowserStopButton" Content="Stop" MinWidth="80" IsEnabled="False"/>
+              <CheckBox x:Name="XIncludeQuotedCheckBox" Content="Include quoted posts" IsChecked="False" VerticalAlignment="Center"/>
+              <TextBlock Text="Scroll interval" VerticalAlignment="Center" Foreground="#AAB0BC"/>
+              <Slider x:Name="XScrollSpeedSlider" Minimum="0.5" Maximum="5" Value="1.5" Width="130"/>
+              <TextBlock x:Name="XScrollSpeedLabel" Text="1.5 s" VerticalAlignment="Center" Foreground="#AAB0BC"/>
+            </StackPanel>
+            <TextBlock x:Name="XCaptureStatsLabel" Text="Posts: 0 · Images found: 0 · Queued: 0" Foreground="#AAB0BC" FontSize="10"/>
+          </StackPanel>
+        </Border>
+        <NativeWebView Grid.Row="2" x:Name="XBrowserWebView"/>
       </Grid>
     </TabItem>
     <TabItem Header="Compressor">
