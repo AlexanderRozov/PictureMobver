@@ -310,7 +310,7 @@ public sealed partial class MainWindow : Window
                     var queueItems = _galleryQueue.Items.Where(item => item.SourceId == "x").ToArray();
                     var completed = queueItems.Count(item => item.Status == GalleryDownloadStatus.Completed);
                     var remaining = queueItems.Count(item => item.Status is GalleryDownloadStatus.Pending or GalleryDownloadStatus.Downloading);
-                    XCaptureStatsLabel.Text = $"Posts: {_xProvider.CapturedPostCount:N0} · Images found: {_xProvider.CapturedImageCount:N0} · Queued: {queueItems.Length:N0} · Remaining in queue: {remaining:N0} · Downloaded: {completed:N0}";
+                    XCaptureStatsLabel.Text = $"Posts: {_xProvider.CapturedPostCount:N0} · Posts with images: {_xProvider.PostsWithImagesCount:N0} · Images found: {_xProvider.CapturedImageCount:N0} · Queued: {queueItems.Length:N0} · Remaining in queue: {remaining:N0} · Downloaded: {completed:N0}";
                     XBrowserStatusLabel.Text = string.IsNullOrWhiteSpace(_galleryDestination)
                         ? $"Found {added:N0} new image(s). Choose the download folder in Gallery Browser to enqueue them."
                         : $"Found {added:N0} new image(s); added {queued:N0} to the download queue.";
