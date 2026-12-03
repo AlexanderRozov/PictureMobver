@@ -1,6 +1,9 @@
 name: .NET CI
 
 on:
+  push:
+    branches:
+      - feature/x-webview2-gallery
   workflow_dispatch:
 
 jobs:
