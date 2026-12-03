@@ -421,7 +421,7 @@ public sealed class XBrowserGalleryProvider : IGallerySourceProvider, IDisposabl
                 {
                     foreach (var element in afterRaw.EnumerateArray())
                     {
-                        var tweet = element.Deserialize<XTweet>();
+                        var tweet = ReadTweet(element);
                         if (tweet is not null && !string.IsNullOrWhiteSpace(tweet.Id))
                             tweets.TryAdd(tweet.Id, tweet);
                     }
