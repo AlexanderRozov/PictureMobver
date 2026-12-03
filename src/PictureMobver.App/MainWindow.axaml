@@ -49,6 +49,9 @@
                                  Foreground="#F0A35A" FontSize="9" FontWeight="Bold" TextWrapping="Wrap"/>
                       <TextBlock Text="{Binding DuplicateLabel}" IsVisible="{Binding IsUnique}"
                                  Foreground="#55B879" FontSize="9" FontWeight="Bold" TextWrapping="Wrap"/>
+                      <Button Content="Review duplicate group" IsVisible="{Binding HasDuplicates}"
+                              HorizontalAlignment="Left" Padding="5,1" FontSize="9"
+                              Click="ReviewDuplicateGroup_Click"/>
                     </StackPanel>
 				  </Border>
 				</DataTemplate>
