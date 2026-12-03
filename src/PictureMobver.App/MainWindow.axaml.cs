@@ -73,6 +73,7 @@ public sealed partial class MainWindow : Window
     private CancellationTokenSource? _galleryThumbnailsCancellation;
     private CancellationTokenSource? _galleryDownloadCancellation;
     private string? _galleryDestination;
+    private bool _xCollectionRunning;
     private LocalGalleryFileIndex _localGalleryFileIndex = new();
     private string? _localGalleryIndexedDirectory;
     private string? _localGalleryIndexBuildingDirectory;
@@ -238,6 +239,7 @@ public sealed partial class MainWindow : Window
         };
         UpdateControls();
         LoadDownloadAllSettings();
+        XBrowserDestinationLabel.Text = string.IsNullOrWhiteSpace(_galleryDestination) ? "No download folder selected" : _galleryDestination;
         _ = EnsureLocalGalleryFileIndexAsync();
     }
 
@@ -270,6 +272,124 @@ public sealed partial class MainWindow : Window
         })();
         """;
 
+    private const string XBrowserBatchCollectorScript = """
+        (() => {
+            const seen = window.__pictureMobverSeenPosts || (window.__pictureMobverSeenPosts = new Set());
+            let pending = [];
+            let timer = null;
+            let intervalMs = 1500;
+            let batchSize = 10;
+            let waiting = false;
+            let stopped = true;
+            let finished = false;
+            let finishSent = false;
+            let idleAtBottom = 0;
+
+            const send = value => {
+                if (window.chrome?.webview?.postMessage)
+                    window.chrome.webview.postMessage(JSON.stringify(value));
+            };
+
+            const scan = () => {
+                let added = 0;
+                for (const article of document.querySelectorAll('article')) {
+                    const anchors = Array.from(article.querySelectorAll('a[href*="/status/"]'))
+                        .filter(anchor => anchor.closest('article') === article);
+                    const statusHref = anchors[0]?.getAttribute('href') || '';
+                    const match = statusHref.match(/\/status\/(\d+)/);
+                    if (!match || seen.has(match[1])) continue;
+
+                    const isQuoted = !!article.parentElement?.closest('article');
+                    const userText = article.querySelector('[data-testid="User-Name"]')?.innerText || '';
+                    const author = userText.match(/@[A-Za-z0-9_]+/)?.[0] || '';
+                    const text = article.querySelector('[data-testid="tweetText"]')?.innerText || '';
+                    const mediaUrls = Array.from(article.querySelectorAll('[data-testid="tweetPhoto"] img'))
+                        .filter(image => image.closest('article') === article)
+                        .map(image => image.currentSrc || image.src)
+                        .filter(url => url && /^https:\/\/pbs\.twimg\.com\/media\//i.test(url));
+                    seen.add(match[1]);
+                    pending.push({
+                        tweetId: match[1],
+                        postUrl: statusHref.startsWith('http') ? statusHref : 'https://x.com' + statusHref,
+                        author,
+                        text,
+                        isQuoted,
+                        mediaUrls: Array.from(new Set(mediaUrls))
+                    });
+                    added++;
+                }
+                return added;
+            };
+
+            const notifyFinished = () => {
+                if (finishSent) return;
+                finishSent = true;
+                send({ type: 'collector-finished' });
+            };
+
+            const flush = () => {
+                if (waiting || pending.length === 0) return false;
+                const batch = pending.splice(0, batchSize);
+                waiting = true;
+                send(batch);
+                return true;
+            };
+
+            const step = () => {
+                if (stopped || waiting || finished) return;
+                const added = scan();
+                if (pending.length >= batchSize) {
+                    flush();
+                    return;
+                }
+
+                const atBottom = window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 8;
+                idleAtBottom = atBottom && added === 0 ? idleAtBottom + 1 : 0;
+                if (idleAtBottom >= 8) {
+                    finished = true;
+                    if (!flush()) notifyFinished();
+                    return;
+                }
+
+                window.scrollBy(0, Math.round(window.innerHeight * 0.65));
+                timer = setTimeout(step, intervalMs);
+            };
+
+            window.__pictureMobverContinue = () => {
+                if (stopped || !waiting) return;
+                waiting = false;
+                if (pending.length >= batchSize || (finished && pending.length > 0)) {
+                    flush();
+                    return;
+                }
+                if (finished) {
+                    notifyFinished();
+                    return;
+                }
+                step();
+            };
+
+            window.__pictureMobverStop = () => {
+                stopped = true;
+                if (timer) clearTimeout(timer);
+                timer = null;
+            };
+
+            window.__pictureMobverStart = (interval, size) => {
+                window.__pictureMobverStop?.();
+                pending = [];
+                intervalMs = Math.max(500, Math.min(5000, Number(interval) || 1500));
+                batchSize = Math.max(1, Math.min(100, Number(size) || 10));
+                waiting = false;
+                stopped = false;
+                finished = false;
+                finishSent = false;
+                idleAtBottom = 0;
+                step();
+            };
+        })();
+        """;
+
     private void ConfigureXBrowser()
     {
         XBrowserWebView.EnvironmentRequested += (_, args) =>
@@ -297,14 +417,31 @@ public sealed partial class MainWindow : Window
         {
             try
             {
+                using var payload = JsonDocument.Parse(args.Body);
+                if (payload.RootElement.ValueKind == JsonValueKind.Object &&
+                    payload.RootElement.TryGetProperty("type", out var messageType) &&
+                    messageType.GetString() == "collector-finished")
+                {
+                    _xCollectionRunning = false;
+                    Dispatcher.UIThread.Post(() =>
+                    {
+                        XBrowserStartButton.IsEnabled = true;
+                        XBrowserStopButton.IsEnabled = false;
+                        XBrowserStatusLabel.Text = "Reached the end of the currently available X timeline.";
+                    });
+                    return;
+                }
+
                 var added = _xProvider.PublishCapturedPosts(args.Body, XIncludeQuotedCheckBox.IsChecked == true);
                 await _galleryQueueInitialization;
+                var pendingPosts = _xProvider.DrainPendingDownloadPosts();
                 var queued = 0;
-                if (!string.IsNullOrWhiteSpace(_galleryDestination))
+                if (pendingPosts.Count > 0 && !string.IsNullOrWhiteSpace(_galleryDestination))
                 {
-                    var pending = _xProvider.DrainPendingDownloadPosts();
-                    queued = await _galleryQueue.EnqueueAsync(pending, _galleryDestination);
+                    queued = await _galleryQueue.EnqueueAsync(pendingPosts, _galleryDestination);
+                    await _galleryQueue.ProcessPendingAsync(_xProvider);
                 }
+
                 Dispatcher.UIThread.Post(() =>
                 {
                     var queueItems = _galleryQueue.Items.Where(item => item.SourceId == "x").ToArray();
@@ -315,13 +452,22 @@ public sealed partial class MainWindow : Window
                     var unavailable = queueItems.Count(item => item.Status == GalleryDownloadStatus.Unavailable);
                     XCaptureStatsLabel.Text = $"Posts: {_xProvider.CapturedPostCount:N0} · Posts with images: {_xProvider.PostsWithImagesCount:N0} · Images: {_xProvider.CapturedImageCount:N0} · Queue: {queueItems.Length:N0} · Pending: {pending:N0} · Downloading: {downloading:N0} · Downloaded: {completed:N0} · Failed: {failed:N0} · Unavailable: {unavailable:N0}";
                     XBrowserStatusLabel.Text = string.IsNullOrWhiteSpace(_galleryDestination)
-                        ? $"Found {added:N0} new image(s). Choose the download folder in Gallery Browser to enqueue them."
-                        : $"Found {added:N0} new image(s); added {queued:N0} to the download queue.";
+                        ? $"Found {added:N0} new image(s). Choose a download folder to start downloads."
+                        : $"Batch processed · {added:N0} new image(s) · {queued:N0} newly queued · waiting for next batch.";
                 });
+
+                if (_xCollectionRunning)
+                    await XBrowserWebView.InvokeScript("window.__pictureMobverContinue?.();");
             }
-            catch (Exception ex) when (ex is JsonException or InvalidDataException)
+            catch (Exception ex)
             {
-                Dispatcher.UIThread.Post(() => XBrowserStatusLabel.Text = $"Could not read X capture data: {ex.Message}");
+                _xCollectionRunning = false;
+                Dispatcher.UIThread.Post(() =>
+                {
+                    XBrowserStartButton.IsEnabled = true;
+                    XBrowserStopButton.IsEnabled = false;
+                    XBrowserStatusLabel.Text = $"X capture/download batch failed: {ex.Message}";
+                });
             }
         };
 
@@ -335,6 +481,7 @@ public sealed partial class MainWindow : Window
             }
         };
         XBrowserCaptureButton.Click += async (_, _) => await CaptureXVisiblePostsAsync();
+        XBrowserDestinationButton.Click += async (_, _) => { await ChooseGalleryDestinationAsync(); await QueuePendingXMediaAsync(); };
         XBrowserStartButton.Click += async (_, _) => await StartXAutomaticCollectionAsync();
         XBrowserStopButton.Click += async (_, _) => await StopXAutomaticCollectionAsync();
         XScrollSpeedSlider.ValueChanged += (_, args) => XScrollSpeedLabel.Text = $"{args.NewValue:0.0} s";
@@ -348,6 +495,10 @@ public sealed partial class MainWindow : Window
             await _galleryQueueInitialization;
             var pending = _xProvider.DrainPendingDownloadPosts();
             var queued = await _galleryQueue.EnqueueAsync(pending, _galleryDestination);
+            if (pending.Count > 0)
+                await _galleryQueue.ProcessPendingAsync(_xProvider);
+            if (_xCollectionRunning)
+                await XBrowserWebView.InvokeScript("window.__pictureMobverContinue?.();");
             var queueItems = _galleryQueue.Items.Where(item => item.SourceId == "x").ToArray();
             var completed = queueItems.Count(item => item.Status == GalleryDownloadStatus.Completed);
             var pendingCount = queueItems.Count(item => item.Status == GalleryDownloadStatus.Pending);
@@ -397,25 +548,38 @@ public sealed partial class MainWindow : Window
         try
         {
             if (XBrowserWebView.Source is null) { XBrowserStatusLabel.Text = "Open X first."; return; }
+            if (string.IsNullOrWhiteSpace(_galleryDestination) || !Directory.Exists(_galleryDestination))
+            {
+                XBrowserStatusLabel.Text = "Choose a valid download folder before starting collection.";
+                await ChooseGalleryDestinationAsync();
+                if (string.IsNullOrWhiteSpace(_galleryDestination) || !Directory.Exists(_galleryDestination))
+                    return;
+            }
+
             await XBrowserWebView.InvokeScript("window.__pictureMobverStop?.();");
-            await XBrowserWebView.InvokeScript(XBrowserCaptureScript);
+            await XBrowserWebView.InvokeScript(XBrowserBatchCollectorScript);
             var interval = Math.Clamp((int)(XScrollSpeedSlider.Value * 1000), 500, 5000);
-            var script = $"window.__pictureMobverTimer = setInterval(() => {{ {XBrowserCaptureScript} window.scrollBy(0, Math.round(window.innerHeight * 0.65)); }}, {interval});";
-            await XBrowserWebView.InvokeScript(script);
+            await XBrowserWebView.InvokeScript($"window.__pictureMobverStart?.({interval}, 10);");
+            _xCollectionRunning = true;
             XBrowserStartButton.IsEnabled = false;
             XBrowserStopButton.IsEnabled = true;
-            XBrowserStatusLabel.Text = $"Automatic collection running · scroll interval {interval / 1000d:0.0}s";
+            XBrowserStatusLabel.Text = $"Automatic collection running · batches of 10 posts · downloads finish before the next batch · {interval / 1000d:0.0}s scroll interval.";
         }
-        catch (Exception ex) { XBrowserStatusLabel.Text = $"Could not start automatic collection: {ex.Message}"; }
+        catch (Exception ex)
+        {
+            _xCollectionRunning = false;
+            XBrowserStatusLabel.Text = $"Could not start automatic collection: {ex.Message}";
+        }
     }
 
     private async Task StopXAutomaticCollectionAsync()
     {
-        try { await XBrowserWebView.InvokeScript("clearInterval(window.__pictureMobverTimer); window.__pictureMobverTimer = null;"); }
+        _xCollectionRunning = false;
+        try { await XBrowserWebView.InvokeScript("window.__pictureMobverStop?.();"); }
         catch (Exception ex) { XBrowserStatusLabel.Text = $"Could not stop collection: {ex.Message}"; }
         XBrowserStartButton.IsEnabled = true;
         XBrowserStopButton.IsEnabled = false;
-        XBrowserStatusLabel.Text = "Automatic collection stopped. Captured images remain in the queue.";
+        XBrowserStatusLabel.Text = "Collection stopped. The current download batch, if any, is allowed to finish.";
     }
 
     private void OpenDuplicateFinderWindow()
@@ -1661,6 +1825,7 @@ public sealed partial class MainWindow : Window
         _galleryDestination = path;
         PersistGalleryDestination(path);
         GalleryDestinationButton.Content = Path.GetFileName(path.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
+        XBrowserDestinationLabel.Text = path;
         await EnsureLocalGalleryFileIndexAsync(forceRefresh: true, reloadThumbnails: true);
         GalleryStatusLabel.Text = $"Download folder indexed · {_localGalleryFileIndex.Count:N0} local images";
     }
