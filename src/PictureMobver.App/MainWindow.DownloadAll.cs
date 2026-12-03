@@ -90,6 +90,9 @@ public sealed partial class MainWindow
             _downloadAllSettings = new();
         }
 
+        _downloadAllSettings.DownloadExtensions ??= [".jpg", ".jpeg", ".png", ".gif", ".webp", ".avif", ".bmp", ".tif", ".tiff"];
+        _downloadAllSettings.IgnoredExtensions ??= [];
+
         if (!string.IsNullOrWhiteSpace(_downloadAllSettings.Destination))
         {
             _galleryDestination = _downloadAllSettings.Destination;
