@@ -19,6 +19,18 @@ public sealed record GalleryPost(
     /// <summary>True when <see cref="FileUrl"/> points at a reduced-size sample, not the original file.</summary>
     public bool IsSample { get; init; }
 
+    /// <summary>Original X/Twitter status URL when this media belongs to a social post.</summary>
+    public string? SourcePostUrl { get; init; }
+
+    /// <summary>Author handle supplied by the source page.</summary>
+    public string? SourceAuthor { get; init; }
+
+    /// <summary>Post text supplied by the source page.</summary>
+    public string? SourceText { get; init; }
+
+    /// <summary>Stable source-specific media identifier, when available.</summary>
+    public string? MediaKey { get; init; }
+
     public string TagText => string.Join(" ", Tags);
     public string DimensionsText => Width is > 0 && Height is > 0 ? $"{Width} × {Height}" : "Unknown dimensions";
     public string FileSizeText => FileSize is > 0 ? $"{FileSize.Value / 1024d:N0} KB" : "Unknown size";
