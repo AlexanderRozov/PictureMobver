@@ -249,7 +249,7 @@ public sealed class GalleryBrowserTests
             var post = Assert.Single((await provider.SearchAsync(new GallerySearchRequest("cat"))).Posts);
             var downloaded = await provider.DownloadAsync(post, directory);
 
-            Assert.EndsWith("gelbooru_911.jpg", downloaded);
+            Assert.EndsWith("gelbooru_911_sample.jpg", downloaded);
             Assert.Equal(new byte[] { 1, 2, 3, 4 }, await File.ReadAllBytesAsync(downloaded));
             Assert.Contains(requests, url => url.EndsWith("/original/911.png", StringComparison.Ordinal));
             Assert.Contains(requests, url => url.EndsWith("/sample/911.jpg", StringComparison.Ordinal));
@@ -814,7 +814,7 @@ public sealed class GalleryBrowserTests
     public async Task YandereProvider_MapsMoebooruPosts()
     {
         const string json = """
-        [{"id":93,"file_url":"https://files.yande.re/image/93.jpg","preview_url":"https://files.yande.re/sample/93.jpg","tags":"landscape sky","width":1920,"height":1080,"file_size":7654,"rating":"s","file_ext":"jpg"}]
+        [{"id":93,"file_url":"https://files.yande.re/image/93.jpg","preview_url":"https://files.yande.re/sample/93.jpg","tags":"landscape sky","width":1920,"height":1080,"file_size":4,"rating":"s","file_ext":"jpg"}]
         """;
         var directory = Path.Combine(Path.GetTempPath(), "PictureMobverTests", Guid.NewGuid().ToString("N"));
         using var client = new HttpClient(new StubHandler(request =>
