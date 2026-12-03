@@ -45,7 +45,7 @@
                     <StackPanel Spacing="2">
                       <TextBlock Text="{Binding FileName}" TextTrimming="CharacterEllipsis"
                                  TextWrapping="NoWrap" MaxWidth="1000"/>
-                      <TextBlock Text="{Binding DuplicateLabel}" IsVisible="{Binding DuplicateLabel, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                      <TextBlock Text="{Binding DuplicateLabel}" IsVisible="{Binding HasDuplicates}"
                                  Foreground="#F0A35A" FontSize="9" FontWeight="Bold" TextWrapping="Wrap"/>
                     </StackPanel>
 				  </Border>
