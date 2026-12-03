@@ -478,8 +478,10 @@ public sealed partial class MainWindow : Window
                                 else if (page.TotalPages is int totalPages)
                                     estimatedTotal += (long)totalPages * batchSize;
 
-                                if (estimatedTotal > LargeGalleryThumbnailThreshold)
-                                    SuppressGalleryThumbnailsForLargeResult(estimatedTotal);
+                                if (estimatedTotal > LargeGalleryThumbnailThreshold ||
+                                    _galleryPosts.Count + page.Posts.Count > LargeGalleryThumbnailThreshold)
+                                    SuppressGalleryThumbnailsForLargeResult(
+                                        Math.Max(estimatedTotal, _galleryPosts.Count + page.Posts.Count));
                             }
 
                             foreach (var post in page.Posts)
