@@ -16,6 +16,8 @@ internal sealed class GalleryDownloadAllSettings
     public string? Rule34ApiKey { get; set; }
     public string? Rule34UserId { get; set; }
     public int Lanes { get; set; } = 3;
+    public List<string> DownloadExtensions { get; set; } = [".jpg", ".jpeg", ".png", ".gif", ".webp", ".avif", ".bmp", ".tif", ".tiff"];
+    public List<string> IgnoredExtensions { get; set; } = [];
     public GalleryDownloadAllSession? Session { get; set; }
 }
 
@@ -131,6 +133,24 @@ public sealed partial class MainWindow
     {
         _downloadAllSettings.Destination = path;
         SaveDownloadAllSettings();
+    }
+
+    private static string NormalizeExtension(string? value)
+    {
+        var extension = (value ?? string.Empty).Trim().ToLowerInvariant();
+        if (extension.Length == 0) return string.Empty;
+        return extension.StartsWith('.') ? extension : "." + extension;
+    }
+
+    private bool IsDownloadExtensionAllowed(GalleryPost post)
+    {
+        var extension = NormalizeExtension(post.FileExtension);
+        if (extension.Length == 0) return false;
+        if (_downloadAllSettings.IgnoredExtensions.Any(value =>
+                NormalizeExtension(value).Equals(extension, StringComparison.OrdinalIgnoreCase)))
+            return false;
+        return _downloadAllSettings.DownloadExtensions.Any(value =>
+            NormalizeExtension(value).Equals(extension, StringComparison.OrdinalIgnoreCase));
     }
 
     private async Task ShowGallerySettingsAsync()
@@ -486,6 +506,14 @@ public sealed partial class MainWindow
             return;
 
         var post = preview.Post;
+        if (!IsDownloadExtensionAllowed(post))
+        {
+            preview.SetDownloadState(GalleryDownloadState.Done, message: $"Ignored by extension filter ({post.FileExtension})");
+            Interlocked.Increment(ref state.Total);
+            Interlocked.Increment(ref state.Skipped);
+            ShowPageProgress(page, state, _downloadLanes.Count);
+            return;
+        }
         var postStem = $"{post.SourceId}_{post.Id}";
         var targetStem = postStem + (post.IsSample ? GalleryFileNaming.SampleSuffix : string.Empty);
         var existing = _downloadAllExistingTargets;
