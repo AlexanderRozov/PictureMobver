@@ -1489,15 +1489,17 @@ public sealed partial class MainWindow : Window
         if (!await EnsureGalleryDestinationAsync()) return;
         await EnsureLocalGalleryFileIndexAsync(forceRefresh: true, reloadThumbnails: true);
         foreach (var preview in selectedPreviews) ApplyLocalGalleryFile(preview);
-        var missing = selectedPreviews.Where(preview => !preview.HasLocalFile).Select(preview => preview.Post).ToArray();
+        var extensionAllowed = selectedPreviews.Where(preview => IsDownloadExtensionAllowed(preview.Post)).ToArray();
+        var ignored = selectedPreviews.Length - extensionAllowed.Length;
+        var missing = extensionAllowed.Where(preview => !preview.HasLocalFile).Select(preview => preview.Post).ToArray();
         if (missing.Length == 0)
         {
-            GalleryStatusLabel.Text = $"All {selectedPreviews.Length:N0} selected images already exist locally";
+            GalleryStatusLabel.Text = $"No new downloads · {selectedPreviews.Length - ignored - missing.Length:N0} already local · {ignored:N0} ignored by extension filter";
             return;
         }
         var added = await _galleryQueue.EnqueueAsync(missing, _galleryDestination!);
         RefreshGalleryQueueView();
-        GalleryStatusLabel.Text = $"Queued {added:N0} missing images · {selectedPreviews.Length - missing.Length:N0} already local";
+        GalleryStatusLabel.Text = $"Queued {added:N0} images · {selectedPreviews.Length - ignored - missing.Length:N0} already local · {ignored:N0} ignored by extension filter";
         await ResumeGalleryDownloadsAsync();
     }
 
@@ -1670,7 +1672,9 @@ public sealed partial class MainWindow : Window
                 return;
             }
 
-            var missingPosts = allPosts.Where(post =>
+            var allowedPosts = allPosts.Where(IsDownloadExtensionAllowed).ToArray();
+            var ignoredByExtension = allPosts.Count - allowedPosts.Length;
+            var missingPosts = allowedPosts.Where(post =>
                 !_localGalleryFileIndex.TryGet(post.SourceId, post.Id, out _)).ToArray();
             var added = missingPosts.Length == 0
                 ? 0
@@ -1679,7 +1683,7 @@ public sealed partial class MainWindow : Window
             GalleryStatusLabel.Text = scanWarnings.Count > 0
                 ? $"Partial list added · {allPosts.Count:N0} unique · {localCount:N0} already local · {added:N0} queued · stopped at source page errors"
                 : scanComplete
-                    ? $"List added · {allPosts.Count:N0} unique · {localCount:N0} already local · {alreadyQueued:N0} already queued · {added:N0} new · downloads not started"
+                    ? $"List added · {allPosts.Count:N0} unique · {localCount:N0} already local · {ignoredByExtension:N0} ignored by extension · {alreadyQueued:N0} already queued · {added:N0} new · downloads not started"
                     : requestedPageLimit > 0
                         ? $"Limited list added · {allPosts.Count:N0} unique · {localCount:N0} already local · {added:N0} queued · stopped at {maxPages:N0} pages per source"
                         : $"Partial list added · {allPosts.Count:N0} unique · {localCount:N0} already local · {added:N0} queued · safety limit reached";
