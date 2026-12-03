@@ -62,6 +62,7 @@ public sealed partial class MainWindow : Window
     private readonly YandereGalleryProvider _yandereProvider = new();
     private readonly Rule34GalleryProvider _rule34Provider = new();
     private readonly EHentaiGalleryProvider _ehentaiProvider = new();
+    private readonly XBrowserGalleryProvider _xProvider = new();
     private bool _updatingUiScale;
     private readonly HashSet<string> _selectedGallerySourceIds = new(StringComparer.OrdinalIgnoreCase) { "danbooru" };
     private readonly GallerySourceProviderRegistry _galleryProviders;
@@ -112,7 +113,7 @@ public sealed partial class MainWindow : Window
         };
         _catalog = new StreamImageCatalog(new ImageSourceProviderRegistry([_sourceProvider]));
         _galleryProviders = new GallerySourceProviderRegistry([
-            _danbooruProvider, _gelbooruProvider, _e621Provider, _yandereProvider, _rule34Provider, _ehentaiProvider
+            _danbooruProvider, _gelbooruProvider, _e621Provider, _yandereProvider, _rule34Provider, _ehentaiProvider, _xProvider
         ]);
         var sourceOptions = _galleryProviders.Providers
             .Select(provider => new GallerySourceOption(provider.SourceId, provider.DisplayName))
@@ -341,6 +342,9 @@ public sealed partial class MainWindow : Window
 
     private string BuildGalleryQuery()
     {
+        if (_selectedGallerySourceIds.Contains("x"))
+            return GallerySearchBox.Text?.Trim() ?? string.Empty;
+
         var parts = new List<string>(_gallerySelectedTags);
         parts.AddRange(_galleryExcludedTags.Select(tag => $"-{tag}"));
         var advanced = GallerySearchBox.Text?.Trim();
@@ -361,6 +365,16 @@ public sealed partial class MainWindow : Window
         if (selectedProviders.Count == 0)
         {
             GalleryStatusLabel.Text = "Select at least one gallery source";
+            return;
+        }
+        if (_selectedGallerySourceIds.Contains("x") && selectedProviders.Count > 1)
+        {
+            GalleryStatusLabel.Text = "Select X by itself; X profile URLs cannot be combined with booru tag searches.";
+            return;
+        }
+        if (_selectedGallerySourceIds.Contains("x") && string.IsNullOrWhiteSpace(GallerySearchBox.Text))
+        {
+            GalleryStatusLabel.Text = "For X, paste a profile URL or @handle into the Advanced query field.";
             return;
         }
         if (!_downloadAllRunning)
@@ -2484,6 +2498,7 @@ public sealed partial class MainWindow : Window
         _yandereProvider.Dispose();
         _rule34Provider.Dispose();
         _ehentaiProvider.Dispose();
+        _xProvider.Dispose();
         _bitmap?.Dispose();
         base.OnClosed(e);
     }
