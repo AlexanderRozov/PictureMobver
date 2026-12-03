@@ -85,6 +85,30 @@ public sealed class GalleryDownloadQueue
     public int PendingCount => _items.Values.Count(x =>
         x.Status is GalleryDownloadStatus.Pending or GalleryDownloadStatus.Downloading);
 
+    public (int Pending, int Downloading, int Completed, int Failed, int Unavailable) GetStatusCounts(string sourceId)
+    {
+        var pending = 0;
+        var downloading = 0;
+        var completed = 0;
+        var failed = 0;
+        var unavailable = 0;
+        foreach (var item in _items.Values)
+        {
+            if (!item.SourceId.Equals(sourceId, StringComparison.OrdinalIgnoreCase))
+                continue;
+            switch (item.Status)
+            {
+                case GalleryDownloadStatus.Pending: pending++; break;
+                case GalleryDownloadStatus.Downloading: downloading++; break;
+                case GalleryDownloadStatus.Completed: completed++; break;
+                case GalleryDownloadStatus.Failed: failed++; break;
+                case GalleryDownloadStatus.Unavailable: unavailable++; break;
+            }
+        }
+        return (pending, downloading, completed, failed, unavailable);
+    }
+
+
     public async Task LoadAsync(CancellationToken cancellationToken = default)
     {
         await _gate.WaitAsync(cancellationToken);
