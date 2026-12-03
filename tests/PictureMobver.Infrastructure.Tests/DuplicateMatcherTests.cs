@@ -73,7 +73,7 @@ public sealed class DuplicateMatcherTests
     [Fact]
     public void HammingDistance_CountsDifferentBits()
     {
-        Assert.Equal(3, DuplicateMatcher.HammingDistance(0b1011, 0b0100));
+        Assert.Equal(4, DuplicateMatcher.HammingDistance(0b1011, 0b0100));
     }
 
     private static DuplicateFileRecord Create(
