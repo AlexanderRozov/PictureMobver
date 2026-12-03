@@ -258,10 +258,12 @@ public sealed partial class MainWindow : Window
                 const userText = article.querySelector('[data-testid="User-Name"]')?.innerText || '';
                 const author = userText.match(/@[A-Za-z0-9_]+/)?.[0] || '';
                 const text = article.querySelector('[data-testid="tweetText"]')?.innerText || '';
-                const mediaUrls = Array.from(article.querySelectorAll('[data-testid="tweetPhoto"] img'))
-                    .filter(image => image.closest('article') === article)
+                const mediaNodes = Array.from(article.querySelectorAll('[data-testid="tweetPhoto"]'))
+                    .filter(node => node.closest('article') === article);
+                const mediaUrls = mediaNodes.flatMap(node => Array.from(node.querySelectorAll('img')))
                     .map(image => image.currentSrc || image.src)
                     .filter(url => url && /^https:\/\/pbs\.twimg\.com\/media\//i.test(url));
+                if (mediaNodes.length > 0 && mediaUrls.length < mediaNodes.length) continue;
                 const uniqueMedia = Array.from(new Set(mediaUrls));
                 const postUrl = statusHref.startsWith('http') ? statusHref : 'https://x.com' + statusHref;
                 seen.add(statusMatch[1]);
@@ -303,10 +305,12 @@ public sealed partial class MainWindow : Window
                     const userText = article.querySelector('[data-testid="User-Name"]')?.innerText || '';
                     const author = userText.match(/@[A-Za-z0-9_]+/)?.[0] || '';
                     const text = article.querySelector('[data-testid="tweetText"]')?.innerText || '';
-                    const mediaUrls = Array.from(article.querySelectorAll('[data-testid="tweetPhoto"] img'))
-                        .filter(image => image.closest('article') === article)
+                    const mediaNodes = Array.from(article.querySelectorAll('[data-testid="tweetPhoto"]'))
+                        .filter(node => node.closest('article') === article);
+                    const mediaUrls = mediaNodes.flatMap(node => Array.from(node.querySelectorAll('img')))
                         .map(image => image.currentSrc || image.src)
                         .filter(url => url && /^https:\/\/pbs\.twimg\.com\/media\//i.test(url));
+                    if (mediaNodes.length > 0 && mediaUrls.length < mediaNodes.length) continue;
                     seen.add(match[1]);
                     pending.push({
                         tweetId: match[1],
