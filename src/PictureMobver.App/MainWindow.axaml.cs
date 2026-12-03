@@ -559,8 +559,8 @@ public sealed partial class MainWindow : Window
             await XBrowserWebView.InvokeScript("window.__pictureMobverStop?.();");
             await XBrowserWebView.InvokeScript(XBrowserBatchCollectorScript);
             var interval = Math.Clamp((int)(XScrollSpeedSlider.Value * 1000), 500, 5000);
-            await XBrowserWebView.InvokeScript($"window.__pictureMobverStart?.({interval}, 10);");
             _xCollectionRunning = true;
+            await XBrowserWebView.InvokeScript($"window.__pictureMobverStart?.({interval}, 10);");
             XBrowserStartButton.IsEnabled = false;
             XBrowserStopButton.IsEnabled = true;
             XBrowserStatusLabel.Text = $"Automatic collection running · batches of 10 posts · downloads finish before the next batch · {interval / 1000d:0.0}s scroll interval.";
