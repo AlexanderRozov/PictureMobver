@@ -230,7 +230,6 @@ public sealed partial class MainWindow
             if (extensionRows.Count > before)
             {
                 customExtension.Text = string.Empty;
-                extensionPanel.Children.LastOrDefault()?.BringIntoView();
             }
         };
         addExtensionRow.Children.Add(customExtension);
