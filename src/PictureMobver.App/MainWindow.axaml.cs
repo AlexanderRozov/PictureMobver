@@ -422,11 +422,13 @@ public sealed partial class MainWindow : Window
         {
             try
             {
+                XCollectionDiagnostics.Log($"IPC_RECEIVED chars={args.Body.Length}");
                 using var payload = JsonDocument.Parse(args.Body);
                 if (payload.RootElement.ValueKind == JsonValueKind.Object &&
                     payload.RootElement.TryGetProperty("type", out var messageType) &&
                     messageType.GetString() == "collector-finished")
                 {
+                    XCollectionDiagnostics.Log("COLLECTOR_FINISHED");
                     _xCollectionRunning = false;
                     Dispatcher.UIThread.Post(() =>
                     {
@@ -438,12 +440,16 @@ public sealed partial class MainWindow : Window
                 }
 
                 var added = _xProvider.PublishCapturedPosts(args.Body, XIncludeQuotedCheckBox.IsChecked == true);
+                XCollectionDiagnostics.Log($"POSTS_PUBLISHED newImages={added} posts={_xProvider.CapturedPostCount} images={_xProvider.CapturedImageCount} includeQuoted={XIncludeQuotedCheckBox.IsChecked == true}");
                 await _galleryQueueInitialization;
                 var pendingPosts = _xProvider.DrainPendingDownloadPosts();
+                XCollectionDiagnostics.Log($"PENDING_DRAINED images={pendingPosts.Count} destinationSelected={!string.IsNullOrWhiteSpace(_galleryDestination)}");
                 var queued = 0;
                 if (pendingPosts.Count > 0 && !string.IsNullOrWhiteSpace(_galleryDestination))
                 {
+                    XCollectionDiagnostics.Log($"QUEUE_ENQUEUE_START images={pendingPosts.Count} destination={_galleryDestination}");
                     queued = await _galleryQueue.EnqueueAsync(pendingPosts, _galleryDestination);
+                    XCollectionDiagnostics.Log($"QUEUE_ENQUEUE_DONE queued={queued}");
                     XBrowserStatusLabel.Text = $"Batch found {pendingPosts.Count:N0} image(s) · {queued:N0} newly queued · downloading before next batch.";
                     await ProcessXBatchDownloadsAsync();
                 }
@@ -459,10 +465,14 @@ public sealed partial class MainWindow : Window
                 });
 
                 if (_xCollectionRunning)
+                {
+                    XCollectionDiagnostics.Log("WEBVIEW_CONTINUE_REQUESTED");
                     await XBrowserWebView.InvokeScript("window.__pictureMobverContinue?.();");
+                }
             }
             catch (Exception ex)
             {
+                XCollectionDiagnostics.Log("CAPTURE_BATCH_EXCEPTION", ex);
                 _xCollectionRunning = false;
                 Dispatcher.UIThread.Post(() =>
                 {
@@ -496,7 +506,9 @@ public sealed partial class MainWindow : Window
         {
             await _galleryQueueInitialization;
             var pending = _xProvider.DrainPendingDownloadPosts();
+            XCollectionDiagnostics.Log($"DESTINATION_PENDING_DRAINED images={pending.Count} destination={_galleryDestination}");
             var queued = await _galleryQueue.EnqueueAsync(pending, _galleryDestination);
+            XCollectionDiagnostics.Log($"DESTINATION_QUEUE_ENQUEUE_DONE queued={queued}");
             if (pending.Count > 0)
                 await ProcessXBatchDownloadsAsync();
             if (_xCollectionRunning)
@@ -504,8 +516,9 @@ public sealed partial class MainWindow : Window
             RefreshXCaptureStats();
             if (queued > 0) XBrowserStatusLabel.Text = $"Added {queued:N0} previously discovered image(s) to the queue.";
         }
-        catch (Exception ex) when (ex is IOException or InvalidOperationException)
+        catch (Exception ex)
         {
+            XCollectionDiagnostics.Log("DESTINATION_ENQUEUE_EXCEPTION", ex);
             XBrowserStatusLabel.Text = $"Could not enqueue previously discovered X media: {ex.Message}";
         }
     }
@@ -520,6 +533,7 @@ public sealed partial class MainWindow : Window
     private async Task ProcessXBatchDownloadsAsync()
     {
         _xBatchProcessing = true;
+        XCollectionDiagnostics.Log("DOWNLOAD_PROCESS_START");
         try
         {
             var downloadTask = _galleryQueue.ProcessPendingAsync(_xProvider);
@@ -529,7 +543,14 @@ public sealed partial class MainWindow : Window
                 await Task.Delay(250);
             }
             await downloadTask;
+            var finalCounts = _galleryQueue.GetStatusCounts("x");
+            XCollectionDiagnostics.Log($"DOWNLOAD_PROCESS_FINISHED pending={finalCounts.Pending} downloading={finalCounts.Downloading} completed={finalCounts.Completed} failed={finalCounts.Failed} unavailable={finalCounts.Unavailable}");
             RefreshXCaptureStats();
+        }
+        catch (Exception ex)
+        {
+            XCollectionDiagnostics.Log("DOWNLOAD_PROCESS_EXCEPTION", ex);
+            throw;
         }
         finally
         {
