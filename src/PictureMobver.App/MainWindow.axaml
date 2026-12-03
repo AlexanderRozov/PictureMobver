@@ -45,7 +45,9 @@
                     <StackPanel Spacing="2">
                       <TextBlock Text="{Binding FileName}" TextTrimming="CharacterEllipsis"
                                  TextWrapping="NoWrap" MaxWidth="1000"/>
-                      <TextBlock Text="{Binding DuplicateLabel}" IsVisible="{Binding HasDuplicates}"
+                      <TextBlock Text="{Binding DuplicateLabel}" IsVisible="{Binding IsExactDuplicate}"
+                                 Foreground="#E05252" FontSize="9" FontWeight="Bold" TextWrapping="Wrap"/>
+                      <TextBlock Text="{Binding DuplicateLabel}" IsVisible="{Binding IsVisualMatch}"
                                  Foreground="#F0A35A" FontSize="9" FontWeight="Bold" TextWrapping="Wrap"/>
                       <TextBlock Text="{Binding DuplicateLabel}" IsVisible="{Binding IsUnique}"
                                  Foreground="#55B879" FontSize="9" FontWeight="Bold" TextWrapping="Wrap"/>
