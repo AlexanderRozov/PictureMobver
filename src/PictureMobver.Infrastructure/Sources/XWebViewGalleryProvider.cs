@@ -114,7 +114,6 @@ public sealed class XWebViewGalleryProvider : IGallerySourceProvider, IDisposabl
                 .Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
             matching = _captureOrder
                 .AsEnumerable()
-                .Reverse()
                 .Select(id => _postsById[id])
                 .Where(post => MatchesQuery(post, query))
                 .ToArray();
