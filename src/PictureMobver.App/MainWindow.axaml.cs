@@ -509,15 +509,9 @@ public sealed partial class MainWindow : Window
 
     private void RefreshXCaptureStats()
     {
-        var queueItems = _galleryQueue.Items
-            .Where(item => item.SourceId.Equals("x", StringComparison.OrdinalIgnoreCase))
-            .ToArray();
-        var completed = queueItems.Count(item => item.Status == GalleryDownloadStatus.Completed);
-        var pending = queueItems.Count(item => item.Status == GalleryDownloadStatus.Pending);
-        var downloading = queueItems.Count(item => item.Status == GalleryDownloadStatus.Downloading);
-        var failed = queueItems.Count(item => item.Status == GalleryDownloadStatus.Failed);
-        var unavailable = queueItems.Count(item => item.Status == GalleryDownloadStatus.Unavailable);
-        XCaptureStatsLabel.Text = $"Posts: {_xProvider.CapturedPostCount:N0} · Posts with images: {_xProvider.PostsWithImagesCount:N0} · Images: {_xProvider.CapturedImageCount:N0} · Queue: {queueItems.Length:N0} · Pending: {pending:N0} · Downloading: {downloading:N0} · Downloaded: {completed:N0} · Failed: {failed:N0} · Unavailable: {unavailable:N0}";
+        var counts = _galleryQueue.GetStatusCounts("x");
+        var total = counts.Pending + counts.Downloading + counts.Completed + counts.Failed + counts.Unavailable;
+        XCaptureStatsLabel.Text = $"Posts: {_xProvider.CapturedPostCount:N0} · Posts with images: {_xProvider.PostsWithImagesCount:N0} · Images: {_xProvider.CapturedImageCount:N0} · Queue: {total:N0} · Pending: {counts.Pending:N0} · Downloading: {counts.Downloading:N0} · Downloaded: {counts.Completed:N0} · Failed: {counts.Failed:N0} · Unavailable: {counts.Unavailable:N0}";
     }
 
     private async Task ProcessXBatchDownloadsAsync()
