@@ -3,6 +3,7 @@ namespace PictureMobver.Core;
 public sealed record ImageFile(string FullPath, long SizeBytes, DateTime LastModifiedUtc)
 {
     public string FileName => Path.GetFileName(FullPath);
+    public string? DuplicateLabel { get; init; }
 }
 public sealed record SortDestination(string Name, string DirectoryPath);
 public enum SortMode { Move, Copy }
