@@ -348,6 +348,7 @@ public sealed class XBrowserGalleryProvider : IGallerySourceProvider, IDisposabl
                 const text = article.querySelector('[data-testid="tweetText"]')?.innerText || '';
                 const date = article.querySelector('time[datetime]')?.getAttribute('datetime') || '';
                 const images = [...article.querySelectorAll('img')]
+                  .filter(img => img.closest('article') === article)
                   .map(img => img.currentSrc || img.src || img.getAttribute('src') || '')
                   .filter(src => src.includes('pbs.twimg.com/media/'));
                 return { id, author: handle, text, date, postUrl: status || '', images };
