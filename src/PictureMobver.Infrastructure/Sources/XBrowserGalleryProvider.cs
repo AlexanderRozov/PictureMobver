@@ -177,7 +177,6 @@ public sealed class XBrowserGalleryProvider : IGallerySourceProvider, IDisposabl
     {
         _browser.Dispose();
         _mediaClient.Dispose();
-        _scanGate.Dispose();
     }
 
     private static string NormalizeProfileUrl(string? value)
@@ -367,7 +366,6 @@ public sealed class XBrowserGalleryProvider : IGallerySourceProvider, IDisposabl
         private bool _ownsProcess;
         private int _commandId;
         private readonly SemaphoreSlim _commandGate = new(1, 1);
-        private string? _debugBaseUrl;
 
         public async Task<IReadOnlyList<XTweet>> ScanAsync(
             string profileUrl, int maximumTweets, CancellationToken cancellationToken)
@@ -469,6 +467,7 @@ public sealed class XBrowserGalleryProvider : IGallerySourceProvider, IDisposabl
                         return;
                 }
                 catch (Exception ex) when (ex is IOException or HttpRequestException or WebSocketException or JsonException) { }
+                catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested) { }
             }
 
             if (_process is null || _process.HasExited)
@@ -510,6 +509,7 @@ public sealed class XBrowserGalleryProvider : IGallerySourceProvider, IDisposabl
                     }
                 }
                 catch (Exception ex) when (ex is IOException or HttpRequestException or WebSocketException or JsonException) { }
+                catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested) { }
 
                 await Task.Delay(250, cancellationToken);
             }
@@ -529,20 +529,35 @@ public sealed class XBrowserGalleryProvider : IGallerySourceProvider, IDisposabl
 
             using var targetsResponse = await _debugHttp.GetAsync(baseUrl + "/json/list", cancellationToken);
             using var targets = JsonDocument.Parse(await targetsResponse.Content.ReadAsStringAsync(cancellationToken));
-            var pageTarget = targets.RootElement.EnumerateArray()
-                .FirstOrDefault(item => item.TryGetProperty("type", out var type) && type.GetString() == "page" &&
-                                        item.TryGetProperty("webSocketDebuggerUrl", out _));
-            if (pageTarget.ValueKind == JsonValueKind.Undefined) return false;
+            var pageTargets = targets.RootElement.EnumerateArray()
+                .Where(item => item.TryGetProperty("type", out var type) && type.GetString() == "page" &&
+                               item.TryGetProperty("webSocketDebuggerUrl", out _))
+                .ToArray();
+            if (pageTargets.Length == 0) return false;
+
+            var pageTarget = pageTargets.FirstOrDefault(item =>
+                item.TryGetProperty("url", out var url) &&
+                (url.GetString()?.Contains("x.com", StringComparison.OrdinalIgnoreCase) == true ||
+                 url.GetString()?.Contains("twitter.com", StringComparison.OrdinalIgnoreCase) == true));
+            if (pageTarget.ValueKind == JsonValueKind.Undefined)
+                pageTarget = pageTargets[0];
 
             var socketUrl = pageTarget.GetProperty("webSocketDebuggerUrl").GetString();
             if (string.IsNullOrWhiteSpace(socketUrl)) return false;
 
             var socket = new ClientWebSocket();
             socket.Options.SetRequestHeader("Origin", "http://localhost");
-            await socket.ConnectAsync(new Uri(socketUrl), cancellationToken);
-            _socket = socket;
-            _debugBaseUrl = baseUrl;
-            return true;
+            try
+            {
+                await socket.ConnectAsync(new Uri(socketUrl), cancellationToken);
+                _socket = socket;
+                return true;
+            }
+            catch
+            {
+                socket.Dispose();
+                throw;
+            }
         }
 
         private async Task<JsonElement> EvaluateAsync(string expression, CancellationToken cancellationToken)
@@ -630,7 +645,6 @@ public sealed class XBrowserGalleryProvider : IGallerySourceProvider, IDisposabl
         {
             _socket?.Dispose();
             _debugHttp.Dispose();
-            _commandGate.Dispose();
             if (_ownsProcess && _process is { HasExited: false })
             {
                 try
