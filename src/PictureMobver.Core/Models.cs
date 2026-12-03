@@ -4,6 +4,7 @@ public sealed record ImageFile(string FullPath, long SizeBytes, DateTime LastMod
 {
     public string FileName => Path.GetFileName(FullPath);
     public string? DuplicateLabel { get; init; }
+    public bool HasDuplicates => !string.IsNullOrWhiteSpace(DuplicateLabel);
 }
 public sealed record SortDestination(string Name, string DirectoryPath);
 public enum SortMode { Move, Copy }
