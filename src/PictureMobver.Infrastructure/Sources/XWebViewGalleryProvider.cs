@@ -28,6 +28,8 @@ public sealed class XWebViewGalleryProvider : IGallerySourceProvider, IDisposabl
 
     private readonly Dictionary<long, GalleryPost> _postsById = [];
     private readonly List<long> _captureOrder = [];
+    private readonly List<GalleryPost> _pendingDownloadPosts = [];
+    private readonly HashSet<string> _seenTweetIds = new(StringComparer.Ordinal);
 
     public XWebViewGalleryProvider()
     {
@@ -38,7 +40,7 @@ public sealed class XWebViewGalleryProvider : IGallerySourceProvider, IDisposabl
     public string DisplayName => "X / Twitter";
 
     /// <summary>Accepts the JSON payload produced by the X Browser page's capture script.</summary>
-    public int PublishCapturedPosts(string json)
+    public int PublishCapturedPosts(string json, bool includeQuoted = false)
     {
         using var document = JsonDocument.Parse(json);
         if (document.RootElement.ValueKind != JsonValueKind.Array)
@@ -54,12 +56,16 @@ public sealed class XWebViewGalleryProvider : IGallerySourceProvider, IDisposabl
                     !long.TryParse(tweetId, out _))
                     continue;
 
+                if (!_seenTweetIds.Add(tweetId)) continue;
+                var isQuoted = tweet.TryGetProperty("isQuoted", out var quotedValue) && quotedValue.ValueKind == JsonValueKind.True;
                 var postUrl = GetString(tweet, "postUrl");
                 var author = GetString(tweet, "author");
                 var text = GetString(tweet, "text");
                 if (!tweet.TryGetProperty("mediaUrls", out var mediaUrls) ||
                     mediaUrls.ValueKind != JsonValueKind.Array)
                     continue;
+
+                if (isQuoted && !includeQuoted) continue;
 
                 foreach (var mediaElement in mediaUrls.EnumerateArray())
                 {
@@ -98,6 +104,7 @@ public sealed class XWebViewGalleryProvider : IGallerySourceProvider, IDisposabl
 
                     _postsById.Add(id, post);
                     _captureOrder.Add(id);
+                    _pendingDownloadPosts.Add(post);
                     added++;
                 }
             }
@@ -105,6 +112,19 @@ public sealed class XWebViewGalleryProvider : IGallerySourceProvider, IDisposabl
 
         return added;
     }
+
+    public IReadOnlyList<GalleryPost> DrainPendingDownloadPosts()
+    {
+        lock (_sync)
+        {
+            var posts = _pendingDownloadPosts.ToArray();
+            _pendingDownloadPosts.Clear();
+            return posts;
+        }
+    }
+
+    public int CapturedPostCount { get { lock (_sync) return _seenTweetIds.Count; } }
+    public int CapturedImageCount { get { lock (_sync) return _postsById.Count; } }
 
     public Task<GallerySearchPage> SearchAsync(
         GallerySearchRequest request,
