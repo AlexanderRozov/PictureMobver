@@ -33,8 +33,15 @@ public sealed class GalleryPostPreview : INotifyPropertyChanged, IDisposable
     public bool LocalFileIsSample { get; private set; }
     public bool HasLocalFile => !string.IsNullOrWhiteSpace(LocalFilePath);
     public string LocalFileLabel => LocalFileIsSample ? "LOCAL SAMPLE" : "LOCAL";
-    public string DisplayTitle => Post.DisplayTitle;
-    public string TagText => Post.TagText;
+    public string DisplayTitle => string.IsNullOrWhiteSpace(Post.SourceAuthor)
+        ? Post.DisplayTitle
+        : $"{Post.SourceAuthor} · {Post.SourceId} #{Post.Id}";
+
+    public string TagText => string.IsNullOrWhiteSpace(Post.SourceText)
+        ? Post.TagText
+        : Post.SourceText.Length > 140
+            ? Post.SourceText[..140] + "…"
+            : Post.SourceText;
 
     public Bitmap? Thumbnail
     {
