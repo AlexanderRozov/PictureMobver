@@ -117,7 +117,8 @@ public sealed class XWebViewGalleryProvider : IGallerySourceProvider, IDisposabl
         {
             var query = (request.Tags ?? string.Empty)
                 .Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-                .Where(term => !term.Contains(':') && !term.StartsWith('~'));.ToArray();
+                .Where(term => !term.Contains(':') && !term.StartsWith('~'))
+                .ToArray();
             matching = _captureOrder
                 .AsEnumerable()
                 .Select(id => _postsById[id])
