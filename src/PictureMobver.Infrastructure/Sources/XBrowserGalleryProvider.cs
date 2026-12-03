@@ -333,11 +333,6 @@ public sealed class XBrowserGalleryProvider : IGallerySourceProvider, IDisposabl
 
     private sealed class XBrowserSession : IDisposable
     {
-        private static readonly JsonSerializerOptions TweetJsonOptions = new()
-        {
-            PropertyNameCaseInsensitive = true
-        };
-
         private static readonly string CollectExpression = """
             (() => {
               const articles = [...document.querySelectorAll('article')]
@@ -408,7 +403,7 @@ public sealed class XBrowserGalleryProvider : IGallerySourceProvider, IDisposabl
                 {
                     foreach (var element in raw.EnumerateArray())
                     {
-                        var tweet = element.Deserialize<XTweet>(TweetJsonOptions);
+                        var tweet = ReadTweet(element);
                         if (tweet is null || string.IsNullOrWhiteSpace(tweet.Id)) continue;
                         if (!tweets.TryAdd(tweet.Id, tweet)) continue;
                     }
@@ -562,14 +557,7 @@ public sealed class XBrowserGalleryProvider : IGallerySourceProvider, IDisposabl
 
         private async Task<JsonElement> EvaluateAsync(string expression, CancellationToken cancellationToken)
         {
-            using var response = await SendCommandAsync("Runtime.evaluate", new
-            {
-                expression,
-                returnByValue = true,
-                awaitPromise = true,
-                userGesture = true
-            }, cancellationToken);
-
+            using var response = await SendEvaluateCommandAsync(expression, cancellationToken);
             var result = response.RootElement.GetProperty("result");
             if (result.TryGetProperty("exceptionDetails", out var exception))
                 throw new InvalidOperationException(
@@ -579,8 +567,8 @@ public sealed class XBrowserGalleryProvider : IGallerySourceProvider, IDisposabl
             return remoteObject.TryGetProperty("value", out var value) ? value.Clone() : default;
         }
 
-        private async Task<JsonDocument> SendCommandAsync(
-            string method, object parameters, CancellationToken cancellationToken)
+        private async Task<JsonDocument> SendEvaluateCommandAsync(
+            string expression, CancellationToken cancellationToken)
         {
             await _commandGate.WaitAsync(cancellationToken);
             try
@@ -589,13 +577,24 @@ public sealed class XBrowserGalleryProvider : IGallerySourceProvider, IDisposabl
                     throw new WebSocketException("The X browser debugging connection is not open.");
 
                 var id = Interlocked.Increment(ref _commandId);
-                var payload = JsonSerializer.SerializeToUtf8Bytes(new
+                using var payloadStream = new MemoryStream();
+                using (var writer = new Utf8JsonWriter(payloadStream))
                 {
-                    id,
-                    method,
-                    @params = parameters
-                });
-                await _socket.SendAsync(payload.AsMemory(), WebSocketMessageType.Text, true, cancellationToken);
+                    writer.WriteStartObject();
+                    writer.WriteNumber("id", id);
+                    writer.WriteString("method", "Runtime.evaluate");
+                    writer.WritePropertyName("params");
+                    writer.WriteStartObject();
+                    writer.WriteString("expression", expression);
+                    writer.WriteBoolean("returnByValue", true);
+                    writer.WriteBoolean("awaitPromise", true);
+                    writer.WriteBoolean("userGesture", true);
+                    writer.WriteEndObject();
+                    writer.WriteEndObject();
+                }
+
+                await _socket.SendAsync(payloadStream.ToArray().AsMemory(),
+                    WebSocketMessageType.Text, true, cancellationToken);
 
                 var buffer = new byte[32 * 1024];
                 while (true)
@@ -624,6 +623,35 @@ public sealed class XBrowserGalleryProvider : IGallerySourceProvider, IDisposabl
             {
                 _commandGate.Release();
             }
+        }
+
+        private static XTweet? ReadTweet(JsonElement element)
+        {
+            if (element.ValueKind != JsonValueKind.Object) return null;
+
+            static string ReadText(JsonElement source, string property) =>
+                source.TryGetProperty(property, out var value) && value.ValueKind == JsonValueKind.String
+                    ? value.GetString() ?? string.Empty
+                    : string.Empty;
+
+            var images = new List<string>();
+            if (element.TryGetProperty("images", out var imageArray) &&
+                imageArray.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var image in imageArray.EnumerateArray())
+                    if (image.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(image.GetString()))
+                        images.Add(image.GetString()!);
+            }
+
+            return new XTweet
+            {
+                Id = ReadText(element, "id"),
+                Author = ReadText(element, "author"),
+                Text = ReadText(element, "text"),
+                Date = ReadText(element, "date"),
+                PostUrl = ReadText(element, "postUrl"),
+                Images = images
+            };
         }
 
         private static string? FindBrowserExecutable()
