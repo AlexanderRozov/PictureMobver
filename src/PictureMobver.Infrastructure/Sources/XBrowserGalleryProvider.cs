@@ -366,7 +366,7 @@ public sealed class XBrowserGalleryProvider : IGallerySourceProvider, IDisposabl
             string profileUrl, int maximumTweets, CancellationToken cancellationToken)
         {
             await EnsureConnectedAsync(profileUrl, cancellationToken);
-            await EvaluateAsync("location.href = " + JsonSerializer.Serialize(profileUrl), cancellationToken);
+            await EvaluateAsync("location.href = " + EncodeJavaScriptString(profileUrl), cancellationToken);
 
             var readyDeadline = DateTimeOffset.UtcNow.AddMinutes(2);
             var feedReady = false;
@@ -555,6 +555,14 @@ public sealed class XBrowserGalleryProvider : IGallerySourceProvider, IDisposabl
             }
         }
 
+        private static string EncodeJavaScriptString(string value)
+        {
+            using var stream = new MemoryStream();
+            using (var writer = new Utf8JsonWriter(stream))
+                writer.WriteStringValue(value);
+            return Encoding.UTF8.GetString(stream.ToArray());
+        }
+
         private async Task<JsonElement> EvaluateAsync(string expression, CancellationToken cancellationToken)
         {
             using var response = await SendEvaluateCommandAsync(expression, cancellationToken);
@@ -574,7 +582,7 @@ public sealed class XBrowserGalleryProvider : IGallerySourceProvider, IDisposabl
             try
             {
                 if (_socket?.State != WebSocketState.Open)
-                    throw new WebSocketException("The X browser debugging connection is not open.");
+                    throw new IOException("The X browser debugging connection is not open.");
 
                 var id = Interlocked.Increment(ref _commandId);
                 using var payloadStream = new MemoryStream();
@@ -605,7 +613,7 @@ public sealed class XBrowserGalleryProvider : IGallerySourceProvider, IDisposabl
                     {
                         receive = await _socket.ReceiveAsync(buffer.AsMemory(), cancellationToken);
                         if (receive.MessageType == WebSocketMessageType.Close)
-                            throw new WebSocketException("The X browser closed its debugging connection.");
+                            throw new IOException("The X browser closed its debugging connection.");
                         message.Write(buffer, 0, receive.Count);
                     } while (!receive.EndOfMessage);
 
@@ -618,6 +626,12 @@ public sealed class XBrowserGalleryProvider : IGallerySourceProvider, IDisposabl
                         throw new InvalidOperationException("Chrome DevTools error: " + error);
                     return JsonDocument.Parse(document.RootElement.GetRawText());
                 }
+            }
+            catch (WebSocketException ex)
+            {
+                _socket?.Dispose();
+                _socket = null;
+                throw new IOException("The X browser debugging connection was interrupted.", ex);
             }
             finally
             {
