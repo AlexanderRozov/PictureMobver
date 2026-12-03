@@ -237,7 +237,7 @@ public sealed class XBrowserGalleryProvider : IGallerySourceProvider, IDisposabl
     {
         if (Uri.TryCreate(value, UriKind.Absolute, out var uri))
         {
-            var format = uri.Query.Split('&', StringSplitOptions.RemoveEmptyEntries)
+            var format = uri.Query.TrimStart('?').Split('&', StringSplitOptions.RemoveEmptyEntries)
                 .Select(part => part.Split('=', 2))
                 .FirstOrDefault(pair => pair.Length == 2 &&
                     Uri.UnescapeDataString(pair[0]).Equals("format", StringComparison.OrdinalIgnoreCase));
@@ -371,6 +371,7 @@ public sealed class XBrowserGalleryProvider : IGallerySourceProvider, IDisposabl
             await EvaluateAsync("location.href = " + JsonSerializer.Serialize(profileUrl), cancellationToken);
 
             var readyDeadline = DateTimeOffset.UtcNow.AddMinutes(2);
+            var feedReady = false;
             while (DateTimeOffset.UtcNow < readyDeadline)
             {
                 cancellationToken.ThrowIfCancellationRequested();
@@ -381,9 +382,16 @@ public sealed class XBrowserGalleryProvider : IGallerySourceProvider, IDisposabl
                     (host.GetString()?.EndsWith("x.com", StringComparison.OrdinalIgnoreCase) == true ||
                      host.GetString()?.EndsWith("twitter.com", StringComparison.OrdinalIgnoreCase) == true) &&
                     state.TryGetProperty("articles", out var count) && count.GetInt32() > 0)
+                {
+                    feedReady = true;
                     break;
+                }
                 await Task.Delay(750, cancellationToken);
             }
+
+            if (!feedReady)
+                throw new InvalidOperationException(
+                    "X did not show a post feed. Sign in in the opened browser, then retry; protected or unavailable profiles cannot be scanned.");
 
             var tweets = new Dictionary<string, XTweet>(StringComparer.Ordinal);
             var stagnantRounds = 0;
@@ -406,7 +414,7 @@ public sealed class XBrowserGalleryProvider : IGallerySourceProvider, IDisposabl
                 if (tweets.Count >= maximumTweets) break;
                 var before = tweets.Count;
                 await EvaluateAsync(
-                    "window.scrollBy({top:Math.max(700, Math.floor(window.innerHeight * 0.9)),left:0,behavior:'instant'})",
+                    "(() => { const first = document.querySelector('article'); let scroller = document.scrollingElement || document.documentElement; for (let node = first?.parentElement; node && node !== document.body; node = node.parentElement) { const style = getComputedStyle(node); if ((style.overflowY === 'auto' || style.overflowY === 'scroll') && node.scrollHeight > node.clientHeight + 80) { scroller = node; break; } } const amount = Math.max(700, Math.floor((scroller === document.scrollingElement ? window.innerHeight : scroller.clientHeight) * 0.9)); if (scroller === document.scrollingElement) window.scrollBy({top:amount,left:0,behavior:'instant'}); else scroller.scrollTop += amount; })()",
                     cancellationToken);
                 await Task.Delay(900, cancellationToken);
 
