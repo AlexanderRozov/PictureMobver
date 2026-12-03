@@ -74,6 +74,7 @@ public sealed partial class MainWindow : Window
     private CancellationTokenSource? _galleryDownloadCancellation;
     private string? _galleryDestination;
     private bool _xCollectionRunning;
+    private bool _xBatchProcessing;
     private LocalGalleryFileIndex _localGalleryFileIndex = new();
     private string? _localGalleryIndexedDirectory;
     private string? _localGalleryIndexBuildingDirectory;
@@ -452,7 +453,9 @@ public sealed partial class MainWindow : Window
                     RefreshXCaptureStats();
                     XBrowserStatusLabel.Text = string.IsNullOrWhiteSpace(_galleryDestination)
                         ? $"Found {added:N0} new image(s). Choose a download folder to start downloads."
-                        : $"Batch processed · {added:N0} new image(s) · {queued:N0} newly queued · waiting for next batch.";
+                        : _xCollectionRunning
+                            ? $"Batch processed · {added:N0} new image(s) · {queued:N0} newly queued · waiting for next batch."
+                            : $"Batch finished · {added:N0} new image(s) processed · collection stopped.";
                 });
 
                 if (_xCollectionRunning)
@@ -516,14 +519,27 @@ public sealed partial class MainWindow : Window
 
     private async Task ProcessXBatchDownloadsAsync()
     {
-        var downloadTask = _galleryQueue.ProcessPendingAsync(_xProvider);
-        while (!downloadTask.IsCompleted)
+        _xBatchProcessing = true;
+        try
         {
+            var downloadTask = _galleryQueue.ProcessPendingAsync(_xProvider);
+            while (!downloadTask.IsCompleted)
+            {
+                RefreshXCaptureStats();
+                await Task.Delay(250);
+            }
+            await downloadTask;
             RefreshXCaptureStats();
-            await Task.Delay(250);
         }
-        await downloadTask;
-        RefreshXCaptureStats();
+        finally
+        {
+            _xBatchProcessing = false;
+            if (!_xCollectionRunning)
+            {
+                XBrowserStartButton.IsEnabled = true;
+                XBrowserStopButton.IsEnabled = false;
+            }
+        }
     }
 
     private void NavigateXBrowser()
@@ -560,6 +576,7 @@ public sealed partial class MainWindow : Window
         try
         {
             if (XBrowserWebView.Source is null) { XBrowserStatusLabel.Text = "Open X first."; return; }
+            if (_xBatchProcessing) { XBrowserStatusLabel.Text = "The current download batch is still finishing."; return; }
             if (string.IsNullOrWhiteSpace(_galleryDestination) || !Directory.Exists(_galleryDestination))
             {
                 XBrowserStatusLabel.Text = "Choose a valid download folder before starting collection.";
@@ -589,9 +606,11 @@ public sealed partial class MainWindow : Window
         _xCollectionRunning = false;
         try { await XBrowserWebView.InvokeScript("window.__pictureMobverStop?.();"); }
         catch (Exception ex) { XBrowserStatusLabel.Text = $"Could not stop collection: {ex.Message}"; }
-        XBrowserStartButton.IsEnabled = true;
+        XBrowserStartButton.IsEnabled = !_xBatchProcessing;
         XBrowserStopButton.IsEnabled = false;
-        XBrowserStatusLabel.Text = "Collection stopped. The current download batch, if any, is allowed to finish.";
+        XBrowserStatusLabel.Text = _xBatchProcessing
+            ? "Scrolling stopped. The current download batch will finish before another session can start."
+            : "Collection stopped. Captured images remain in the queue.";
     }
 
     private void OpenDuplicateFinderWindow()
