@@ -29,6 +29,11 @@ public sealed class XWebViewGalleryProvider : IGallerySourceProvider, IDisposabl
     private readonly Dictionary<long, GalleryPost> _postsById = [];
     private readonly List<long> _captureOrder = [];
 
+    public XWebViewGalleryProvider()
+    {
+        _httpClient.DefaultRequestHeaders.UserAgent.ParseAdd("PictureMobver/0.2 (X gallery media)");
+    }
+
     public string SourceId => "x";
     public string DisplayName => "X / Twitter";
 
@@ -111,7 +116,8 @@ public sealed class XWebViewGalleryProvider : IGallerySourceProvider, IDisposabl
         lock (_sync)
         {
             var query = (request.Tags ?? string.Empty)
-                .Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+                .Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                .Where(term => !term.Contains(':') && !term.StartsWith('~'));
             matching = _captureOrder
                 .AsEnumerable()
                 .Select(id => _postsById[id])
