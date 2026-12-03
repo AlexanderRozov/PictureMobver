@@ -14,10 +14,12 @@ using PictureMobver.Application.Sources;
 using PictureMobver.Core;
 using PictureMobver.Core.Abstractions;
 using PictureMobver.Core.Models;
+using PictureMobver.Core.Duplicates;
 using PictureMobver.Infrastructure.Caching;
 using PictureMobver.Infrastructure.Downloads;
 using PictureMobver.Infrastructure.Imaging;
 using PictureMobver.Infrastructure.Sources;
+using PictureMobver.Infrastructure.Duplicates;
 using System.Collections.ObjectModel;
 using System.Runtime.InteropServices;
 using System.Threading.Channels;
@@ -37,6 +39,7 @@ public sealed partial class MainWindow : Window
     private readonly StreamImageCatalog _catalog;
     private readonly IImagePreviewProvider _previewProvider;
     private readonly FileSortService _sorter = new();
+    private readonly SqliteDuplicateIndexRepository _duplicateRepository = new();
     private readonly ObservableCollection<ImageFile> _images = [];
     private readonly List<SortDestination> _destinations = [];
     private readonly List<Button> _destinationButtons = [];
@@ -235,7 +238,47 @@ public sealed partial class MainWindow : Window
     private void OpenDuplicateFinderWindow()
     {
         var window = new DuplicateFinderWindow();
+        window.Closed += async (_, _) => await RefreshDuplicateHighlightsAsync();
         window.Show(this);
+    }
+
+    private async Task RefreshDuplicateHighlightsAsync()
+    {
+        try
+        {
+            var result = await _duplicateRepository.LoadLastCompletedScanAsync();
+            var labels = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            if (result is not null)
+            {
+                for (var index = 0; index < result.ExactGroups.Count; index++)
+                {
+                    var group = result.ExactGroups[index];
+                    var label = $"EXACT DUPLICATE · group {index + 1} · {group.Files.Count} files · recoverable {FormatByteCount(group.WastedBytes)}";
+                    foreach (var file in group.Files) labels[Path.GetFullPath(file.FullPath)] = label;
+                }
+                for (var index = 0; index < result.VisualGroups.Count; index++)
+                {
+                    var group = result.VisualGroups[index];
+                    var label = $"VISUAL MATCH · group {index + 1} · {group.Files.Count} files · recoverable {FormatByteCount(group.WastedBytes)}";
+                    foreach (var file in group.Files)
+                        labels.TryAdd(Path.GetFullPath(file.FullPath), label);
+                }
+            }
+
+            for (var index = 0; index < _images.Count; index++)
+            {
+                var image = _images[index];
+                labels.TryGetValue(Path.GetFullPath(image.FullPath), out var label);
+                if (!string.Equals(image.DuplicateLabel, label, StringComparison.Ordinal))
+                    _images[index] = image with { DuplicateLabel = label };
+            }
+            if (labels.Count > 0)
+                StatusLabel.Text = $"Duplicate highlights loaded · {labels.Count:N0} files · based on the last completed scan";
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
+        {
+            StatusLabel.Text = $"Could not load duplicate highlights: {ex.Message}";
+        }
     }
 
     private sealed record GallerySourceOption(string Id, string Name)
@@ -2069,6 +2112,7 @@ public sealed partial class MainWindow : Window
 
             StatusLabel.Text = $"Scan complete · {total:N0} images";
             QueueLabel.Text = $"{total:N0} images";
+            await RefreshDuplicateHighlightsAsync();
         }
         catch (OperationCanceledException) { StatusLabel.Text = "Scan cancelled"; }
         catch (Exception ex) { StatusLabel.Text = $"Scan failed: {ex.Message}"; }
