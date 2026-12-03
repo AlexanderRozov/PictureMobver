@@ -4,7 +4,9 @@ public sealed record ImageFile(string FullPath, long SizeBytes, DateTime LastMod
 {
     public string FileName => Path.GetFileName(FullPath);
     public string? DuplicateLabel { get; init; }
-    public bool HasDuplicates => !string.IsNullOrWhiteSpace(DuplicateLabel);
+    public bool HasDuplicates => DuplicateLabel?.StartsWith("EXACT DUPLICATE", StringComparison.Ordinal) == true || DuplicateLabel?.StartsWith("VISUAL MATCH", StringComparison.Ordinal) == true;
+    public bool IsUnique => DuplicateLabel?.StartsWith("UNIQUE", StringComparison.Ordinal) == true;
+    public bool HasDuplicateScanStatus => !string.IsNullOrWhiteSpace(DuplicateLabel);
 }
 public sealed record SortDestination(string Name, string DirectoryPath);
 public enum SortMode { Move, Copy }
