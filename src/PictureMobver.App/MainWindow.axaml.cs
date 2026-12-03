@@ -258,7 +258,6 @@ public sealed partial class MainWindow : Window
                 const text = article.querySelector('[data-testid="tweetText"]')?.innerText || '';
                 const mediaUrls = Array.from(article.querySelectorAll('[data-testid="tweetPhoto"] img'))
                     .filter(image => image.closest('article') === article)
-                    .filter(image => (image.naturalWidth || image.width) >= 80 && (image.naturalHeight || image.height) >= 80)
                     .map(image => image.currentSrc || image.src)
                     .filter(url => url && /^https:\/\/pbs\.twimg\.com\/media\//i.test(url));
                 const uniqueMedia = Array.from(new Set(mediaUrls));
