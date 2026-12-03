@@ -685,13 +685,18 @@ public sealed partial class MainWindow : Window
             // Keep the search-scoped token alive: the new gallery prefetch pipeline
             // must use the token created at search start, not an already-cancelled one.
             _galleryThumbnailItems = _galleryPosts.ToArray();
-            _galleryThumbnailNextIndex = 0;
+            _galleryThumbnailNextIndex = _galleryThumbnailsSuppressedForLargeResult
+                ? _galleryThumbnailItems.Count
+                : 0;
             _galleryThumbnailSettledCount = _galleryThumbnailItems.Count(
                 item => item.ThumbnailLoaded || item.ThumbnailFailed);
-            GalleryStatusLabel.Text = incompleteSources.Count == 0
+            var finalSearchStatus = incompleteSources.Count == 0
                 ? $"Loaded {_galleryPosts.Count:N0} results from {selectedProviders.Count} source(s)"
                 : $"Loaded {_galleryPosts.Count:N0} results, but some sources may be incomplete: {string.Join("; ", incompleteSources)}";
-            if (_galleryPosts.Count > 0)
+            GalleryStatusLabel.Text = _galleryThumbnailsSuppressedForLargeResult
+                ? $"{finalSearchStatus} · thumbnails disabled for large gallery"
+                : finalSearchStatus;
+            if (!_galleryThumbnailsSuppressedForLargeResult && _galleryPosts.Count > 0)
                 _ = LoadNextGalleryThumbnailBatchAsync();
         }
         catch (OperationCanceledException)
