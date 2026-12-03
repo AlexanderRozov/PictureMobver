@@ -226,11 +226,15 @@ public sealed class XWebViewGalleryProvider : IGallerySourceProvider, IDisposabl
         var extension = NormalizeExtension(post.FileExtension);
         var destination = Path.Combine(destinationDirectory, $"x_{post.Id}{extension}");
         if (File.Exists(destination))
+        {
+            XWebViewDiagnostics.Log($"FILE_ALREADY_EXISTS postId={post.Id} path={destination}");
             return destination;
+        }
 
         var temporary = destination + "." + Guid.NewGuid().ToString("N") + ".part";
         try
         {
+            XWebViewDiagnostics.Log($"DOWNLOAD_STARTED postId={post.Id} destination={destination}");
             if (!Uri.TryCreate(post.FileUrl, UriKind.Absolute, out var mediaUri))
                 throw new InvalidDataException($"X media URL is invalid for item #{post.Id}.");
 
@@ -249,7 +253,13 @@ public sealed class XWebViewGalleryProvider : IGallerySourceProvider, IDisposabl
 
             cancellationToken.ThrowIfCancellationRequested();
             File.Move(temporary, destination, overwrite: false);
+            XWebViewDiagnostics.Log($"FILE_SAVED postId={post.Id} bytes={new FileInfo(destination).Length} path={destination}");
             return destination;
+        }
+        catch (Exception ex)
+        {
+            XWebViewDiagnostics.Log($"DOWNLOAD_FAILED postId={post.Id}", ex);
+            throw;
         }
         finally
         {
