@@ -30,6 +30,7 @@ public sealed class XWebViewGalleryProvider : IGallerySourceProvider, IDisposabl
     private readonly List<long> _captureOrder = [];
     private readonly List<GalleryPost> _pendingDownloadPosts = [];
     private readonly HashSet<string> _seenTweetIds = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _tweetIdsWithImages = new(StringComparer.Ordinal);
 
     public XWebViewGalleryProvider()
     {
@@ -105,6 +106,7 @@ public sealed class XWebViewGalleryProvider : IGallerySourceProvider, IDisposabl
                     _postsById.Add(id, post);
                     _captureOrder.Add(id);
                     _pendingDownloadPosts.Add(post);
+                    _tweetIdsWithImages.Add(tweetId);
                     added++;
                 }
             }
@@ -125,6 +127,7 @@ public sealed class XWebViewGalleryProvider : IGallerySourceProvider, IDisposabl
 
     public int CapturedPostCount { get { lock (_sync) return _seenTweetIds.Count; } }
     public int CapturedImageCount { get { lock (_sync) return _postsById.Count; } }
+    public int PostsWithImagesCount { get { lock (_sync) return _tweetIdsWithImages.Count; } }
 
     public Task<GallerySearchPage> SearchAsync(
         GallerySearchRequest request,
