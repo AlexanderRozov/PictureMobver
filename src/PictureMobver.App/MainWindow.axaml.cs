@@ -439,18 +439,13 @@ public sealed partial class MainWindow : Window
                 if (pendingPosts.Count > 0 && !string.IsNullOrWhiteSpace(_galleryDestination))
                 {
                     queued = await _galleryQueue.EnqueueAsync(pendingPosts, _galleryDestination);
-                    await _galleryQueue.ProcessPendingAsync(_xProvider);
+                    XBrowserStatusLabel.Text = $"Batch found {pendingPosts.Count:N0} image(s) · {queued:N0} newly queued · downloading before next batch.";
+                    await ProcessXBatchDownloadsAsync();
                 }
 
                 Dispatcher.UIThread.Post(() =>
                 {
-                    var queueItems = _galleryQueue.Items.Where(item => item.SourceId == "x").ToArray();
-                    var completed = queueItems.Count(item => item.Status == GalleryDownloadStatus.Completed);
-                    var pending = queueItems.Count(item => item.Status == GalleryDownloadStatus.Pending);
-                    var downloading = queueItems.Count(item => item.Status == GalleryDownloadStatus.Downloading);
-                    var failed = queueItems.Count(item => item.Status == GalleryDownloadStatus.Failed);
-                    var unavailable = queueItems.Count(item => item.Status == GalleryDownloadStatus.Unavailable);
-                    XCaptureStatsLabel.Text = $"Posts: {_xProvider.CapturedPostCount:N0} · Posts with images: {_xProvider.PostsWithImagesCount:N0} · Images: {_xProvider.CapturedImageCount:N0} · Queue: {queueItems.Length:N0} · Pending: {pending:N0} · Downloading: {downloading:N0} · Downloaded: {completed:N0} · Failed: {failed:N0} · Unavailable: {unavailable:N0}";
+                    RefreshXCaptureStats();
                     XBrowserStatusLabel.Text = string.IsNullOrWhiteSpace(_galleryDestination)
                         ? $"Found {added:N0} new image(s). Choose a download folder to start downloads."
                         : $"Batch processed · {added:N0} new image(s) · {queued:N0} newly queued · waiting for next batch.";
@@ -496,22 +491,41 @@ public sealed partial class MainWindow : Window
             var pending = _xProvider.DrainPendingDownloadPosts();
             var queued = await _galleryQueue.EnqueueAsync(pending, _galleryDestination);
             if (pending.Count > 0)
-                await _galleryQueue.ProcessPendingAsync(_xProvider);
+                await ProcessXBatchDownloadsAsync();
             if (_xCollectionRunning)
                 await XBrowserWebView.InvokeScript("window.__pictureMobverContinue?.();");
-            var queueItems = _galleryQueue.Items.Where(item => item.SourceId == "x").ToArray();
-            var completed = queueItems.Count(item => item.Status == GalleryDownloadStatus.Completed);
-            var pendingCount = queueItems.Count(item => item.Status == GalleryDownloadStatus.Pending);
-            var downloading = queueItems.Count(item => item.Status == GalleryDownloadStatus.Downloading);
-            var failed = queueItems.Count(item => item.Status == GalleryDownloadStatus.Failed);
-            var unavailable = queueItems.Count(item => item.Status == GalleryDownloadStatus.Unavailable);
-            XCaptureStatsLabel.Text = $"Posts: {_xProvider.CapturedPostCount:N0} · Posts with images: {_xProvider.PostsWithImagesCount:N0} · Images: {_xProvider.CapturedImageCount:N0} · Queue: {queueItems.Length:N0} · Pending: {pendingCount:N0} · Downloading: {downloading:N0} · Downloaded: {completed:N0} · Failed: {failed:N0} · Unavailable: {unavailable:N0}";
+            RefreshXCaptureStats();
             if (queued > 0) XBrowserStatusLabel.Text = $"Added {queued:N0} previously discovered image(s) to the queue.";
         }
         catch (Exception ex) when (ex is IOException or InvalidOperationException)
         {
             XBrowserStatusLabel.Text = $"Could not enqueue previously discovered X media: {ex.Message}";
         }
+    }
+
+    private void RefreshXCaptureStats()
+    {
+        var queueItems = _galleryQueue.Items
+            .Where(item => item.SourceId.Equals("x", StringComparison.OrdinalIgnoreCase))
+            .ToArray();
+        var completed = queueItems.Count(item => item.Status == GalleryDownloadStatus.Completed);
+        var pending = queueItems.Count(item => item.Status == GalleryDownloadStatus.Pending);
+        var downloading = queueItems.Count(item => item.Status == GalleryDownloadStatus.Downloading);
+        var failed = queueItems.Count(item => item.Status == GalleryDownloadStatus.Failed);
+        var unavailable = queueItems.Count(item => item.Status == GalleryDownloadStatus.Unavailable);
+        XCaptureStatsLabel.Text = $"Posts: {_xProvider.CapturedPostCount:N0} · Posts with images: {_xProvider.PostsWithImagesCount:N0} · Images: {_xProvider.CapturedImageCount:N0} · Queue: {queueItems.Length:N0} · Pending: {pending:N0} · Downloading: {downloading:N0} · Downloaded: {completed:N0} · Failed: {failed:N0} · Unavailable: {unavailable:N0}";
+    }
+
+    private async Task ProcessXBatchDownloadsAsync()
+    {
+        var downloadTask = _galleryQueue.ProcessPendingAsync(_xProvider);
+        while (!downloadTask.IsCompleted)
+        {
+            RefreshXCaptureStats();
+            await Task.Delay(250);
+        }
+        await downloadTask;
+        RefreshXCaptureStats();
     }
 
     private void NavigateXBrowser()
