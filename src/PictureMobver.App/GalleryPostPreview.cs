@@ -33,7 +33,9 @@ public sealed class GalleryPostPreview : INotifyPropertyChanged, IDisposable
     public bool LocalFileIsSample { get; private set; }
     public bool HasLocalFile => !string.IsNullOrWhiteSpace(LocalFilePath);
     public string LocalFileLabel => LocalFileIsSample ? "LOCAL SAMPLE" : "LOCAL";
-    public string DisplayTitle => Post.DisplayTitle;
+    public string DisplayTitle => Post.SourceAuthor is { Length: > 0 } author
+        ? $"{author} · X post"
+        : Post.DisplayTitle;
     public string TagText => Post.TagText;
 
     public Bitmap? Thumbnail
@@ -127,6 +129,8 @@ public sealed class GalleryPostPreview : INotifyPropertyChanged, IDisposable
         GalleryDownloadState.Failed when !string.IsNullOrWhiteSpace(_downloadMessage) => $"{DisplayTitle}\nNot downloaded: {_downloadMessage}",
         GalleryDownloadState.ReducedQuality => $"{DisplayTitle}\nReduced quality: {_downloadMessage}",
         GalleryDownloadState.Done when !string.IsNullOrWhiteSpace(_downloadMessage) => $"{DisplayTitle}\n{_downloadMessage}",
+        _ when !string.IsNullOrWhiteSpace(Post.SourceText) =>
+            $"{DisplayTitle}\n{Post.SourceText}\n{Post.SourcePostUrl}",
         _ => DisplayTitle
     };
 
