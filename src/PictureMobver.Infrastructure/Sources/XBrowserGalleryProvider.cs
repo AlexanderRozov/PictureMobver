@@ -334,6 +334,11 @@ public sealed class XBrowserGalleryProvider : IGallerySourceProvider, IDisposabl
 
     private sealed class XBrowserSession : IDisposable
     {
+        private static readonly JsonSerializerOptions TweetJsonOptions = new()
+        {
+            PropertyNameCaseInsensitive = true
+        };
+
         private static readonly string CollectExpression = """
             (() => {
               const articles = [...document.querySelectorAll('article')]
@@ -405,7 +410,7 @@ public sealed class XBrowserGalleryProvider : IGallerySourceProvider, IDisposabl
                 {
                     foreach (var element in raw.EnumerateArray())
                     {
-                        var tweet = element.Deserialize<XTweet>();
+                        var tweet = element.Deserialize<XTweet>(TweetJsonOptions);
                         if (tweet is null || string.IsNullOrWhiteSpace(tweet.Id)) continue;
                         if (!tweets.TryAdd(tweet.Id, tweet)) continue;
                     }
@@ -414,7 +419,7 @@ public sealed class XBrowserGalleryProvider : IGallerySourceProvider, IDisposabl
                 if (tweets.Count >= maximumTweets) break;
                 var before = tweets.Count;
                 await EvaluateAsync(
-                    "(() => { const first = document.querySelector('article'); let scroller = document.scrollingElement || document.documentElement; for (let node = first?.parentElement; node && node !== document.body; node = node.parentElement) { const style = getComputedStyle(node); if ((style.overflowY === 'auto' || style.overflowY === 'scroll') && node.scrollHeight > node.clientHeight + 80) { scroller = node; break; } } const amount = Math.max(700, Math.floor((scroller === document.scrollingElement ? window.innerHeight : scroller.clientHeight) * 0.9)); if (scroller === document.scrollingElement) window.scrollBy({top:amount,left:0,behavior:'instant'}); else scroller.scrollTop += amount; })()",
+                    "(() => { const first = document.querySelector('article'); let scroller = document.scrollingElement || document.documentElement; for (let node = first?.parentElement; node && node !== document.body; node = node.parentElement) { const style = getComputedStyle(node); if ((style.overflowY === 'auto' || style.overflowY === 'scroll') && node.scrollHeight > node.clientHeight + 80) { scroller = node; break; } } const amount = Math.max(700, Math.floor((scroller === document.scrollingElement ? window.innerHeight : scroller.clientHeight) * 0.9)); if (scroller === document.scrollingElement) window.scrollBy({top:amount,left:0,behavior:'auto'}); else scroller.scrollTop += amount; })()",
                     cancellationToken);
                 await Task.Delay(900, cancellationToken);
 
@@ -575,7 +580,7 @@ public sealed class XBrowserGalleryProvider : IGallerySourceProvider, IDisposabl
                     method,
                     @params = parameters
                 });
-                await _socket.SendAsync(payload, WebSocketMessageType.Text, true, cancellationToken);
+                await _socket.SendAsync(payload.AsMemory(), WebSocketMessageType.Text, true, cancellationToken);
 
                 var buffer = new byte[32 * 1024];
                 while (true)
