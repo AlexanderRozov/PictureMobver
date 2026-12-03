@@ -159,9 +159,9 @@ public sealed partial class MainWindow
         {
             Title = "Gallery source settings",
             Width = 560,
-            Height = 330,
-            MinWidth = 500,
-            CanResize = false,
+            Height = 680,
+            MinWidth = 540,
+            CanResize = true,
             WindowStartupLocation = WindowStartupLocation.CenterOwner,
             Background = new Avalonia.Media.SolidColorBrush(Avalonia.Media.Color.Parse("#1C1F25")),
             Foreground = new Avalonia.Media.SolidColorBrush(Avalonia.Media.Color.Parse("#E8EAF0"))
@@ -190,6 +190,51 @@ public sealed partial class MainWindow
             FontSize = 10
         });
 
+        content.Children.Add(new TextBlock { Text = "DOWNLOAD EXTENSIONS", FontSize = 15, FontWeight = Avalonia.Media.FontWeight.Bold, Margin = new Avalonia.Thickness(0, 10, 0, 0) });
+        content.Children.Add(new TextBlock { Text = "Download is enabled only for checked extensions. Ignore takes priority if both are checked.", FontSize = 10, Foreground = new Avalonia.Media.SolidColorBrush(Avalonia.Media.Color.Parse("#9299A6")), TextWrapping = Avalonia.Media.TextWrapping.Wrap });
+        var extensionRows = new List<(string Extension, CheckBox Download, CheckBox Ignore)>();
+        var extensionPanel = new StackPanel { Spacing = 3 };
+        void AddExtensionRow(string extension)
+        {
+            extension = NormalizeExtension(extension);
+            if (extension.Length < 2 || extension.Length > 16 ||
+                extension.Skip(1).Any(ch => !char.IsLetterOrDigit(ch)) ||
+                extensionRows.Any(row => row.Extension.Equals(extension, StringComparison.OrdinalIgnoreCase)))
+                return;
+            var download = new CheckBox { Content = "Download", IsChecked = _downloadAllSettings.DownloadExtensions.Any(x => NormalizeExtension(x) == extension), MinWidth = 105 };
+            var ignore = new CheckBox { Content = "Ignore", IsChecked = _downloadAllSettings.IgnoredExtensions.Any(x => NormalizeExtension(x) == extension), MinWidth = 90 };
+            download.IsCheckedChanged += (_, _) => { if (download.IsChecked == true) ignore.IsChecked = false; };
+            ignore.IsCheckedChanged += (_, _) => { if (ignore.IsChecked == true) download.IsChecked = false; };
+            var row = new StackPanel { Orientation = Avalonia.Layout.Orientation.Horizontal, Spacing = 12 };
+            row.Children.Add(new TextBlock { Text = extension, Width = 90, VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center });
+            row.Children.Add(download);
+            row.Children.Add(ignore);
+            extensionPanel.Children.Add(row);
+            extensionRows.Add((extension, download, ignore));
+        }
+        foreach (var extension in _downloadAllSettings.DownloadExtensions.Concat(_downloadAllSettings.IgnoredExtensions)
+                     .Concat(new[] { ".jpg", ".jpeg", ".png", ".gif", ".webp", ".avif", ".bmp", ".tif", ".tiff" })
+                     .Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(x => x))
+            AddExtensionRow(extension);
+        var addExtensionRow = new StackPanel { Orientation = Avalonia.Layout.Orientation.Horizontal, Spacing = 8 };
+        var customExtension = new TextBox { Watermark = ".jxl or heic", Width = 150, MinHeight = 32 };
+        var addExtension = new Button { Content = "Add extension" };
+        addExtension.Click += (_, _) =>
+        {
+            var value = NormalizeExtension(customExtension.Text);
+            var before = extensionRows.Count;
+            AddExtensionRow(value);
+            if (extensionRows.Count > before)
+            {
+                customExtension.Text = string.Empty;
+                extensionPanel.Children.LastOrDefault()?.BringIntoView();
+            }
+        };
+        addExtensionRow.Children.Add(customExtension);
+        addExtensionRow.Children.Add(addExtension);
+        content.Children.Add(addExtensionRow);
+        content.Children.Add(new ScrollViewer { Content = extensionPanel, MaxHeight = 220, VerticalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto });
+
         var buttons = new StackPanel
         {
             Orientation = Avalonia.Layout.Orientation.Horizontal,
@@ -209,6 +254,8 @@ public sealed partial class MainWindow
         if (!await dialog.ShowDialog<bool>(this)) return;
         _downloadAllSettings.Rule34ApiKey = string.IsNullOrWhiteSpace(apiKey.Text) ? null : apiKey.Text.Trim();
         _downloadAllSettings.Rule34UserId = string.IsNullOrWhiteSpace(userId.Text) ? null : userId.Text.Trim();
+        _downloadAllSettings.DownloadExtensions = extensionRows.Where(row => row.Download.IsChecked == true).Select(row => row.Extension).ToList();
+        _downloadAllSettings.IgnoredExtensions = extensionRows.Where(row => row.Ignore.IsChecked == true).Select(row => row.Extension).ToList();
         _rule34Provider.SetCredentials(_downloadAllSettings.Rule34ApiKey, _downloadAllSettings.Rule34UserId);
         SaveDownloadAllSettings();
         GalleryStatusLabel.Text = _rule34Provider.HasCredentials
