@@ -376,6 +376,17 @@ public sealed partial class MainWindow
             return;
         }
 
+        if (_selectedGallerySourceIds.Contains("x") && GetSelectedGalleryProviders().Count > 1)
+        {
+            GalleryStatusLabel.Text = "Select X by itself; X profile URLs cannot be combined with booru tag searches.";
+            return;
+        }
+        if (_selectedGallerySourceIds.Contains("x") && string.IsNullOrWhiteSpace(GallerySearchBox.Text))
+        {
+            GalleryStatusLabel.Text = "For X, paste a profile URL or @handle into the Advanced query field.";
+            return;
+        }
+
         if (!await EnsureGalleryDestinationAsync()) return;
         await EnsureLocalGalleryFileIndexAsync(forceRefresh: true, reloadThumbnails: true);
 
