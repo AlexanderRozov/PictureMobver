@@ -243,46 +243,31 @@ public sealed partial class MainWindow : Window
 
     private const string XBrowserCaptureScript = """
         (() => {
-            const articles = Array.from(document.querySelectorAll('article'));
+            const seen = window.__pictureMobverSeenPosts || (window.__pictureMobverSeenPosts = new Set());
             const captured = [];
-            for (const article of articles) {
-                const statusAnchor = article.querySelector('a[href*="/status/"]');
-                const statusHref = statusAnchor?.getAttribute('href') || '';
+            for (const article of document.querySelectorAll('article')) {
+                const anchors = Array.from(article.querySelectorAll('a[href*="/status/"]'))
+                    .filter(anchor => anchor.closest('article') === article);
+                const statusHref = anchors[0]?.getAttribute('href') || '';
                 const statusMatch = statusHref.match(/\/status\/(\d+)/);
-                if (!statusMatch) continue;
+                if (!statusMatch || seen.has(statusMatch[1])) continue;
 
-                const userNode = article.querySelector('[data-testid="User-Name"]');
-                const userText = userNode?.innerText || '';
-                const handleMatch = userText.match(/@[A-Za-z0-9_]+/);
-                const author = handleMatch ? handleMatch[0] : '';
+                const isQuoted = !!article.parentElement?.closest('article');
+                const userText = article.querySelector('[data-testid="User-Name"]')?.innerText || '';
+                const author = userText.match(/@[A-Za-z0-9_]+/)?.[0] || '';
                 const text = article.querySelector('[data-testid="tweetText"]')?.innerText || '';
-                const mediaUrls = Array.from(article.querySelectorAll('img[src*="pbs.twimg.com/media/"]'))
+                const mediaUrls = Array.from(article.querySelectorAll('[data-testid="tweetPhoto"] img'))
                     .filter(image => image.closest('article') === article)
+                    .filter(image => (image.naturalWidth || image.width) >= 80 && (image.naturalHeight || image.height) >= 80)
                     .map(image => image.currentSrc || image.src)
-                    .filter(url => url && !url.includes('/profile_images/'));
-
+                    .filter(url => url && /^https:\/\/pbs\.twimg\.com\/media\//i.test(url));
                 const uniqueMedia = Array.from(new Set(mediaUrls));
-                if (uniqueMedia.length === 0) continue;
-
-                const postUrl = statusHref.startsWith('http')
-                    ? statusHref
-                    : 'https://x.com' + statusHref;
-
-                captured.push({
-                    tweetId: statusMatch[1],
-                    postUrl,
-                    author,
-                    text,
-                    mediaUrls: uniqueMedia
-                });
+                const postUrl = statusHref.startsWith('http') ? statusHref : 'https://x.com' + statusHref;
+                seen.add(statusMatch[1]);
+                captured.push({ tweetId: statusMatch[1], postUrl, author, text, isQuoted, mediaUrls: uniqueMedia });
             }
-
-            const payload = JSON.stringify(captured);
-            if (typeof window.invokeCSharpAction === 'function') {
-                window.invokeCSharpAction(payload);
-            } else if (window.chrome?.webview?.postMessage) {
-                window.chrome.webview.postMessage(payload);
-            }
+            if (captured.length && window.chrome?.webview?.postMessage)
+                window.chrome.webview.postMessage(JSON.stringify(captured));
         })();
         """;
 
@@ -309,16 +294,27 @@ public sealed partial class MainWindow : Window
                 : "X page navigation failed. Check the WebView2 Runtime and network connection.";
         };
 
-        XBrowserWebView.WebMessageReceived += (_, args) =>
+        XBrowserWebView.WebMessageReceived += async (_, args) =>
         {
             try
             {
-                var added = _xProvider.PublishCapturedPosts(args.Body);
+                var added = _xProvider.PublishCapturedPosts(args.Body, XIncludeQuotedCheckBox.IsChecked == true);
+                await _galleryQueueInitialization;
+                var queued = 0;
+                if (!string.IsNullOrWhiteSpace(_galleryDestination))
+                {
+                    var pending = _xProvider.DrainPendingDownloadPosts();
+                    queued = await _galleryQueue.EnqueueAsync(pending, _galleryDestination);
+                }
                 Dispatcher.UIThread.Post(() =>
                 {
-                    XBrowserStatusLabel.Text = added > 0
-                        ? $"Captured {added:N0} new media item(s). Select X / Twitter in Gallery Browser to search and queue them."
-                        : "No new media found in the visible posts. Scroll the X feed and capture again.";
+                    var queueItems = _galleryQueue.Items.Where(item => item.SourceId == "x").ToArray();
+                    var completed = queueItems.Count(item => item.Status == GalleryDownloadStatus.Completed);
+                    var remaining = queueItems.Count(item => item.Status is GalleryDownloadStatus.Pending or GalleryDownloadStatus.Downloading);
+                    XCaptureStatsLabel.Text = $"Posts: {_xProvider.CapturedPostCount:N0} · Images found: {_xProvider.CapturedImageCount:N0} · Queued: {queueItems.Length:N0} · Remaining: {remaining:N0} · Downloaded: {completed:N0}";
+                    XBrowserStatusLabel.Text = string.IsNullOrWhiteSpace(_galleryDestination)
+                        ? $"Found {added:N0} new image(s). Choose the download folder in Gallery Browser to enqueue them."
+                        : $"Found {added:N0} new image(s); added {queued:N0} to the download queue.";
                 });
             }
             catch (Exception ex) when (ex is JsonException or InvalidDataException)
@@ -337,6 +333,9 @@ public sealed partial class MainWindow : Window
             }
         };
         XBrowserCaptureButton.Click += async (_, _) => await CaptureXVisiblePostsAsync();
+        XBrowserStartButton.Click += async (_, _) => await StartXAutomaticCollectionAsync();
+        XBrowserStopButton.Click += async (_, _) => await StopXAutomaticCollectionAsync();
+        XScrollSpeedSlider.ValueChanged += (_, args) => XScrollSpeedLabel.Text = $"{args.NewValue:0.0} s";
     }
 
     private void NavigateXBrowser()
@@ -361,19 +360,37 @@ public sealed partial class MainWindow : Window
     {
         try
         {
-            if (XBrowserWebView.Source is null)
-            {
-                XBrowserStatusLabel.Text = "Open X first.";
-                return;
-            }
-
+            if (XBrowserWebView.Source is null) { XBrowserStatusLabel.Text = "Open X first."; return; }
             await XBrowserWebView.InvokeScript(XBrowserCaptureScript);
-            XBrowserStatusLabel.Text = "Reading visible posts…";
+            XBrowserStatusLabel.Text = "Collecting newly visible posts…";
         }
-        catch (Exception ex)
+        catch (Exception ex) { XBrowserStatusLabel.Text = $"X capture failed: {ex.Message}"; }
+    }
+
+    private async Task StartXAutomaticCollectionAsync()
+    {
+        try
         {
-            XBrowserStatusLabel.Text = $"X capture failed: {ex.Message}";
+            if (XBrowserWebView.Source is null) { XBrowserStatusLabel.Text = "Open X first."; return; }
+            await XBrowserWebView.InvokeScript("window.__pictureMobverStop?.();");
+            await XBrowserWebView.InvokeScript(XBrowserCaptureScript);
+            var interval = Math.Clamp((int)(XScrollSpeedSlider.Value * 1000), 500, 5000);
+            var script = $"window.__pictureMobverTimer = setInterval(() => {{ {XBrowserCaptureScript} window.scrollBy(0, Math.round(window.innerHeight * 0.65)); }}, {interval});";
+            await XBrowserWebView.InvokeScript(script);
+            XBrowserStartButton.IsEnabled = false;
+            XBrowserStopButton.IsEnabled = true;
+            XBrowserStatusLabel.Text = $"Automatic collection running · scroll interval {interval / 1000d:0.0}s";
         }
+        catch (Exception ex) { XBrowserStatusLabel.Text = $"Could not start automatic collection: {ex.Message}"; }
+    }
+
+    private async Task StopXAutomaticCollectionAsync()
+    {
+        try { await XBrowserWebView.InvokeScript("clearInterval(window.__pictureMobverTimer); window.__pictureMobverTimer = null;"); }
+        catch (Exception ex) { XBrowserStatusLabel.Text = $"Could not stop collection: {ex.Message}"; }
+        XBrowserStartButton.IsEnabled = true;
+        XBrowserStopButton.IsEnabled = false;
+        XBrowserStatusLabel.Text = "Automatic collection stopped. Captured images remain in the queue.";
     }
 
     private void OpenDuplicateFinderWindow()
