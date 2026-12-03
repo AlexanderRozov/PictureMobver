@@ -474,7 +474,8 @@ public sealed class XBrowserGalleryProvider : IGallerySourceProvider, IDisposabl
 
                 var start = new ProcessStartInfo(executable) { UseShellExecute = false };
                 start.ArgumentList.Add("--remote-debugging-port=0");
-                start.ArgumentList.Add("--remote-allow-origins=*");
+                start.ArgumentList.Add("--remote-debugging-address=127.0.0.1");
+                start.ArgumentList.Add("--remote-allow-origins=http://localhost");
                 start.ArgumentList.Add("--user-data-dir=" + profileDirectory);
                 start.ArgumentList.Add("--no-first-run");
                 start.ArgumentList.Add("--no-default-browser-check");
