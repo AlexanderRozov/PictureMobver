@@ -470,7 +470,7 @@ public sealed partial class MainWindow : Window
                             windowFirstPage ??= page;
                             lastPage = page;
 
-                            if (!_galleryThumbnailsSuppressedForLargeResult && ReferenceEquals(windowFirstPage, page))
+                            if (!_galleryThumbnailsSuppressedForLargeResult && windowFirstPage.Page == page.Page && page.Page == 1)
                             {
                                 var estimatedTotal = estimatedCountAcrossWindows;
                                 if (page.TotalCount is long totalCount)
