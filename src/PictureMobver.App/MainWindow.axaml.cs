@@ -201,7 +201,7 @@ public sealed partial class MainWindow : Window
             }
         };
         GallerySearchBox.KeyDown += async (_, e) => { if (e.Key == Key.Enter) { e.Handled = true; await SearchGalleryAsync(true); } };
-        GalleryDestinationButton.Click += async (_, _) => await ChooseGalleryDestinationAsync();
+        GalleryDestinationButton.Click += async (_, _) => { await ChooseGalleryDestinationAsync(); await QueuePendingXMediaAsync(); };
         SettingsButton2.Click += async (_, _) => await ShowGallerySettingsAsync();
         GalleryDownloadCurrentButton.Click += async (_, _) => await EnqueueSelectedGalleryPostAsync();
         GalleryDownloadAllButton.Click += async (_, _) => await EnqueueGalleryResultsAsync();
@@ -310,7 +310,7 @@ public sealed partial class MainWindow : Window
                     var queueItems = _galleryQueue.Items.Where(item => item.SourceId == "x").ToArray();
                     var completed = queueItems.Count(item => item.Status == GalleryDownloadStatus.Completed);
                     var remaining = queueItems.Count(item => item.Status is GalleryDownloadStatus.Pending or GalleryDownloadStatus.Downloading);
-                    XCaptureStatsLabel.Text = $"Posts: {_xProvider.CapturedPostCount:N0} · Images found: {_xProvider.CapturedImageCount:N0} · Queued: {queueItems.Length:N0} · Remaining: {remaining:N0} · Downloaded: {completed:N0}";
+                    XCaptureStatsLabel.Text = $"Posts: {_xProvider.CapturedPostCount:N0} · Images found: {_xProvider.CapturedImageCount:N0} · Queued: {queueItems.Length:N0} · Remaining in queue: {remaining:N0} · Downloaded: {completed:N0}";
                     XBrowserStatusLabel.Text = string.IsNullOrWhiteSpace(_galleryDestination)
                         ? $"Found {added:N0} new image(s). Choose the download folder in Gallery Browser to enqueue them."
                         : $"Found {added:N0} new image(s); added {queued:N0} to the download queue.";
@@ -335,6 +335,26 @@ public sealed partial class MainWindow : Window
         XBrowserStartButton.Click += async (_, _) => await StartXAutomaticCollectionAsync();
         XBrowserStopButton.Click += async (_, _) => await StopXAutomaticCollectionAsync();
         XScrollSpeedSlider.ValueChanged += (_, args) => XScrollSpeedLabel.Text = $"{args.NewValue:0.0} s";
+    }
+
+    private async Task QueuePendingXMediaAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_galleryDestination)) return;
+        try
+        {
+            await _galleryQueueInitialization;
+            var pending = _xProvider.DrainPendingDownloadPosts();
+            var queued = await _galleryQueue.EnqueueAsync(pending, _galleryDestination);
+            var queueItems = _galleryQueue.Items.Where(item => item.SourceId == "x").ToArray();
+            var completed = queueItems.Count(item => item.Status == GalleryDownloadStatus.Completed);
+            var remaining = queueItems.Count(item => item.Status is GalleryDownloadStatus.Pending or GalleryDownloadStatus.Downloading);
+            XCaptureStatsLabel.Text = $"Posts: {_xProvider.CapturedPostCount:N0} · Images found: {_xProvider.CapturedImageCount:N0} · Queued: {queueItems.Length:N0} · Remaining in queue: {remaining:N0} · Downloaded: {completed:N0}";
+            if (queued > 0) XBrowserStatusLabel.Text = $"Added {queued:N0} previously discovered image(s) to the queue.";
+        }
+        catch (Exception ex) when (ex is IOException or InvalidOperationException)
+        {
+            XBrowserStatusLabel.Text = $"Could not enqueue previously discovered X media: {ex.Message}";
+        }
     }
 
     private void NavigateXBrowser()
