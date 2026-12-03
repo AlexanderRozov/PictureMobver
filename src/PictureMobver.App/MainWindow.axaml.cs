@@ -24,6 +24,7 @@ using PictureMobver.Infrastructure.Duplicates;
 using System.Collections.ObjectModel;
 using System.Runtime.InteropServices;
 using System.Threading.Channels;
+using System.Text.Json;
 
 namespace PictureMobver.App;
 
