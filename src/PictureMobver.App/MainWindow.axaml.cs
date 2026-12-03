@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform;
@@ -240,6 +241,31 @@ public sealed partial class MainWindow : Window
         var window = new DuplicateFinderWindow();
         window.Closed += async (_, _) => await RefreshDuplicateHighlightsAsync();
         window.Show(this);
+    }
+
+    private async void ReviewDuplicateGroup_Click(object? sender, RoutedEventArgs e)
+    {
+        if (sender is not Control control || control.DataContext is not ImageFile image)
+            return;
+        try
+        {
+            var result = await _duplicateRepository.LoadLastCompletedScanAsync();
+            var fullPath = Path.GetFullPath(image.FullPath);
+            var group = result?.ExactGroups.Concat(result.VisualGroups).FirstOrDefault(candidate =>
+                candidate.Files.Any(file => Path.GetFullPath(file.FullPath).Equals(fullPath, StringComparison.OrdinalIgnoreCase)));
+            if (group is null)
+            {
+                StatusLabel.Text = "Duplicate group is no longer present in the last completed scan. Run Find duplicates again.";
+                await RefreshDuplicateHighlightsAsync();
+                return;
+            }
+            await new DuplicateReviewWindow(group, _duplicateRepository).ShowDialog(this);
+            await RefreshDuplicateHighlightsAsync();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
+        {
+            StatusLabel.Text = $"Could not open duplicate review: {ex.Message}";
+        }
     }
 
     private async Task RefreshDuplicateHighlightsAsync()
