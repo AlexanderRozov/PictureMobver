@@ -59,6 +59,7 @@ public sealed partial class MainWindow : Window
     private readonly DanbooruGalleryProvider _danbooruProvider = new();
     private readonly GelbooruGalleryProvider _gelbooruProvider = new();
     private readonly E621GalleryProvider _e621Provider = new();
+    private readonly XWebViewGalleryProvider _xProvider = new();
     private readonly YandereGalleryProvider _yandereProvider = new();
     private readonly Rule34GalleryProvider _rule34Provider = new();
     private readonly EHentaiGalleryProvider _ehentaiProvider = new();
@@ -104,6 +105,7 @@ public sealed partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        ConfigureXBrowser();
         Closing += (_, e) =>
         {
             if (_allowClose) return;
@@ -112,7 +114,7 @@ public sealed partial class MainWindow : Window
         };
         _catalog = new StreamImageCatalog(new ImageSourceProviderRegistry([_sourceProvider]));
         _galleryProviders = new GallerySourceProviderRegistry([
-            _danbooruProvider, _gelbooruProvider, _e621Provider, _yandereProvider, _rule34Provider, _ehentaiProvider
+            _danbooruProvider, _gelbooruProvider, _e621Provider, _yandereProvider, _rule34Provider, _ehentaiProvider, _xProvider
         ]);
         var sourceOptions = _galleryProviders.Providers
             .Select(provider => new GallerySourceOption(provider.SourceId, provider.DisplayName))
@@ -236,6 +238,141 @@ public sealed partial class MainWindow : Window
         UpdateControls();
         LoadDownloadAllSettings();
         _ = EnsureLocalGalleryFileIndexAsync();
+    }
+
+    private const string XBrowserCaptureScript = """
+        (() => {
+            const articles = Array.from(document.querySelectorAll('article'));
+            const captured = [];
+            for (const article of articles) {
+                const statusAnchor = article.querySelector('a[href*="/status/"]');
+                const statusHref = statusAnchor?.getAttribute('href') || '';
+                const statusMatch = statusHref.match(/\/status\/(\d+)/);
+                if (!statusMatch) continue;
+
+                const userNode = article.querySelector('[data-testid="User-Name"]');
+                const userText = userNode?.innerText || '';
+                const handleMatch = userText.match(/@[A-Za-z0-9_]+/);
+                const author = handleMatch ? handleMatch[0] : '';
+                const text = article.querySelector('[data-testid="tweetText"]')?.innerText || '';
+                const mediaUrls = Array.from(article.querySelectorAll('img[src*="pbs.twimg.com/media/"]'))
+                    .filter(image => image.closest('article') === article)
+                    .map(image => image.currentSrc || image.src)
+                    .filter(url => url && !url.includes('/profile_images/'));
+
+                const uniqueMedia = Array.from(new Set(mediaUrls));
+                if (uniqueMedia.length === 0) continue;
+
+                const postUrl = statusHref.startsWith('http')
+                    ? statusHref
+                    : 'https://x.com' + statusHref;
+
+                captured.push({
+                    tweetId: statusMatch[1],
+                    postUrl,
+                    author,
+                    text,
+                    mediaUrls: uniqueMedia
+                });
+            }
+
+            const payload = JSON.stringify(captured);
+            if (typeof window.invokeCSharpAction === 'function') {
+                window.invokeCSharpAction(payload);
+            } else if (window.chrome?.webview?.postMessage) {
+                window.chrome.webview.postMessage(payload);
+            }
+        })();
+        """;
+
+    private void ConfigureXBrowser()
+    {
+        XBrowserWebView.EnvironmentRequested += (_, args) =>
+        {
+            args.EnableDevTools = true;
+            if (args is WindowsWebView2EnvironmentRequestedEventArgs webView2)
+            {
+                webView2.ProfileName = "PictureMobverX";
+                webView2.UserDataFolder = Path.Combine(
+                    Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                    "PictureMobver",
+                    "XWebView2");
+                webView2.Language = "en-US";
+            }
+        };
+
+        XBrowserWebView.NavigationCompleted += (_, args) =>
+        {
+            XBrowserStatusLabel.Text = args.IsSuccess
+                ? "X page loaded. Sign in if needed, scroll the feed, then capture visible posts."
+                : "X page navigation failed. Check the WebView2 Runtime and network connection.";
+        };
+
+        XBrowserWebView.WebMessageReceived += (_, args) =>
+        {
+            try
+            {
+                var added = _xProvider.PublishCapturedPosts(args.Body);
+                Dispatcher.UIThread.Post(() =>
+                {
+                    XBrowserStatusLabel.Text = added > 0
+                        ? $"Captured {added:N0} new media item(s). Select X / Twitter in Gallery Browser to search and queue them."
+                        : "No new media found in the visible posts. Scroll the X feed and capture again.";
+                });
+            }
+            catch (Exception ex) when (ex is JsonException or InvalidDataException)
+            {
+                Dispatcher.UIThread.Post(() => XBrowserStatusLabel.Text = $"Could not read X capture data: {ex.Message}");
+            }
+        };
+
+        XBrowserOpenButton.Click += (_, _) => NavigateXBrowser();
+        XBrowserAddressBox.KeyDown += (_, args) =>
+        {
+            if (args.Key == Key.Enter)
+            {
+                args.Handled = true;
+                NavigateXBrowser();
+            }
+        };
+        XBrowserCaptureButton.Click += async (_, _) => await CaptureXVisiblePostsAsync();
+    }
+
+    private void NavigateXBrowser()
+    {
+        var value = XBrowserAddressBox.Text?.Trim();
+        if (!Uri.TryCreate(value, UriKind.Absolute, out var uri) ||
+            uri.Scheme != Uri.UriSchemeHttps ||
+            !(uri.Host.Equals("x.com", StringComparison.OrdinalIgnoreCase) ||
+              uri.Host.EndsWith(".x.com", StringComparison.OrdinalIgnoreCase) ||
+              uri.Host.Equals("twitter.com", StringComparison.OrdinalIgnoreCase) ||
+              uri.Host.EndsWith(".twitter.com", StringComparison.OrdinalIgnoreCase)))
+        {
+            XBrowserStatusLabel.Text = "Only HTTPS pages on x.com or twitter.com are allowed.";
+            return;
+        }
+
+        XBrowserWebView.Source = uri;
+        XBrowserStatusLabel.Text = $"Opening {uri.Host}…";
+    }
+
+    private async Task CaptureXVisiblePostsAsync()
+    {
+        try
+        {
+            if (XBrowserWebView.Source is null)
+            {
+                XBrowserStatusLabel.Text = "Open X first.";
+                return;
+            }
+
+            await XBrowserWebView.InvokeScript(XBrowserCaptureScript);
+            XBrowserStatusLabel.Text = "Reading visible posts…";
+        }
+        catch (Exception ex)
+        {
+            XBrowserStatusLabel.Text = $"X capture failed: {ex.Message}";
+        }
     }
 
     private void OpenDuplicateFinderWindow()
@@ -2484,6 +2621,7 @@ public sealed partial class MainWindow : Window
         _yandereProvider.Dispose();
         _rule34Provider.Dispose();
         _ehentaiProvider.Dispose();
+        _xProvider.Dispose();
         _bitmap?.Dispose();
         base.OnClosed(e);
     }
