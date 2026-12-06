@@ -16,10 +16,8 @@ public sealed class EHentaiGalleryProviderTests
             var url = request.RequestUri!;
             requested.Add(url.AbsoluteUri);
             var html = url.Query.Contains("page=2", StringComparison.Ordinal)
-                ? """
-                  <table><tr><td><a href="/g/123/token/"><div class="glink">Fixture Gallery</div></a></td></tr></table>
-                  """
-                : """<a id="unext" href="/?page=2">Next</a>""";
+                ? "<table><tr><td><a href=\"/g/123/token/\"><div class=\"glink\">Fixture Gallery</div></a></td></tr></table>"
+                : "<a id=\"unext\" href=\"/?page=2\">Next</a>";
             return new HttpResponseMessage(HttpStatusCode.OK)
             {
                 Content = new StringContent(html, Encoding.UTF8, "text/html")
@@ -33,6 +31,21 @@ public sealed class EHentaiGalleryProviderTests
         Assert.Equal(123, gallery.Id);
         Assert.Equal("Fixture Gallery", gallery.Tags[0]);
         Assert.True(requested.Any(url => url.Contains("page=2", StringComparison.Ordinal)));
+    }
+
+    [Fact]
+    public async Task Search_rejects_509_bandwidth_placeholder_page()
+    {
+        using var client = new HttpClient(new StubHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent("<html>509 Bandwidth Limit Exceeded</html>", Encoding.UTF8, "text/html")
+        }));
+        using var provider = new EHentaiGalleryProvider(client);
+
+        var error = await Assert.ThrowsAsync<PictureMobver.Application.Gallery.GalleryHttpException>(
+            () => provider.SearchAsync(new GallerySearchRequest("fixture", Page: 1)));
+
+        Assert.Equal(509, (int)error.StatusCode!.Value);
     }
 
     [Fact]

@@ -84,7 +84,7 @@ public static class DownloadFailureClassifier
         var category = status switch
         {
             404 or 410 => DownloadFailureCategory.Missing,
-            429 => DownloadFailureCategory.RateLimited,
+            429 or 509 => DownloadFailureCategory.RateLimited,
             408 or 425 or >= 500 => DownloadFailureCategory.Transient,
             _ => DownloadFailureCategory.Rejected
         };

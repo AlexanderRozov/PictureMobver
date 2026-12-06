@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using PictureMobver.Application.Gallery;
 using PictureMobver.Core.Abstractions;
 using PictureMobver.Core.Models;
 using PictureMobver.Infrastructure.Downloads;
@@ -87,6 +88,22 @@ public sealed class EHentaiGalleryProvider(HttpClient? client = null)
         request.Headers.TryAddWithoutValidation("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8");
     }
 
+    private async Task<string> GetEHtmlAsync(string url, CancellationToken cancellationToken)
+    {
+        var html = await GetTextAsync(url, cancellationToken);
+        var normalized = System.Net.WebUtility.HtmlDecode(html);
+        if (normalized.Contains("509 bandwidth limit", StringComparison.OrdinalIgnoreCase) ||
+            normalized.Contains("bandwidth limit exceeded", StringComparison.OrdinalIgnoreCase) ||
+            normalized.Contains("exceeded your bandwidth", StringComparison.OrdinalIgnoreCase) ||
+            normalized.Contains("temporarily unavailable due to bandwidth", StringComparison.OrdinalIgnoreCase))
+        {
+            throw new GalleryHttpException(
+                "E-Hentai returned its 509 bandwidth/quota page instead of gallery content.",
+                (HttpStatusCode)509);
+        }
+        return html;
+    }
+
     private Uri ResolveSitePage(string value)
     {
         var uri = new Uri(BaseUri, value);
@@ -116,7 +133,7 @@ public sealed class EHentaiGalleryProvider(HttpClient? client = null)
             if (pageUrls.TryGetValue(currentPage, out var cachedUrl))
                 currentUrl = cachedUrl;
 
-            html = await GetTextAsync(currentUrl, cancellationToken);
+            html = await GetEHtmlAsync(currentUrl, cancellationToken);
             if (currentPage == page)
                 break;
 
