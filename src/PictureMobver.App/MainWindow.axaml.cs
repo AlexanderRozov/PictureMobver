@@ -32,7 +32,8 @@ public sealed partial class MainWindow : Window
     private const int ScanBatchSize = 128;
     private const int MaxGalleryPreviewItems = 100;
     private const int GalleryThumbnailConcurrency = 8;
-    private const int GalleryThumbnailBatchSize = 80;
+    private const int GalleryThumbnailBatchSize = 32;
+    private const int LargeGalleryThumbnailThreshold = 10_000;
     private const int GallerySearchPageConcurrency = 4;
     private const int GallerySearchSafetyPageLimit = 2_500;
     private const int GalleryPreviewMaxAttempts = 3;
@@ -92,6 +93,7 @@ public sealed partial class MainWindow : Window
     private int _galleryThumbnailGeneration;
     private bool _galleryThumbnailBatchLoading;
     private bool _galleryThumbnailRestoreLoading;
+    private bool _galleryThumbnailsSuppressedForLargeResult;
     private bool _isSyncingGallerySelection;
     private readonly HashSet<GalleryPostPreview> _galleryThumbnailViewportPrioritySeen = [];
     private CancellationTokenSource? _galleryTagSuggestionCancellation;
@@ -370,6 +372,7 @@ public sealed partial class MainWindow : Window
         _galleryThumbnailGeneration++;
         _galleryThumbnailBatchLoading = false;
         _galleryThumbnailRestoreLoading = false;
+        _galleryThumbnailsSuppressedForLargeResult = false;
         _galleryThumbnailItems = [];
         _galleryThumbnailNextIndex = 0;
         _galleryThumbnailViewportPrioritySeen.Clear();
@@ -466,6 +469,20 @@ public sealed partial class MainWindow : Window
                             summaryMetadataPage ??= page;
                             windowFirstPage ??= page;
                             lastPage = page;
+
+                            if (!_galleryThumbnailsSuppressedForLargeResult && windowFirstPage.Page == page.Page && page.Page == 1)
+                            {
+                                var estimatedTotal = estimatedCountAcrossWindows;
+                                if (page.TotalCount is long totalCount)
+                                    estimatedTotal += totalCount;
+                                else if (page.TotalPages is int totalPages)
+                                    estimatedTotal += (long)totalPages * batchSize;
+
+                                if (estimatedTotal > LargeGalleryThumbnailThreshold ||
+                                    _galleryPosts.Count + page.Posts.Count > LargeGalleryThumbnailThreshold)
+                                    SuppressGalleryThumbnailsForLargeResult(
+                                        Math.Max(estimatedTotal, _galleryPosts.Count + page.Posts.Count));
+                            }
 
                             foreach (var post in page.Posts)
                             {
@@ -668,13 +685,18 @@ public sealed partial class MainWindow : Window
             // Keep the search-scoped token alive: the new gallery prefetch pipeline
             // must use the token created at search start, not an already-cancelled one.
             _galleryThumbnailItems = _galleryPosts.ToArray();
-            _galleryThumbnailNextIndex = 0;
+            _galleryThumbnailNextIndex = _galleryThumbnailsSuppressedForLargeResult
+                ? _galleryThumbnailItems.Count
+                : 0;
             _galleryThumbnailSettledCount = _galleryThumbnailItems.Count(
                 item => item.ThumbnailLoaded || item.ThumbnailFailed);
-            GalleryStatusLabel.Text = incompleteSources.Count == 0
+            var finalSearchStatus = incompleteSources.Count == 0
                 ? $"Loaded {_galleryPosts.Count:N0} results from {selectedProviders.Count} source(s)"
                 : $"Loaded {_galleryPosts.Count:N0} results, but some sources may be incomplete: {string.Join("; ", incompleteSources)}";
-            if (_galleryPosts.Count > 0)
+            GalleryStatusLabel.Text = _galleryThumbnailsSuppressedForLargeResult
+                ? $"{finalSearchStatus} · thumbnails disabled for large gallery"
+                : finalSearchStatus;
+            if (!_galleryThumbnailsSuppressedForLargeResult && _galleryPosts.Count > 0)
                 _ = LoadNextGalleryThumbnailBatchAsync();
         }
         catch (OperationCanceledException)
@@ -872,9 +894,24 @@ public sealed partial class MainWindow : Window
             : _galleryThumbnailItems.Skip(firstIndex).Take(itemCount).ToArray();
     }
 
+    private void SuppressGalleryThumbnailsForLargeResult(long estimatedTotal)
+    {
+        if (_galleryThumbnailsSuppressedForLargeResult)
+            return;
+
+        _galleryThumbnailsSuppressedForLargeResult = true;
+        _galleryThumbnailNextIndex = _galleryThumbnailItems.Count;
+        _galleryThumbnailsCancellation?.Cancel();
+        _galleryThumbnailBitmapCache.Clear();
+        GalleryStatusLabel.Text =
+            $"Large result set (~{estimatedTotal:N0}+) · thumbnail downloads disabled to reduce disk/network I/O";
+        GallerySearchProgressBar.IsVisible = false;
+    }
+
     private async Task RestoreVisibleGalleryThumbnailWindowAsync()
     {
-        if (_galleryThumbnailRestoreLoading || _galleryThumbnailBatchLoading ||
+        if (_galleryThumbnailsSuppressedForLargeResult ||
+            _galleryThumbnailRestoreLoading || _galleryThumbnailBatchLoading ||
             _galleryResultsScrollViewer is null || _galleryThumbnailItems.Count == 0)
             return;
 
@@ -903,7 +940,8 @@ public sealed partial class MainWindow : Window
 
     private async Task LoadNextGalleryThumbnailBatchAsync()
     {
-        if (_galleryThumbnailBatchLoading || _galleryThumbnailRestoreLoading ||
+        if (_galleryThumbnailsSuppressedForLargeResult ||
+            _galleryThumbnailBatchLoading || _galleryThumbnailRestoreLoading ||
             _galleryThumbnailNextIndex >= _galleryThumbnailItems.Count)
             return;
 
@@ -995,6 +1033,9 @@ public sealed partial class MainWindow : Window
         IReadOnlyList<GalleryPostPreview> posts,
         CancellationToken token)
     {
+        if (_galleryThumbnailsSuppressedForLargeResult)
+            return;
+
         // All batches and viewport restoration share the gallery-scoped token.
         // Starting a visible-window restore must not cancel the background pipeline.
         // Count settled items across the entire gallery, not just this batch or
@@ -1132,11 +1173,10 @@ public sealed partial class MainWindow : Window
         byte[]? imageBytes = null;
         Exception? lastThumbnailError = null;
         var sourceId = item.Post.SourceId;
-        var thumbnailCandidates = new[] { item.Post.PreviewUrl, item.Post.FileUrl }
+        // Never fall back to FileUrl for a thumbnail: it can be the full-size original.
+        // The full-size URL is reserved for the image viewer and the download pipeline.
+        var thumbnailCandidates = new[] { item.Post.PreviewUrl }
             .Where(url => !string.IsNullOrWhiteSpace(url))
-            // E-Hentai posts are galleries: FileUrl/PreviewUrl may be an HTML page, not an image.
-            .Where(url => !(item.Post.FileExtension.Equals(".html", StringComparison.OrdinalIgnoreCase) &&
-                            string.Equals(url, item.Post.FileUrl, StringComparison.OrdinalIgnoreCase)))
             .Distinct(StringComparer.OrdinalIgnoreCase);
 
         foreach (var candidateUrl in thumbnailCandidates)
