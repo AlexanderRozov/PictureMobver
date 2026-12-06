@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Net;
 using PictureMobver.Application.Gallery;
 using PictureMobver.Core.Abstractions;
 using PictureMobver.Core.Models;
@@ -251,7 +252,7 @@ public sealed class EHentaiGalleryProvider(HttpClient? client = null)
             if (!_viewerGalleryCache.TryGetValue(key, out var cache))
             {
                 var galleryUrl = ResolveSitePage(post.FileUrl).AbsoluteUri;
-                var html = await GetTextAsync(galleryUrl, cancellationToken);
+                var html = await GetEHtmlAsync(galleryUrl, cancellationToken);
                 var countMatch = System.Text.RegularExpressions.Regex.Match(
                     html, @">(?<count>[0-9,]+) pages?</",
                     System.Text.RegularExpressions.RegexOptions.IgnoreCase);
@@ -273,7 +274,7 @@ public sealed class EHentaiGalleryProvider(HttpClient? client = null)
                    cache.NextGalleryPageUrl is { } nextUrl)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                var html = await GetTextAsync(nextUrl, cancellationToken);
+                var html = await GetEHtmlAsync(nextUrl, cancellationToken);
                 AppendViewerImagePages(cache, html);
                 var next = GetNextGalleryPageUrl(html);
                 cache.NextGalleryPageUrl = next;
@@ -326,7 +327,7 @@ public sealed class EHentaiGalleryProvider(HttpClient? client = null)
     /// <summary>Opens an E-Hentai image page (/s/...) and returns the URL of the full image on it.</summary>
     private async Task<Uri> ResolveImageUriAsync(string imagePageUrl, CancellationToken cancellationToken)
     {
-        var imageHtml = await GetTextAsync(imagePageUrl, cancellationToken);
+        var imageHtml = await GetEHtmlAsync(imagePageUrl, cancellationToken);
         var sourceMatch = System.Text.RegularExpressions.Regex.Match(imageHtml,
             "<img[^>]+id=\"img\"[^>]+src=\"(?<url>[^\"]+)\"|<img[^>]+src=\"(?<url2>[^\"]+)\"[^>]+id=\"img\"",
             System.Text.RegularExpressions.RegexOptions.IgnoreCase);
@@ -352,7 +353,7 @@ public sealed class EHentaiGalleryProvider(HttpClient? client = null)
                 new FileInfo(path).Length > 0);
         if (existing is not null) return existing;
 
-        var galleryHtml = await GetTextAsync(ResolveSitePage(post.FileUrl).AbsoluteUri, cancellationToken);
+        var galleryHtml = await GetEHtmlAsync(ResolveSitePage(post.FileUrl).AbsoluteUri, cancellationToken);
         var firstImagePage = System.Text.RegularExpressions.Regex.Match(
             galleryHtml, "href=\"(?<url>(?:(?:https?:)?//[^\"]+)?/s/[^\"]+)\"",
             System.Text.RegularExpressions.RegexOptions.IgnoreCase);
@@ -394,7 +395,7 @@ public sealed class EHentaiGalleryProvider(HttpClient? client = null)
         var galleryDirectory = Path.Combine(destinationDirectory, $"e-hentai_{post.Id}");
         Directory.CreateDirectory(galleryDirectory);
         var galleryUrl = ResolveSitePage(post.FileUrl).AbsoluteUri;
-        var pageHtml = await GetTextAsync(galleryUrl, cancellationToken);
+        var pageHtml = await GetEHtmlAsync(galleryUrl, cancellationToken);
         var countMatch = System.Text.RegularExpressions.Regex.Match(
             pageHtml, @">(?<count>[0-9,]+) pages?</",
             System.Text.RegularExpressions.RegexOptions.IgnoreCase);
@@ -523,7 +524,7 @@ public sealed class EHentaiGalleryProvider(HttpClient? client = null)
             if (seenGalleryPages.Contains(nextUrl))
                 throw new InvalidDataException("E-Hentai gallery pagination loop detected.");
 
-            pageHtml = await GetTextAsync(nextUrl, cancellationToken);
+            pageHtml = await GetEHtmlAsync(nextUrl, cancellationToken);
             galleryUrl = nextUrl;
         }
 
