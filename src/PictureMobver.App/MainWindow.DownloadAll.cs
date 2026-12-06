@@ -40,9 +40,7 @@ internal sealed partial class GalleryDownloadAllJsonContext : JsonSerializerCont
 /// </summary>
 public sealed partial class MainWindow
 {
-    private const double DownloadAllPreviewFraction = 0.9;
     private const int DownloadAllPageAttempts = 5;
-    private static readonly TimeSpan DownloadAllPreviewTimeout = TimeSpan.FromSeconds(90);
 
     private static readonly string DownloadAllSettingsPath = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "PictureMobver", "gallery-download-all.json");
@@ -280,6 +278,12 @@ public sealed partial class MainWindow
 
     private async Task RunDownloadAllAsync()
     {
+        if (_gallerySearchInProgress)
+        {
+            GalleryStatusLabel.Text = "Wait until all gallery pages are loaded before starting Download all";
+            return;
+        }
+
         // The folder is chosen once and remembered between runs.
         if (!await EnsureGalleryDestinationAsync()) return;
 
@@ -324,7 +328,7 @@ public sealed partial class MainWindow
                 _downloadAllSettings.Session = CaptureDownloadAllSession(active: true);
                 SaveDownloadAllSettings();
 
-                await WaitForPreviewsAsync(items, page, token);
+                await WaitForPreviewsAsync(items, token);
 
                 if (imageLimit > 0)
                 {
@@ -398,21 +402,20 @@ public sealed partial class MainWindow
         }
     }
 
-    /// <summary>Waits until about 90% of the page's previews are loaded (or every preview has settled).</summary>
-    private async Task WaitForPreviewsAsync(IReadOnlyList<GalleryPostPreview> items, int page, CancellationToken token)
+    /// <summary>Waits until every preview has either loaded successfully or reached its final failed state.</summary>
+    private async Task WaitForPreviewsAsync(IReadOnlyList<GalleryPostPreview> items, CancellationToken token)
     {
-        var deadline = DateTime.UtcNow + DownloadAllPreviewTimeout;
-        var required = (int)Math.Ceiling(items.Count * DownloadAllPreviewFraction);
-        while (!token.IsCancellationRequested)
+        while (true)
         {
+            token.ThrowIfCancellationRequested();
             var loaded = items.Count(x => x.Thumbnail is not null);
             var failed = items.Count(x => x.ThumbnailFailed);
-            GalleryStatusLabel.Text = $"Download all · page {page} · previews {loaded}/{items.Count} loaded" +
-                (failed > 0 ? $" · {failed} failed" : string.Empty);
-            GalleryDownloadAllProgressBar.IsIndeterminate = true;
-            GalleryDownloadAllProgressLabel.Text = $"Preparing page {page} · previews {loaded}/{items.Count} loaded" +
-                (failed > 0 ? $" · {failed} failed" : string.Empty);
-            if (loaded >= required || loaded + failed >= items.Count || DateTime.UtcNow >= deadline) return;
+            var settled = loaded + failed;
+            GalleryStatusLabel.Text = $"Preparing downloads · previews {settled}/{items.Count} settled";
+            GalleryDownloadAllProgressBar.IsIndeterminate = false;
+            GalleryDownloadAllProgressBar.Value = items.Count == 0 ? 100 : settled * 100d / items.Count;
+            GalleryDownloadAllProgressLabel.Text = $"Waiting for all previews · {loaded} loaded · {failed} unavailable · {items.Count - settled} pending";
+            if (settled >= items.Count) return;
             await Task.Delay(250, token);
         }
     }

@@ -2,6 +2,7 @@
 		xmlns:core="using:PictureMobver.Core"
 		xmlns:models="using:PictureMobver.Core.Models"
 		xmlns:app="using:PictureMobver.App"
+        xmlns:panels="clr-namespace:Avalonia.Labs.Controls;assembly=Avalonia.Labs.Panels"
         xmlns:downloads="using:PictureMobver.Infrastructure.Downloads"
 		x:Class="PictureMobver.App.MainWindow"
 		Title="PictureMobver"
@@ -103,9 +104,10 @@
 		<!-- Top toolbar -->
 		<Border Grid.Row="0" Grid.ColumnSpan="5" Background="#202329" Padding="16,12">
 		  <Grid ColumnDefinitions="*,Auto,Auto,Auto,Auto">
-			<StackPanel Spacing="3">
+			<StackPanel Spacing="4">
 			  <TextBlock Text="PICTUREMOBVER · GALLERY BROWSER" FontSize="17" FontWeight="Bold"/>
 			  <TextBlock x:Name="GalleryStatusLabel" Text="Ready" Foreground="#9299A6" FontSize="11"/>
+              <ProgressBar x:Name="GallerySearchProgressBar" Minimum="0" Maximum="100" Value="0" Height="4" IsVisible="False"/>
 			</StackPanel>
             <Border Grid.Column="1" Background="#15171B" CornerRadius="5" Padding="8,4" Margin="0,0,8,0">
               <StackPanel Spacing="3">
@@ -127,13 +129,13 @@
               <TextBox x:Name="GalleryTagInput" Watermark="Include tag (e.g. blue_hair)" MinHeight="36"/>
               <Button Grid.Column="1" x:Name="GalleryAddTagButton" Content="Add" MinWidth="54"/>
             </Grid>
-            <ListBox Grid.Row="2" x:Name="GalleryTagSuggestions" MaxHeight="100" Background="#15171B"
-                     BorderThickness="0" IsVisible="False"/>
+            <ListBox Grid.Row="2" x:Name="GalleryTagSuggestions" MaxHeight="180" Background="#15171B"
+                     BorderThickness="1" BorderBrush="#303640" IsVisible="False" ScrollViewer.VerticalScrollBarVisibility="Auto"/>
             <Grid Grid.Row="3" ColumnDefinitions="*,Auto" ColumnSpacing="6" Margin="0,5,0,0">
               <TextBox x:Name="GalleryNegativeTagInput" Watermark="Exclude tag (e.g. watermark)" MinHeight="36"/>
               <Button Grid.Column="1" x:Name="GalleryAddNegativeTagButton" Content="Add" MinWidth="54"/>
             </Grid>
-            <ListBox Grid.Row="4" x:Name="GalleryNegativeTagSuggestions" MaxHeight="100" Background="#15171B"
+            <ListBox Grid.Row="4" x:Name="GalleryNegativeTagSuggestions" MaxHeight="180" Background="#15171B"
                      BorderThickness="0" IsVisible="False"/>
             <StackPanel Grid.Row="5" Spacing="5" Margin="2,8,2,8">
               <TextBlock Text="Include · all tags required" Foreground="#9299A6" FontSize="10"/>
@@ -155,16 +157,10 @@
                 </ScrollViewer>
               </Border>
               <StackPanel Orientation="Horizontal" Spacing="8">
-                <TextBlock Text="Per page" Foreground="#9299A6" VerticalAlignment="Center" FontSize="10"/>
+                <TextBlock Text="Batch size" Foreground="#9299A6" VerticalAlignment="Center" FontSize="10"/>
                 <Slider x:Name="GalleryPageSizeSlider" Minimum="12" Maximum="200" Value="50" Width="120"/>
               </StackPanel>
               <TextBlock x:Name="GalleryPageLabel" Text="Page 1" Foreground="#AAB0BC" FontSize="11"/>
-              <StackPanel Orientation="Horizontal" Spacing="8">
-                <Button x:Name="GalleryPreviousPageButton" Content="←" MinWidth="42" MinHeight="36" IsEnabled="False"/>
-                <TextBox x:Name="GalleryPageInput" Text="1" Width="48" MinHeight="36" VerticalContentAlignment="Center"/>
-                <Button x:Name="GalleryGoPageButton" Content="Go" MinWidth="42" MinHeight="36"/>
-                <Button x:Name="GalleryNextPageButton" Content="→" MinWidth="42" MinHeight="36" IsEnabled="False"/>
-              </StackPanel>
             </StackPanel>
           </Grid>
 		</Border>
@@ -173,10 +169,13 @@
 		<Border Grid.Row="1" Grid.Column="2" Background="#1C1F25" Padding="10" Margin="0,10,0,10" CornerRadius="6">
 		  <Grid RowDefinitions="Auto,*">
 			<TextBlock Text="SEARCH RESULTS" FontWeight="Bold" Foreground="#9299A6" Margin="4,4,4,10"/>
-			<ListBox Grid.Row="1" x:Name="GalleryResultsList" SelectionMode="Multiple" Background="Transparent" BorderThickness="0" FontSize="11">
+			<ListBox Grid.Row="1" x:Name="GalleryResultsList" SelectionMode="Multiple" Background="Transparent" BorderThickness="0" FontSize="11"
+                     ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.VerticalScrollBarVisibility="Auto">
               <ListBox.ItemsPanel>
                 <ItemsPanelTemplate>
-                  <WrapPanel Orientation="Horizontal"/>
+                  <panels:VirtualizingWrapPanel ItemSize="182,226"
+                                                CacheRows="2"
+                                                IsGridLayoutEnabled="True"/>
                 </ItemsPanelTemplate>
               </ListBox.ItemsPanel>
 			  <ListBox.ItemTemplate>
@@ -206,7 +205,7 @@
 
 		<!-- Right: preview and download -->
 		<Border Grid.Row="1" Grid.Column="4" Background="#1C1F25" Padding="12" Margin="0,10,0,10" CornerRadius="6">
-		  <Grid RowDefinitions="*,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto">
+		  <Grid RowDefinitions="*,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto">
 			<Border Background="#0D0F12" CornerRadius="6" Padding="8">
 			  <Image x:Name="GalleryPreviewImage" Stretch="Uniform"/>
 			</Border>
@@ -214,9 +213,12 @@
 					   Foreground="#E8EAF0" FontSize="11" TextWrapping="Wrap" Margin="2,8,2,0"/>
             <TextBlock Grid.Row="2" x:Name="GalleryPreviewDetailsLabel" Text="Resolution · format · file size · source"
                        Foreground="#AAB0BC" FontSize="10" TextWrapping="Wrap" Margin="2,4,2,0"/>
-            <TextBlock Grid.Row="3" x:Name="GalleryPreviewErrorLabel" Text="" Foreground="#F0A0A0"
+            <ScrollViewer Grid.Row="3" MaxHeight="92" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Margin="0,4,0,0">
+              <WrapPanel x:Name="GalleryPreviewTagsPanel" Orientation="Horizontal"/>
+            </ScrollViewer>
+            <TextBlock Grid.Row="4" x:Name="GalleryPreviewErrorLabel" Text="" Foreground="#F0A0A0"
                        FontSize="10" TextWrapping="Wrap" Margin="2,4,2,0"/>
-			<Grid Grid.Row="4" ColumnDefinitions="*,*,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto" ColumnSpacing="8" RowSpacing="4" Margin="0,10,0,0">
+			<Grid Grid.Row="5" ColumnDefinitions="*,*,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto" ColumnSpacing="8" RowSpacing="4" Margin="0,10,0,0">
               <StackPanel Spacing="3">
                 <TextBlock Text="Start page" FontSize="10" Foreground="#9299A6"/>
                 <TextBox x:Name="GalleryDownloadStartPageInput" Text="1" MinHeight="32"/>
@@ -239,9 +241,9 @@
                 <Slider x:Name="GalleryDownloadLanesSlider" Minimum="1" Maximum="4" Value="3" TickFrequency="1" IsSnapToTickEnabled="True"/>
               </StackPanel>
             </Grid>
-            <TextBlock Grid.Row="5" x:Name="GalleryDownloadAllProgressLabel" Text="Download all is idle" Foreground="#AAB0BC" FontSize="10" Margin="0,8,0,3" TextWrapping="Wrap"/>
-            <ProgressBar Grid.Row="6" x:Name="GalleryDownloadAllProgressBar" Minimum="0" Maximum="100" Value="0" Height="8"/>
-            <ItemsControl Grid.Row="7" x:Name="GalleryDownloadLanesList" Margin="0,8,0,0">
+            <TextBlock Grid.Row="6" x:Name="GalleryDownloadAllProgressLabel" Text="Download all is idle" Foreground="#AAB0BC" FontSize="10" Margin="0,8,0,3" TextWrapping="Wrap"/>
+            <ProgressBar Grid.Row="7" x:Name="GalleryDownloadAllProgressBar" Minimum="0" Maximum="100" Value="0" Height="8"/>
+            <ItemsControl Grid.Row="8" x:Name="GalleryDownloadLanesList" Margin="0,8,0,0">
               <ItemsControl.ItemTemplate>
                 <DataTemplate DataType="app:DownloadLane">
                   <StackPanel Spacing="2" Margin="0,0,0,5">
@@ -252,8 +254,8 @@
                 </DataTemplate>
               </ItemsControl.ItemTemplate>
             </ItemsControl>
-			<TextBlock Grid.Row="8" x:Name="GalleryInlineQueueSummaryLabel" Text="0 pending · 0 completed" Foreground="#AAB0BC" FontSize="10" Margin="0,8,0,8"/>
-			<TextBlock Grid.Row="9" Text="Manage downloads in the Downloads tab" Foreground="#727B8A" FontSize="10" TextWrapping="Wrap"/>
+			<TextBlock Grid.Row="9" x:Name="GalleryInlineQueueSummaryLabel" Text="0 pending · 0 completed" Foreground="#AAB0BC" FontSize="10" Margin="0,8,0,8"/>
+			<TextBlock Grid.Row="10" Text="Manage downloads in the Downloads tab" Foreground="#727B8A" FontSize="10" TextWrapping="Wrap"/>
 		  </Grid>
 		</Border>
 

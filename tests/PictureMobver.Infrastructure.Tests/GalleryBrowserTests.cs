@@ -43,6 +43,55 @@ public sealed class GalleryBrowserTests
     }
 
     [Fact]
+    public async Task DanbooruProvider_KeepsPostsWhenOriginalFileUrlIsMissing()
+    {
+        const string json = """
+        [
+          {
+            "id": 501,
+            "file_url": null,
+            "preview_file_url": "https://cdn.example.test/preview/501.jpg",
+            "tag_string": "belldandy",
+            "image_width": 320,
+            "image_height": 240,
+            "rating": "g"
+          },
+          {
+            "id": 502,
+            "file_url": null,
+            "preview_file_url": null,
+            "large_file_url": null,
+            "tag_string": "belldandy"
+          }
+        ]
+        """;
+        using var client = new HttpClient(new StubHandler(request =>
+        {
+            if (request.RequestUri!.AbsolutePath.EndsWith("/counts/posts.json", StringComparison.Ordinal))
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent("""{"counts":{"posts":2}}""", Encoding.UTF8, "application/json")
+                };
+
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(json, Encoding.UTF8, "application/json")
+            };
+        }));
+        using var provider = new DanbooruGalleryProvider(client);
+
+        var page = await provider.SearchAsync(new GallerySearchRequest("belldandy", PageSize: 10));
+
+        Assert.Equal(2, page.Posts.Count);
+        Assert.Equal(new long[] { 501, 502 }, page.Posts.Select(post => post.Id));
+        Assert.Equal("https://cdn.example.test/preview/501.jpg", page.Posts[0].PreviewUrl);
+        Assert.Equal("https://cdn.example.test/preview/501.jpg", page.Posts[0].FileUrl);
+        Assert.True(page.Posts[0].IsSample);
+        Assert.Equal(string.Empty, page.Posts[1].PreviewUrl);
+        Assert.Equal(string.Empty, page.Posts[1].FileUrl);
+    }
+
+    [Fact]
     public async Task DanbooruProvider_ReturnsExactPostCountForSourceSupportedQuery()
     {
         using var client = new HttpClient(new StubHandler(request =>
@@ -204,12 +253,37 @@ public sealed class GalleryBrowserTests
             Assert.Equal(new byte[] { 1, 2, 3, 4 }, await File.ReadAllBytesAsync(downloaded));
             Assert.Contains(requests, url => url.EndsWith("/original/911.png", StringComparison.Ordinal));
             Assert.Contains(requests, url => url.EndsWith("/sample/911.jpg", StringComparison.Ordinal));
-            Assert.DoesNotContain(requests, url => url.Contains("page=post&s=view&id=911", StringComparison.Ordinal));
+            Assert.Contains(requests, url => url.Contains("page=post&s=view&id=911", StringComparison.Ordinal));
         }
         finally
         {
             if (Directory.Exists(directory)) Directory.Delete(directory, recursive: true);
         }
+    }
+
+    [Fact]
+    public async Task GelbooruProvider_ResolvesOriginalCandidatesFromPostPageAfterIndexedUrl404()
+    {
+        using var client = new HttpClient(new StubHandler(request =>
+        {
+            if (request.RequestUri!.AbsoluteUri.Contains("page=post&s=view&id=779", StringComparison.Ordinal))
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent(
+                        """<a id="image" href="//img.example.test/images/original.png"><img src="https://img.example.test/sample.webp" /></a>""",
+                        Encoding.UTF8, "text/html")
+                };
+            return new HttpResponseMessage(HttpStatusCode.NotFound);
+        }));
+        using var provider = new GelbooruGalleryProvider(client);
+        var post = new GalleryPost("gelbooru", 779, "https://img.example.test/preview.jpg",
+            "https://img.example.test/missing.jpg", ["cat"], 100, 100, 4, "safe", ".jpg");
+
+        var candidates = await provider.ResolveOriginalMediaUrlsAsync(post);
+
+        Assert.Equal(2, candidates.Count);
+        Assert.Equal("https://img.example.test/images/original.png", candidates[0].AbsoluteUri);
+        Assert.Equal("https://img.example.test/sample.webp", candidates[1].AbsoluteUri);
     }
 
     [Fact]

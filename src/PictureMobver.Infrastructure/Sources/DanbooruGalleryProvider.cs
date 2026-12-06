@@ -68,19 +68,18 @@ public sealed class DanbooruGalleryProvider : IGalleryProgressSourceProvider, ID
                    state.Posts.Count < MaximumCachedPostsPerQuery)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                var rawPosts = await FetchSourcePageAsync(state.SourceQuery, state.NextSourcePage, cancellationToken);
+                var sourcePage = await FetchSourcePageAsync(state.SourceQuery, state.NextSourcePage, cancellationToken);
                 state.NextSourcePage++;
 
-                foreach (var post in rawPosts)
+                foreach (var post in sourcePage.Posts)
                 {
                     if (parsed.Matches(post))
                         state.Posts.Add(post);
                 }
 
-                if (rawPosts.Count < ApiPageSize)
-                    state.Exhausted = true;
-
-                if (rawPosts.Count == 0)
+                // Exhaustion is determined by the raw API array length, not by how many
+                // records could be converted into gallery models.
+                if (sourcePage.RawCount < ApiPageSize || sourcePage.RawCount == 0)
                     state.Exhausted = true;
             }
 
@@ -133,7 +132,7 @@ public sealed class DanbooruGalleryProvider : IGalleryProgressSourceProvider, ID
         return null;
     }
 
-    private async Task<IReadOnlyList<GalleryPost>> FetchSourcePageAsync(
+    private async Task<SourcePageResult> FetchSourcePageAsync(
         string sourceQuery, int sourcePage, CancellationToken cancellationToken)
     {
         var query = $"posts.json?limit={ApiPageSize}&page={sourcePage}&tags={Uri.EscapeDataString(sourceQuery)}";
@@ -146,14 +145,15 @@ public sealed class DanbooruGalleryProvider : IGalleryProgressSourceProvider, ID
         if (document.RootElement.ValueKind != JsonValueKind.Array)
             throw new InvalidDataException("Danbooru returned an unexpected posts response.");
 
-        var posts = new List<GalleryPost>();
+        var rawCount = document.RootElement.GetArrayLength();
+        var posts = new List<GalleryPost>(rawCount);
         foreach (var element in document.RootElement.EnumerateArray())
         {
             var post = ParsePost(element);
             if (post is not null) posts.Add(post);
         }
 
-        return posts;
+        return new SourcePageResult(posts, rawCount);
     }
 
     public async Task<IReadOnlyList<string>> SuggestTagsAsync(string prefix, CancellationToken cancellationToken = default)
@@ -207,13 +207,17 @@ public sealed class DanbooruGalleryProvider : IGalleryProgressSourceProvider, ID
         var destination = Path.Combine(destinationDirectory, safeName);
         if (File.Exists(destination)) return destination;
 
+        if (!Uri.TryCreate(post.FileUrl, UriKind.Absolute, out var mediaUri) ||
+            mediaUri.Scheme != Uri.UriSchemeHttps)
+            throw new InvalidDataException($"Danbooru post #{post.Id} has no downloadable media URL.");
+
         var tempPath = destination + "." + Guid.NewGuid().ToString("N") + ".part";
         var started = System.Diagnostics.Stopwatch.StartNew();
         long received = 0;
         long lastReportMs = 0;
         try
         {
-            await using var source = await OpenReadAsync(new Uri(post.FileUrl), cancellationToken);
+            await using var source = await OpenReadAsync(mediaUri, cancellationToken);
             await using (var target = new FileStream(tempPath, FileMode.CreateNew, FileAccess.Write, FileShare.None,
                 128 * 1024, FileOptions.Asynchronous | FileOptions.SequentialScan))
             {
@@ -260,30 +264,38 @@ public sealed class DanbooruGalleryProvider : IGalleryProgressSourceProvider, ID
     private GalleryPost? ParsePost(JsonElement element)
     {
         var id = GetInt64(element, "id");
-        var fileUrl = GetString(element, "file_url");
-        if (id is null || string.IsNullOrWhiteSpace(fileUrl)) return null;
+        if (id is null) return null;
 
-        var absoluteFileUrl = ResolveMediaUrl(fileUrl);
-        if (absoluteFileUrl is null) return null;
-
-        var preview = GetString(element, "preview_file_url") ?? GetString(element, "large_file_url") ?? fileUrl;
-        var previewUrl = ResolveMediaUrl(preview) ?? absoluteFileUrl;
+        // A Danbooru post is still a gallery result when its original file is unavailable.
+        // Keep the post metadata and use the preview/large URL as a reduced-quality fallback.
+        var originalValue = GetString(element, "file_url");
+        var previewValue = GetString(element, "preview_file_url") ??
+                           GetString(element, "large_file_url") ??
+                           originalValue;
+        var originalUrl = string.IsNullOrWhiteSpace(originalValue) ? null : ResolveMediaUrl(originalValue);
+        var previewUrl = string.IsNullOrWhiteSpace(previewValue) ? null : ResolveMediaUrl(previewValue);
+        var mediaUrl = originalUrl ?? previewUrl;
         var tags = GetString(element, "tag_string")?
             .Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries) ?? [];
-        var extension = Path.GetExtension(absoluteFileUrl.AbsolutePath);
+        var extensionSource = mediaUrl?.AbsolutePath ?? string.Empty;
+        var extension = Path.GetExtension(extensionSource);
         if (string.IsNullOrWhiteSpace(extension)) extension = ".jpg";
 
         return new GalleryPost(
             SourceId,
             id.Value,
-            previewUrl.AbsoluteUri,
-            absoluteFileUrl.AbsoluteUri,
+            previewUrl?.AbsoluteUri ?? mediaUrl?.AbsoluteUri ?? string.Empty,
+            mediaUrl?.AbsoluteUri ?? string.Empty,
             tags,
             GetInt32(element, "image_width"),
             GetInt32(element, "image_height"),
             GetInt64(element, "file_size"),
             GetString(element, "rating"),
-            NormalizeExtension(extension));
+            NormalizeExtension(extension))
+        {
+            IsSample = originalUrl is null && previewUrl is not null,
+            SampleUrl = originalUrl is null ? null : previewUrl?.AbsoluteUri
+        };
     }
 
     private Uri? ResolveMediaUrl(string value)
@@ -331,6 +343,8 @@ public sealed class DanbooruGalleryProvider : IGalleryProgressSourceProvider, ID
         if (_ownsClient) _httpClient.Dispose();
         _searchGate.Dispose();
     }
+
+    private sealed record SourcePageResult(IReadOnlyList<GalleryPost> Posts, int RawCount);
 
     private sealed class SearchState(string sourceQuery)
     {
