@@ -8,6 +8,7 @@ public sealed class DownloadFailureClassifierTests
     [Theory]
     [InlineData(HttpStatusCode.RequestTimeout, DownloadFailureCategory.Transient)]
     [InlineData(HttpStatusCode.TooManyRequests, DownloadFailureCategory.RateLimited)]
+    [InlineData((HttpStatusCode)509, DownloadFailureCategory.RateLimited)]
     [InlineData(HttpStatusCode.NotFound, DownloadFailureCategory.Missing)]
     [InlineData(HttpStatusCode.Gone, DownloadFailureCategory.Missing)]
     [InlineData(HttpStatusCode.Forbidden, DownloadFailureCategory.Rejected)]

@@ -78,6 +78,34 @@ public sealed class EHentaiGalleryProviderTests
         }
     }
 
+    [Fact]
+    public void Archive_completion_rejects_a_gap_in_numbered_images()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "PictureMobverTests", Guid.NewGuid().ToString("N"));
+        var destination = Path.Combine(root, "downloads");
+        var gallery = Path.Combine(destination, "e-hentai_9002");
+        Directory.CreateDirectory(gallery);
+        try
+        {
+            File.WriteAllBytes(Path.Combine(gallery, "0001.jpg"), [0xFF, 0xD8, 0xFF]);
+            File.WriteAllBytes(Path.Combine(gallery, "0003.jpg"), [0xFF, 0xD8, 0xFF]);
+            File.WriteAllText(Path.Combine(destination, "e-hentai_9002.manifest.json"),
+                """{"completed":true,"expectedImages":2,"processedImages":2}""");
+
+            using var client = new HttpClient(new StubHandler(_ =>
+                new HttpResponseMessage(HttpStatusCode.NotFound)));
+            using var provider = new EHentaiGalleryProvider(client);
+            var post = new GalleryPost("e-hentai", 9002, "https://e-hentai.org/g/9002/token/",
+                "https://e-hentai.org/g/9002/token/", [], null, null, null, null, ".html");
+
+            Assert.False(provider.IsArchiveDownloadComplete(post, destination));
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
     private sealed class StubHandler(Func<HttpRequestMessage, HttpResponseMessage> responseFactory)
         : HttpMessageHandler
     {
