@@ -1,11 +1,11 @@
 namespace PictureMobver.Application.Gallery;
 
-/// <summary>Persists already-fetched media without exposing filesystem policy to the UI.</summary>
+/// <summary>Streams media into an isolated stage file and atomically promotes verified files.</summary>
 public interface IMediaFileStore
 {
-    Task<string> SaveAtomicallyAsync(
-        string requestedPath,
-        ReadOnlyMemory<byte> content,
-        string expectedSha256,
+    Task<StagedMediaFile> StageAsync(Stream source, string? extension, long maxBytes,
         CancellationToken cancellationToken = default);
+    Task<string> SaveAtomicallyAsync(string requestedPath, Stream source, long expectedLength,
+        string expectedSha256, CancellationToken cancellationToken = default);
+    Task DeleteStagedAsync(string stagedPath);
 }

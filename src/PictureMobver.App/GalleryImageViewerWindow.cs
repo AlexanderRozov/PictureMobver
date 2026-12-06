@@ -45,7 +45,6 @@ public sealed class GalleryImageViewerWindow : Window
     private int _currentMediaCount = 1;
     private double _fitScale = 1;
     private readonly string? _destinationDirectory;
-    private byte[]? _originalEncodedBytes;
     private LoadedMedia? _loadedMedia;
     private readonly IMediaFileStore _mediaFileStore;
     private bool _preserveOriginalOnly;
@@ -196,6 +195,8 @@ public sealed class GalleryImageViewerWindow : Window
             StopAnimation();
             _loadCancellation?.Cancel();
             _loadCancellation?.Dispose();
+            if (_loadedMedia is { } loaded) _ = _mediaFileStore.DeleteStagedAsync(loaded.StagedFilePath);
+            _loadedMedia = null;
             _bitmap?.Dispose();
             _bitmap = null;
         };
@@ -227,12 +228,14 @@ public sealed class GalleryImageViewerWindow : Window
         _loadCancellation?.Dispose();
         _loadCancellation = new CancellationTokenSource();
         var token = _loadCancellation.Token;
+        if (_loadedMedia is { } previousMedia)
+            await _mediaFileStore.DeleteStagedAsync(previousMedia.StagedFilePath);
+        _loadedMedia = null;
+        StagedMediaFile? stagedMedia = null;
         var post = _posts[_index];
         var provider = _providers.GetRequired(post.SourceId);
 
         _image.Source = null;
-        _originalEncodedBytes = null;
-        _loadedMedia = null;
         _saveToFolderButton.IsEnabled = false;
         _saveAsButton.IsEnabled = false;
         _preserveOriginalOnly = false;
@@ -256,7 +259,6 @@ public sealed class GalleryImageViewerWindow : Window
                 $" · {post.DimensionsText} · {post.FileExtension}";
             UpdateNavigationButtons();
             Exception? lastError = null;
-            MemoryStream? loadedMemory = null;
             var loadedFromLocal = false;
             if (_currentMediaIndex == 0 &&
                 _localFiles.TryGetValue((post.SourceId, post.Id), out var localFile) &&
@@ -268,9 +270,10 @@ public sealed class GalleryImageViewerWindow : Window
                     if (localInfo.Length > 512L * 1024 * 1024)
                         throw new InvalidDataException("The local image exceeds the 512 MB viewer limit.");
 
-                    var localBytes = await File.ReadAllBytesAsync(localFile.Path, token);
-                    loadedMemory = new MemoryStream(
-                        localBytes, 0, localBytes.Length, writable: false, publiclyVisible: true);
+                    await using var localStream = new FileStream(localFile.Path, FileMode.Open, FileAccess.Read,
+                        FileShare.Read, 128 * 1024, FileOptions.Asynchronous | FileOptions.SequentialScan);
+                    stagedMedia = await _mediaFileStore.StageAsync(localStream, post.FileExtension,
+                        512L * 1024 * 1024, token);
                     loadedFromLocal = true;
                     _status.Text = $"Opening local {(localFile.IsSample ? "sample" : "original")} · {_index + 1}/{_posts.Count}";
                 }
@@ -282,7 +285,7 @@ public sealed class GalleryImageViewerWindow : Window
                 }
             }
 
-            if (loadedMemory is null)
+            if (stagedMedia is null)
             {
                 var candidates = new List<Uri> { new(post.FileUrl, UriKind.Absolute) };
                 var resolvedAlternates = false;
@@ -299,24 +302,8 @@ public sealed class GalleryImageViewerWindow : Window
                                 await using var source = candidateIndex == 0
                                     ? await provider.OpenViewerReadAsync(post, _currentMediaIndex, token)
                                     : await provider.OpenReadAsync(candidates[candidateIndex], token);
-                                var candidateMemory = new MemoryStream();
-                                var buffer = new byte[128 * 1024];
-                                int read;
-                                while ((read = await source.ReadAsync(buffer, token)) > 0)
-                                {
-                                    if (candidateMemory.Length + read > 512L * 1024 * 1024)
-                                    {
-                                        candidateMemory.Dispose();
-                                        throw new InvalidDataException("The original image exceeds the 512 MB viewer limit.");
-                                    }
-                                    await candidateMemory.WriteAsync(buffer.AsMemory(0, read), token);
-                                }
-                                if (candidateMemory.Length == 0)
-                                {
-                                    candidateMemory.Dispose();
-                                    throw new EndOfStreamException("The image server returned an empty response.");
-                                }
-                                loadedMemory = candidateMemory;
+                                stagedMedia = await _mediaFileStore.StageAsync(source, post.FileExtension,
+                                    512L * 1024 * 1024, token);
                                 break;
                             }
                             catch (OperationCanceledException) when (token.IsCancellationRequested)
@@ -329,7 +316,7 @@ public sealed class GalleryImageViewerWindow : Window
                                 await Task.Delay(TimeSpan.FromMilliseconds(350 * attempt), token);
                             }
                         }
-                        if (loadedMemory is not null) break;
+                        if (stagedMedia is not null) break;
                     }
                     catch (HttpRequestException ex) when (ex.StatusCode == System.Net.HttpStatusCode.NotFound)
                     {
@@ -343,32 +330,28 @@ public sealed class GalleryImageViewerWindow : Window
                 }
             }
 
-            if (loadedMemory is null)
+            if (stagedMedia is null)
                 throw lastError ?? new HttpRequestException("No usable original media URL was found.");
-            using var memory = loadedMemory;
-            if (!memory.TryGetBuffer(out var encodedSegment) || encodedSegment.Array is null)
-                throw new InvalidDataException("The viewer could not access the downloaded image buffer.");
-            var encodedBytes = encodedSegment.Array;
-            var encodedLength = checked((int)memory.Length);
-            _originalEncodedBytes = encodedBytes;
-            var extension = GetImageExtension(encodedBytes.AsSpan(0, encodedLength), post.FileExtension).TrimStart('.');
-            var encodedMemory = new ReadOnlyMemory<byte>(encodedBytes, 0, encodedLength);
-            var contentHash = Convert.ToHexString(
-                System.Security.Cryptography.SHA256.HashData(encodedMemory.Span));
+            var extension = await GetImageExtensionAsync(stagedMedia.Path, post.FileExtension, token);
             var isSample = loadedFromLocal
                 ? _localFiles.TryGetValue((post.SourceId, post.Id), out var loadedLocalFile) && loadedLocalFile.IsSample
                 : post.IsSample;
-            _loadedMedia = new LoadedMedia(
-                post, _currentMediaIndex, _currentMediaCount, encodedMemory, contentHash, extension, isSample);
-            var isGifOrWebp = extension.Equals("gif", StringComparison.OrdinalIgnoreCase) ||
-                              extension.Equals("webp", StringComparison.OrdinalIgnoreCase);
+            _loadedMedia = new LoadedMedia(post, _currentMediaIndex, _currentMediaCount,
+                stagedMedia.Path, stagedMedia.ByteLength, stagedMedia.Sha256, extension.TrimStart('.'), isSample);
+            var isGifOrWebp = extension.Equals(".gif", StringComparison.OrdinalIgnoreCase) ||
+                              extension.Equals(".webp", StringComparison.OrdinalIgnoreCase);
+            byte[]? animationBytes = null;
+            var animationLength = 0;
             AnimatedImageMetadata? animationMetadata = null;
             if (isGifOrWebp)
             {
+                // Animated codecs currently require encoded bytes; static images stay file-backed.
+                animationBytes = await File.ReadAllBytesAsync(stagedMedia.Path, token);
+                animationLength = animationBytes.Length;
                 try
                 {
                     animationMetadata = await Task.Run(
-                        () => AnimatedImageDecoder.TryGetMetadata(encodedBytes, encodedLength), token);
+                        () => AnimatedImageDecoder.TryGetMetadata(animationBytes, animationLength), token);
                 }
                 catch (InvalidDataException)
                 {
@@ -384,22 +367,23 @@ public sealed class GalleryImageViewerWindow : Window
             Bitmap bitmap;
             if (isSupportedAnimation)
             {
-                _animationEncodedBytes = encodedBytes;
-                _animationEncodedLength = encodedLength;
+                _animationEncodedBytes = animationBytes;
+                _animationEncodedLength = animationLength;
                 _animationFrameDurations = animationMetadata!.Frames
                     .Select(frame => frame.DurationMilliseconds)
                     .ToArray();
                 _animationRepeatCount = animationMetadata.RepetitionCount;
                 _animationFormat = animationMetadata.Format;
                 var firstFramePng = await Task.Run(
-                    () => AnimatedImageDecoder.DecodeFrameToPng(encodedBytes, encodedLength, 0), token);
+                    () => AnimatedImageDecoder.DecodeFrameToPng(animationBytes!, animationLength, 0), token);
                 using var firstFrameStream = new MemoryStream(firstFramePng, writable: false);
                 bitmap = await Task.Run(() => Bitmap.DecodeToWidth(firstFrameStream, 4096), token);
             }
             else
             {
-                memory.Position = 0;
-                bitmap = await Task.Run(() => Bitmap.DecodeToWidth(memory, 4096), token);
+                await using var previewStream = new FileStream(stagedMedia.Path, FileMode.Open, FileAccess.Read,
+                    FileShare.Read, 128 * 1024, FileOptions.Asynchronous | FileOptions.SequentialScan);
+                bitmap = await Task.Run(() => Bitmap.DecodeToWidth(previewStream, 4096), token);
             }
 
             if (token.IsCancellationRequested) { bitmap.Dispose(); return false; }
@@ -417,8 +401,8 @@ public sealed class GalleryImageViewerWindow : Window
                     : " · local original"
                 : string.Empty;
             _status.Text = isSupportedAnimation
-                ? $"{bitmap.PixelSize.Width:N0} × {bitmap.PixelSize.Height:N0} · {_animationFormat} · {_animationFrameDurations.Length} frames · {memory.Length / 1024d / 1024d:N1} MB · {_index + 1}/{_posts.Count}{localSuffix}"
-                : $"{bitmap.PixelSize.Width:N0} × {bitmap.PixelSize.Height:N0} · {memory.Length / 1024d / 1024d:N1} MB · {_index + 1}/{_posts.Count}{localSuffix}";
+                ? $"{bitmap.PixelSize.Width:N0} × {bitmap.PixelSize.Height:N0} · {_animationFormat} · {_animationFrameDurations.Length} frames · {stagedMedia.ByteLength / 1024d / 1024d:N1} MB · {_index + 1}/{_posts.Count}{localSuffix}"
+                : $"{bitmap.PixelSize.Width:N0} × {bitmap.PixelSize.Height:N0} · {stagedMedia.ByteLength / 1024d / 1024d:N1} MB · {_index + 1}/{_posts.Count}{localSuffix}";
 
             if (isSupportedAnimation)
             {
@@ -427,9 +411,16 @@ public sealed class GalleryImageViewerWindow : Window
             }
             return true;
         }
-        catch (OperationCanceledException) { return false; }
+        catch (OperationCanceledException)
+        {
+            if (stagedMedia is not null && _loadedMedia is null)
+                await _mediaFileStore.DeleteStagedAsync(stagedMedia.Path);
+            return false;
+        }
         catch (Exception ex)
         {
+            if (stagedMedia is not null && _loadedMedia is null)
+                await _mediaFileStore.DeleteStagedAsync(stagedMedia.Path);
             if (token.IsCancellationRequested)
                 return false;
 
@@ -443,7 +434,7 @@ public sealed class GalleryImageViewerWindow : Window
                 _saveToFolderButton.IsEnabled = !_sequentialMode;
                 _saveAsButton.IsEnabled = !_sequentialMode;
                 _saveFormatSelector.IsEnabled = !_preserveOriginalOnly;
-                _status.Text = $"Original bytes ready ({loaded.ByteLength:N0} bytes, SHA-256 verified); preview unavailable: {ex.Message}";
+                _status.Text = $"Original file ready ({loaded.ByteLength:N0} bytes, SHA-256 verified); preview unavailable: {ex.Message}";
                 return _sequentialMode;
             }
 
@@ -645,10 +636,10 @@ public sealed class GalleryImageViewerWindow : Window
         _status.Text = "Saving verified media bytes…";
         try
         {
-            ReadOnlyMemory<byte> outputBytes = loadedMedia.EncodedBytes;
+            byte[]? convertedBytes = null;
             if (format != "Original")
             {
-                using var bitmap = SKBitmap.Decode(loadedMedia.EncodedBytes.ToArray())
+                using var bitmap = SKBitmap.Decode(loadedMedia.StagedFilePath)
                     ?? throw new InvalidDataException("The loaded image cannot be decoded for conversion.");
                 using var image = SKImage.FromBitmap(bitmap);
                 var encodedFormat = format switch
@@ -660,24 +651,33 @@ public sealed class GalleryImageViewerWindow : Window
                 };
                 using var data = image.Encode(encodedFormat, format == "JPEG" ? 95 : 100)
                     ?? throw new InvalidDataException($"Could not encode image as {format}.");
-                outputBytes = data.ToArray();
+                convertedBytes = data.ToArray();
             }
 
-            var outputHash = format == "Original"
-                ? loadedMedia.Sha256
-                : Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(outputBytes.Span));
-
+            var outputHash = format == "Original" ? loadedMedia.Sha256 :
+                Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(convertedBytes!));
+            var outputLength = format == "Original" ? loadedMedia.ByteLength : convertedBytes!.LongLength;
             if (pickedFile is not null)
             {
                 await using var output = await pickedFile.OpenWriteAsync();
-                await output.WriteAsync(outputBytes);
+                if (format == "Original")
+                {
+                    await using var original = new FileStream(loadedMedia.StagedFilePath, FileMode.Open, FileAccess.Read,
+                        FileShare.Read, 128 * 1024, FileOptions.Asynchronous | FileOptions.SequentialScan);
+                    await original.CopyToAsync(output);
+                }
+                else await output.WriteAsync(convertedBytes!);
                 await output.FlushAsync();
                 _status.Text = $"Saved: {pickedFile.Name}";
             }
             else
             {
+                await using var source = format == "Original"
+                    ? new FileStream(loadedMedia.StagedFilePath, FileMode.Open, FileAccess.Read, FileShare.Read,
+                        128 * 1024, FileOptions.Asynchronous | FileOptions.SequentialScan)
+                    : new MemoryStream(convertedBytes!, writable: false);
                 var finalPath = await _mediaFileStore.SaveAtomicallyAsync(
-                    destinationPath!, outputBytes, outputHash, CancellationToken.None);
+                    destinationPath!, source, outputLength, outputHash, CancellationToken.None);
                 _status.Text = $"Saved: {finalPath}";
             }
 
@@ -702,8 +702,8 @@ public sealed class GalleryImageViewerWindow : Window
         _sequentialMode = false;
         _sequentialPaused = false;
         _loadCancellation?.Cancel();
-        _saveToFolderButton.IsEnabled = _originalEncodedBytes is not null;
-        _saveAsButton.IsEnabled = _originalEncodedBytes is not null;
+        _saveToFolderButton.IsEnabled = _loadedMedia is not null;
+        _saveAsButton.IsEnabled = _loadedMedia is not null;
         UpdateNavigationButtons();
     }
 
@@ -773,6 +773,15 @@ public sealed class GalleryImageViewerWindow : Window
         {
             _sequentialAdvancing = false;
         }
+    }
+
+    private static async Task<string> GetImageExtensionAsync(string path, string? fallback, CancellationToken cancellationToken)
+    {
+        var header = new byte[16];
+        await using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read,
+            4096, FileOptions.Asynchronous | FileOptions.SequentialScan);
+        var read = await stream.ReadAsync(header, cancellationToken);
+        return GetImageExtension(header.AsSpan(0, read), fallback);
     }
 
     private static string GetImageExtension(ReadOnlySpan<byte> bytes, string? fallback)
