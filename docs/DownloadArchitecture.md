@@ -6,7 +6,7 @@ The downloader currently has three orchestration paths:
 
 - **Persistent queue:** SQLite state and the shared resumable transfer service, scheduled by the queue.
 - **Download all:** a separate search/discovery session with its own persisted state and retry/status handling.
-- **Sequential viewer:** orchestration and current-item state still live in `GalleryImageViewerWindow`; a media decode failure currently prevents the sequential save.
+- **Sequential viewer:** orchestration and current-item state still live in `GalleryImageViewerWindow`; the viewer now stages streamed media to a verified `.part` file, and preview decode failure no longer prevents saving that exact item.
 
 These paths are not yet one engine. The goal is to converge them incrementally without replacing working providers or increasing the three-download concurrency limit.
 
@@ -36,7 +36,7 @@ The target pipeline passes an immutable `LoadedMedia` value between stages. It m
 - source ID and post ID;
 - gallery media index;
 - selected media candidate and whether it is original or reduced/sample;
-- temporary/final file path;
+- staging/final file path;
 - byte length and SHA-256;
 - detected extension and verification timestamp.
 
@@ -45,9 +45,9 @@ No save operation may read `_posts[_index]`, `_currentMediaIndex` or encoded byt
 ## Fetch, save and display are independent stages
 
 1. **Resolve plan:** a provider returns ordered media candidates with URL, referer and original/sample classification. The shared engine chooses a candidate; providers supply site-specific metadata only.
-2. **Fetch:** stream the response to a unique temporary file. Compute SHA-256 incrementally. Do not materialize `MemoryStream + ToArray + decoder` copies.
+2. **Fetch:** the Sequential viewer now streams the response directly into an isolated `.part` stage file through `IMediaFileStore`. It computes SHA-256 and byte length incrementally, flushes to disk, and re-reads the stage to verify both values. Static images remain file-backed; animated GIF/WebP are buffered only after file-stream metadata confirms multiple frames. The persistent queue and Download all still need to converge on this port.
 3. **Validate:** check HTTP status, content type, nonempty body, supported image signature and known length. A successful HTTP response is not proof of a valid image.
-4. **Save:** flush the temporary file to disk, verify length/hash, then atomically move it into a collision-safe destination. Never replace or truncate a valid destination with a partial file.
+4. **Save:** the Sequential viewer copies the stage through a same-directory `.part`, verifies its length and SHA-256 again, then atomically moves it into a collision-safe destination. Never replace or truncate a valid destination with a partial file; reuse an existing file only after matching both length and hash.
 5. **Display:** decode from the saved file independently, on a worker thread and at a bounded size. Decode failure updates the viewer status but does not undo a verified save.
 
 Sequential must advance only after save completion and a durable per-item outcome has been recorded. A display failure is not a download failure.

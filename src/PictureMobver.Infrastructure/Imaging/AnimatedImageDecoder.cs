@@ -29,29 +29,34 @@ public static class AnimatedImageDecoder
         if (encodedLength == 0) return null;
 
         using var codec = CreateCodec(encodedImage, encodedLength);
+        return ReadMetadata(codec);
+    }
+
+    /// <summary>Inspects animation metadata directly from a file stream without buffering the encoded file.</summary>
+    public static AnimatedImageMetadata? TryGetMetadata(Stream encodedStream)
+    {
+        ArgumentNullException.ThrowIfNull(encodedStream);
+        if (!encodedStream.CanRead) throw new ArgumentException("The stream must be readable.", nameof(encodedStream));
+        using var codec = SKCodec.Create(encodedStream)
+            ?? throw new InvalidDataException("The image format is not supported by the Skia decoder.");
+        return ReadMetadata(codec);
+    }
+
+    private static AnimatedImageMetadata? ReadMetadata(SKCodec codec)
+    {
         var frameCount = codec.FrameCount;
         if (frameCount <= 1) return null;
         if (frameCount > MaximumFrameCount)
             throw new InvalidDataException($"Animated image contains too many frames ({frameCount}).");
-
         var info = codec.Info;
         ValidateDimensions(info.Width, info.Height);
         var frameInfo = codec.FrameInfo;
         if (frameInfo.Length != frameCount)
             throw new InvalidDataException("The animation frame metadata is incomplete.");
-
-        var frames = frameInfo
-            .Select(frame => new AnimatedImageFrame(
-                Math.Clamp(frame.Duration, 20, 10_000),
-                frame.RequiredFrame))
-            .ToArray();
-
-        return new AnimatedImageMetadata(
-            info.Width,
-            info.Height,
-            codec.EncodedFormat.ToString(),
-            codec.RepetitionCount,
-            frames);
+        var frames = frameInfo.Select(frame => new AnimatedImageFrame(
+            Math.Clamp(frame.Duration, 20, 10_000), frame.RequiredFrame)).ToArray();
+        return new AnimatedImageMetadata(info.Width, info.Height,
+            codec.EncodedFormat.ToString(), codec.RepetitionCount, frames);
     }
 
     public static byte[] DecodeFrameToPng(byte[] encodedImage, int frameIndex) =>

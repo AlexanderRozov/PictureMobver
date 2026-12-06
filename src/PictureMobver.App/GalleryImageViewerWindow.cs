@@ -345,18 +345,22 @@ public sealed class GalleryImageViewerWindow : Window
             AnimatedImageMetadata? animationMetadata = null;
             if (isGifOrWebp)
             {
-                // Animated codecs currently require encoded bytes; static images stay file-backed.
-                animationBytes = await File.ReadAllBytesAsync(stagedMedia.Path, token);
-                animationLength = animationBytes.Length;
                 try
                 {
+                    await using var metadataStream = new FileStream(stagedMedia.Path, FileMode.Open, FileAccess.Read,
+                        FileShare.Read, 64 * 1024, FileOptions.Asynchronous | FileOptions.SequentialScan);
                     animationMetadata = await Task.Run(
-                        () => AnimatedImageDecoder.TryGetMetadata(animationBytes, animationLength), token);
+                        () => AnimatedImageDecoder.TryGetMetadata(metadataStream), token);
+                    if (animationMetadata is not null)
+                    {
+                        // Only animated GIF/WebP retain encoded bytes for frame playback.
+                        animationBytes = await File.ReadAllBytesAsync(stagedMedia.Path, token);
+                        animationLength = animationBytes.Length;
+                    }
                 }
                 catch (InvalidDataException)
                 {
-                    // Keep the regular Avalonia image path as a fallback for GIF/WebP variants
-                    // that the installed Skia codec cannot inspect as animations.
+                    // Keep the regular file-backed Avalonia path as a fallback for unsupported variants.
                 }
             }
             var isSupportedAnimation = animationMetadata is not null &&
