@@ -137,7 +137,7 @@
 		<!-- Left: search -->
 		<Border Grid.Row="1" Grid.Column="0" Background="#1C1F25" Padding="10">
 		  <Grid RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto,*,Auto">
-            <TextBlock Text="SEARCH TAGS" FontWeight="Bold" Foreground="#9299A6" Margin="4,4,4,10"/>
+            <TextBlock Text="SEARCH TAGS / X PROFILE" FontWeight="Bold" Foreground="#9299A6" Margin="4,4,4,10"/>
             <Grid Grid.Row="1" ColumnDefinitions="*,Auto" ColumnSpacing="6">
               <TextBox x:Name="GalleryTagInput" Watermark="Include tag (e.g. blue_hair)" MinHeight="36"/>
               <Button Grid.Column="1" x:Name="GalleryAddTagButton" Content="Add" MinWidth="54"/>
@@ -155,8 +155,8 @@
               <WrapPanel x:Name="GallerySelectedTags" Orientation="Horizontal"/>
               <TextBlock Text="Exclude · any matching tag removes the post" Foreground="#D58A8A" FontSize="10" Margin="0,5,0,0"/>
               <WrapPanel x:Name="GalleryNegativeSelectedTags" Orientation="Horizontal"/>
-              <TextBlock Text="Advanced query (optional)" Foreground="#9299A6" FontSize="10" Margin="0,6,0,0"/>
-              <TextBox x:Name="GallerySearchBox" Watermark="e.g. rating:safe ~blue_hair ~red_hair" MinHeight="34"/>
+              <TextBlock Text="Advanced query · for X paste profile URL or @handle" Foreground="#9299A6" FontSize="10" Margin="0,6,0,0"/>
+              <TextBox x:Name="GallerySearchBox" Watermark="Booru: rating:safe · X: https://x.com/username/media" MinHeight="34"/>
               <TextBlock Text="Use ~tag for OR groups, rating:safe, order:score, id:123. Exclusions can be added above."
                          Foreground="#727B8A" FontSize="9" TextWrapping="Wrap"/>
             </StackPanel>
