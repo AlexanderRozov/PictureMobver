@@ -134,6 +134,26 @@ public sealed class GalleryDownloadOutcomeJournal
         {
             await using var connection = new SqliteConnection(_connectionString);
             await connection.OpenAsync(cancellationToken);
+            await using (var schema = connection.CreateCommand())
+            {
+                schema.CommandText = """
+                    CREATE TABLE IF NOT EXISTS gallery_download_outcomes (
+                        source_id TEXT NOT NULL,
+                        post_id INTEGER NOT NULL,
+                        media_index INTEGER NOT NULL,
+                        status TEXT NOT NULL CHECK(status IN ('success','failed','reduced')),
+                        file_path TEXT NULL,
+                        byte_length INTEGER NULL,
+                        sha256 TEXT NULL,
+                        checked_at_utc INTEGER NOT NULL,
+                        error TEXT NULL,
+                        PRIMARY KEY(source_id, post_id, media_index)
+                    );
+                    CREATE INDEX IF NOT EXISTS ix_gallery_outcomes_checked
+                    ON gallery_download_outcomes(checked_at_utc);
+                    """;
+                await schema.ExecuteNonQueryAsync(cancellationToken);
+            }
             await using var command = connection.CreateCommand();
             command.CommandText = """
                 SELECT source_id, post_id, media_index, status, file_path, byte_length,

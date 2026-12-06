@@ -22,7 +22,7 @@ public sealed class GalleryDownloadOutcomeJournalTests
 
             Assert.Equal(bytes.LongLength, saved.ByteLength);
             Assert.Equal(Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes)), saved.Sha256);
-            Assert.Equal(saved.CheckedAtUtc, loaded.CheckedAtUtc);
+            Assert.Equal(saved.CheckedAtUtc.ToUnixTimeMilliseconds(), loaded.CheckedAtUtc.ToUnixTimeMilliseconds());
             Assert.Equal(GalleryDownloadOutcomeStatus.Success, loaded.Status);
             Assert.True(saved.CheckedAtUtc.Offset == TimeSpan.Zero);
         }

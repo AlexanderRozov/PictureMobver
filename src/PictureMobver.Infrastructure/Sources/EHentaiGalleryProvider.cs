@@ -40,14 +40,22 @@ public sealed class EHentaiGalleryProvider(HttpClient? client = null)
                 processedValue.ValueKind == System.Text.Json.JsonValueKind.Number
                 ? processedValue.GetInt32()
                 : -1;
-            var imageFiles = Directory.EnumerateFiles(galleryDirectory)
-                .Where(file => System.Text.RegularExpressions.Regex.IsMatch(
-                    Path.GetFileName(file), @"^\d{4,}\.[a-z0-9]+$", System.Text.RegularExpressions.RegexOptions.IgnoreCase))
-                .Where(file => new FileInfo(file).Length > 0)
-                .ToArray();
-            return imageFiles.Length > 0 &&
-                processed == imageFiles.Length &&
-                (!expected.HasValue || imageFiles.Length == expected.Value);
+            var imageIndices = new HashSet<int>();
+            foreach (var file in Directory.EnumerateFiles(galleryDirectory))
+            {
+                var match = System.Text.RegularExpressions.Regex.Match(
+                    Path.GetFileName(file), @"^(?<index>\d{4,})\.[a-z0-9]+$",
+                    System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+                if (!match.Success || !int.TryParse(match.Groups["index"].Value, out var index))
+                    continue;
+                if (new FileInfo(file).Length > 0)
+                    imageIndices.Add(index);
+            }
+            var imageCount = imageIndices.Count;
+            return imageCount > 0 &&
+                processed == imageCount &&
+                (!expected.HasValue || imageCount == expected.Value) &&
+                Enumerable.Range(1, imageCount).All(imageIndices.Contains);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Text.Json.JsonException or InvalidOperationException)
         {
