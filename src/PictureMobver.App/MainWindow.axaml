@@ -15,7 +15,7 @@
 	  <Grid RowDefinitions="Auto,*,Auto" ColumnDefinitions="260,5,*,5,310">
 		<!-- Top workspace toolbar -->
 		<Border Grid.Row="0" Grid.ColumnSpan="5" Background="#202329" Padding="16,12">
-		  <Grid ColumnDefinitions="*,Auto,Auto,Auto,Auto,Auto">
+		  <Grid ColumnDefinitions="*,Auto,Auto,Auto,Auto,Auto,Auto">
 			<StackPanel Spacing="3">
 			  <TextBlock Text="PICTUREMOBVER · LOCAL BROWSER" FontSize="17" FontWeight="Bold"/>
 			  <TextBlock x:Name="SourceLabel" Text="Select source folder" Foreground="#9299A6" FontSize="11"
@@ -24,8 +24,9 @@
 			<Button Grid.Column="1" x:Name="OpenSourceButton" Content="Open source" Margin="0,0,8,0"/>
 			<Button Grid.Column="2" x:Name="RescanButton" Content="Rescan" Margin="0,0,8,0"/>
 			<Button Grid.Column="3" x:Name="RetouchSelectedButton" Content="Retouch selected" ToolTip.Tip="Retouch the image selected in the local image library" Margin="0,0,8,0"/>
-			<Button Grid.Column="4" x:Name="SettingsButton" Content="View settings"/>
-            <StackPanel Grid.Column="5" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center" Margin="12,0,0,0"><TextBlock Text="UI" Foreground="#9299A6" VerticalAlignment="Center" FontSize="10"/><Slider x:Name="UiScaleLocalSlider" Minimum="0.8" Maximum="1.2" Value="1" Width="90"/></StackPanel>
+			<Button Grid.Column="4" x:Name="DuplicateFinderButton" Content="Find duplicates" ToolTip.Tip="Manually scan permanent or one-time folders for duplicate images" Margin="0,0,8,0"/>
+			<Button Grid.Column="5" x:Name="SettingsButton" Content="View settings"/>
+            <StackPanel Grid.Column="6" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center" Margin="12,0,0,0"><TextBlock Text="UI" Foreground="#9299A6" VerticalAlignment="Center" FontSize="10"/><Slider x:Name="UiScaleLocalSlider" Minimum="0.8" Maximum="1.2" Value="1" Width="90"/></StackPanel>
 		  </Grid>
 		</Border>
 
@@ -191,6 +192,10 @@
                               Margin="5" Padding="7,1" CornerRadius="9" Background="{Binding LaneBrush}">
                         <TextBlock Text="{Binding LaneText}" FontSize="11" FontWeight="Bold" Foreground="#0D0F12"/>
                       </Border>
+                      <CheckBox HorizontalAlignment="Right" VerticalAlignment="Top" Margin="5"
+                                Width="22" Height="22" Padding="2"
+                                Background="#D91C1F25" IsChecked="{Binding IsSelected, Mode=TwoWay}"
+                                ToolTip.Tip="Select post"/>
                       <TextBlock Grid.Row="1" Text="{Binding DisplayTitle}" Foreground="#E8EAF0"
                                  FontSize="10" TextTrimming="CharacterEllipsis" Margin="2,5,2,2"/>
                       <TextBlock Grid.Row="2" Text="{Binding TagText}" Foreground="#9299A6"
@@ -268,7 +273,7 @@
 
 	<!-- TAB 3: Download manager -->
 	<TabItem Header="Downloads">
-	  <Grid RowDefinitions="Auto,Auto,Auto,*,Auto" Margin="18">
+	  <Grid RowDefinitions="Auto,Auto,Auto,Auto,*,Auto" Margin="18">
 		<Grid ColumnDefinitions="*,Auto">
 		  <StackPanel Spacing="4"><TextBlock Text="DOWNLOAD MANAGER" FontSize="18" FontWeight="Bold"/><TextBlock Text="Persistent queue · per-file progress · live throughput" Foreground="#9299A6" FontSize="11"/></StackPanel>
 		  <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center"><TextBlock Text="UI" Foreground="#9299A6" VerticalAlignment="Center" FontSize="10"/><Slider x:Name="UiScaleDownloadsSlider" Minimum="0.8" Maximum="1.2" Value="1" Width="90"/></StackPanel>
@@ -282,7 +287,16 @@
 		  <Button Grid.Column="5" x:Name="GalleryQueueClearCompletedButton" Content="Clear completed" MinWidth="120" MinHeight="36" Margin="4,0"/>
 		  <Button Grid.Column="6" x:Name="GalleryQueueClearAllButton" Content="Clear queue" MinWidth="104" MinHeight="36" Margin="4,0"/>
 		</Grid>
-		<Border Grid.Row="2" Background="#202329" CornerRadius="6" Padding="14" Margin="0,0,0,12">
+		<StackPanel Grid.Row="2" Orientation="Horizontal" Spacing="8" Margin="0,0,0,10">
+		  <TextBlock Text="Queue order" VerticalAlignment="Center" Foreground="#9299A6" FontSize="11"/>
+		  <ComboBox x:Name="GalleryQueueOrderComboBox" SelectedIndex="0" MinWidth="190" MinHeight="32">
+		    <ComboBoxItem Content="Oldest first"/>
+		    <ComboBoxItem Content="Newest first · from end"/>
+		    <ComboBoxItem Content="Post ID · ascending"/>
+		    <ComboBoxItem Content="Post ID · descending"/>
+		  </ComboBox>
+		</StackPanel>
+		<Border Grid.Row="3" Background="#202329" CornerRadius="6" Padding="14" Margin="0,0,0,12">
 		  <Grid RowDefinitions="Auto,Auto,Auto" ColumnDefinitions="*,Auto">
 			<TextBlock x:Name="GalleryQueueCurrentLabel" Text="Waiting for downloads" FontWeight="SemiBold"/>
 			<TextBlock x:Name="GalleryQueueSpeedLabel" Grid.Column="1" Text="0 B/s" Foreground="#AAB0BC"/>
@@ -290,8 +304,8 @@
 			<TextBlock x:Name="GalleryQueueProgressDetailLabel" Grid.Row="2" Text="No active file" Foreground="#9299A6" FontSize="10"/>
 		  </Grid>
 		</Border>
-		<ListBox Grid.Row="3" x:Name="GalleryQueueList" SelectionMode="Multiple" Background="#1C1F25" BorderThickness="0" FontSize="11"><ListBox.ItemTemplate><DataTemplate DataType="downloads:GalleryDownloadQueueItem"><TextBlock Text="{Binding DisplayLabel}" TextTrimming="CharacterEllipsis" Margin="8,5"/></DataTemplate></ListBox.ItemTemplate></ListBox>
-		<TextBlock Grid.Row="4" x:Name="GalleryQueueFooterLabel" Text="Queue is saved automatically and restored when the application starts." Foreground="#727B8A" FontSize="10" Margin="0,10,0,0"/>
+		<ListBox Grid.Row="4" x:Name="GalleryQueueList" SelectionMode="Multiple" Background="#1C1F25" BorderThickness="0" FontSize="11"><ListBox.ItemTemplate><DataTemplate DataType="downloads:GalleryDownloadQueueItem"><TextBlock Text="{Binding DisplayLabel}" TextTrimming="CharacterEllipsis" Margin="8,5"/></DataTemplate></ListBox.ItemTemplate></ListBox>
+		<TextBlock Grid.Row="5" x:Name="GalleryQueueFooterLabel" Text="Queue is saved automatically and restored when the application starts." Foreground="#727B8A" FontSize="10" Margin="0,10,0,0"/>
 	  </Grid>
 	</TabItem>
   </TabControl>

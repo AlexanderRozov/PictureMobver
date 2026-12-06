@@ -14,6 +14,8 @@ public sealed class GalleryPostPreview : INotifyPropertyChanged, IDisposable
 {
     private Bitmap? _thumbnail;
     private bool _thumbnailFailed;
+    private bool _thumbnailLoaded;
+    private bool _isSelected;
     private GalleryDownloadState _downloadState;
     private int _lane;
     private string? _downloadMessage;
@@ -42,6 +44,13 @@ public sealed class GalleryPostPreview : INotifyPropertyChanged, IDisposable
     }
 
     /// <summary>True once the preview could not be loaded after all attempts.</summary>
+    /// <summary>True after a thumbnail has been fetched successfully, even if its decoded bitmap was LRU-evicted.</summary>
+    public bool ThumbnailLoaded
+    {
+        get => _thumbnailLoaded;
+        set => _thumbnailLoaded = value;
+    }
+
     public bool ThumbnailFailed
     {
         get => _thumbnailFailed;
@@ -49,6 +58,17 @@ public sealed class GalleryPostPreview : INotifyPropertyChanged, IDisposable
         {
             if (_thumbnailFailed == value) return;
             _thumbnailFailed = value;
+            OnPropertyChanged();
+        }
+    }
+
+    public bool IsSelected
+    {
+        get => _isSelected;
+        set
+        {
+            if (_isSelected == value) return;
+            _isSelected = value;
             OnPropertyChanged();
         }
     }
@@ -97,12 +117,21 @@ public sealed class GalleryPostPreview : INotifyPropertyChanged, IDisposable
 
     public GalleryPostPreview(GalleryPost post) => Post = post;
 
-    public void Dispose()
+    /// <summary>Releases decoded pixels while keeping the gallery post and cached source bytes.</summary>
+    public void ReleaseThumbnail()
     {
-        _thumbnail?.Dispose();
+        if (_thumbnail is null) return;
+        _thumbnail.Dispose();
         _thumbnail = null;
         OnPropertyChanged(nameof(Thumbnail));
+        if (_thumbnailFailed)
+        {
+            _thumbnailFailed = false;
+            OnPropertyChanged(nameof(ThumbnailFailed));
+        }
     }
+
+    public void Dispose() => ReleaseThumbnail();
 
     private void OnPropertyChanged([CallerMemberName] string? propertyName = null) =>
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));

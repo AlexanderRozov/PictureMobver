@@ -31,10 +31,10 @@ public sealed class WeightedLruCache<TKey, TValue> where TKey : notnull
     public void Set(TKey key, TValue value, long weight)
     {
         if (weight <= 0) throw new ArgumentOutOfRangeException(nameof(weight));
-        if (weight > _capacity) return;
         lock (_gate)
         {
             RemoveCore(key);
+            if (weight > _capacity) return;
             var entry = new Entry(value, weight);
             var node = _lru.AddFirst((key, entry));
             _map.Add(key, node);
@@ -48,6 +48,24 @@ public sealed class WeightedLruCache<TKey, TValue> where TKey : notnull
     {
         lock (_gate) return RemoveCore(key);
     }
+
+    /// <summary>Removes all cached entries without affecting the configured capacity.</summary>
+    public void Clear()
+    {
+        lock (_gate)
+        {
+            _map.Clear();
+            _lru.Clear();
+            _weight = 0;
+        }
+    }
+
+    public long CurrentWeight
+    {
+        get { lock (_gate) return _weight; }
+    }
+
+    public long Capacity => _capacity;
 
     private bool RemoveCore(TKey key)
     {
