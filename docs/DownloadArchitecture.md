@@ -1,102 +1,123 @@
 # Download subsystem architecture
 
-The gallery download pipeline is provider-neutral. A source adapter owns site-specific API behavior; the shared queue and transfer engine own scheduling, persistence, recovery and file integrity.
+## Current state and migration target
 
-## Layers
+The downloader currently has three orchestration paths:
 
-- **Gallery provider** (`IGallerySourceProvider`): search, tags, preview streams and canonical post metadata.
-- **Resumable media adapter** (`IResumableGalleryDownloadProvider`, optional): authenticated media request creation, byte-range requests, validators and the final file name. This is separate from search pagination because sites frequently use different APIs/CDNs for those operations.
-- **Transfer engine** (`ResumableMediaTransferService`): stable partial files, sidecar checkpoints, Range validation, streaming, progress, final size validation and atomic rename.
-- **Queue** (`GalleryDownloadQueue`): SQLite-backed state, duplicate keys, retry/recovery, SHA-256 content deduplication, provider/global concurrency budgets and queue order.
-- **Disposable preview cache** (`WeightedLruCache`): byte-weighted in-memory cache for thumbnails and previews.
+- **Persistent queue:** SQLite state and the shared resumable transfer service, scheduled by the queue.
+- **Download all:** a separate search/discovery session with its own persisted state and retry/status handling.
+- **Sequential viewer:** orchestration and current-item state still live in `GalleryImageViewerWindow`; a media decode failure currently prevents the sequential save.
 
-## Download state and recovery
+These paths are not yet one engine. The goal is to converge them incrementally without replacing working providers or increasing the three-download concurrency limit.
 
-A queue item is uniquely identified by `(source_id, post_id)`. Its state is persisted independently of the UI:
+## Target dependency boundaries
 
-`Pending -> Downloading -> Completed`
+```
+App (views + composition root)
+        |
+Application (use cases, coordinator, retry policy)
+        |
+Core (identity, immutable media models, ports)
+        ^
+Infrastructure (HTTP adapters, file store, SQLite, codecs)
+```
 
-Failures are classified as `Failed` (retryable/manual retry) or `Unavailable` (permanent missing media such as HTTP 404).
+- **Core:** stable identity and immutable contracts only. No Avalonia, SkiaSharp, HttpClient, SQLite or filesystem policy.
+- **Application:** owns the download use case, per-item orchestration, retry classification, candidate selection, and result reporting. It depends on Core ports, not concrete Infrastructure classes.
+- **Infrastructure:** implements provider adapters, HTTP transport, streaming file writes, validation, SQLite repositories and image codecs.
+- **App:** invokes application use cases and renders state. It may reference Infrastructure only in the composition root to construct implementations; window code must not own HTTP, retry, persistence or file-finalization policy.
 
-On process startup:
-- `Downloading` entries are recovered as `Pending`.
-- `Completed` entries are retained only while their recorded output still exists.
-- stale content-hash entries are removed.
-- the selected queue ordering is restored from SQLite.
+The current App project references Infrastructure directly and the queue is still called from window orchestration. That is a migration debt, not the desired boundary. Extract ports into Core/Application first, then move orchestration out of the windows in small functional commits.
 
-A completed original is never an LRU candidate. Clearing a queue entry does not delete its downloaded file. The existing duplicate-content index is independent of queue ordering.
+## One item, one immutable identity
 
-## Resumable transfer protocol
+The target pipeline passes an immutable `LoadedMedia` value between stages. It must capture:
 
-The shared transfer engine writes to a stable `destination.ext.part` path and stores provider-independent metadata in `destination.ext.part.json`.
+- source ID and post ID;
+- gallery media index;
+- selected media candidate and whether it is original or reduced/sample;
+- temporary/final file path;
+- byte length and SHA-256;
+- detected extension and verification timestamp.
 
-- The partial file is flushed at 4 MiB intervals and at cancellation/error boundaries.
-- The sidecar is replaced atomically.
-- A restart uses the actual partial-file length as the byte offset.
-- Resume is attempted only when the checkpoint matches source, post ID and URL and includes a strong ETag or Last-Modified validator. Weak ETags are not used for If-Range.
-- The provider sends `Range: bytes=<offset>-` and `If-Range` when a validator exists.
-- The engine appends only when the response is `206 Partial Content`, its Content-Range starts at the exact requested offset, and the validator matches.
-- If the server returns `200 OK`, it ignored the range; the old partial is discarded and that full response is consumed from byte zero.
-- If the range or validator is inconsistent, the partial is discarded and a fresh request is made. A partial response is never appended speculatively.
-- If a server has no stable validator or does not support Range, that one file safely restarts from zero. Other completed queue items remain untouched.
-- The final file is moved into place only after transfer completion and expected-length validation. The queue then calculates SHA-256 and commits `Completed`.
+No save operation may read `_posts[_index]`, `_currentMediaIndex` or encoded bytes from mutable viewer fields after a network await. The item identity is captured before work begins and carried through completion.
 
-This is best-effort byte-level resume constrained by the remote server's HTTP behavior. Queue-level resume is always available; byte-level resume requires a stable validator and correct Range support.
+## Fetch, save and display are independent stages
 
-## Gallery thumbnail prefetch
+1. **Resolve plan:** a provider returns ordered media candidates with URL, referer and original/sample classification. The shared engine chooses a candidate; providers supply site-specific metadata only.
+2. **Fetch:** stream the response to a unique temporary file. Compute SHA-256 incrementally. Do not materialize `MemoryStream + ToArray + decoder` copies.
+3. **Validate:** check HTTP status, content type, nonempty body, supported image signature and known length. A successful HTTP response is not proof of a valid image.
+4. **Save:** flush the temporary file to disk, verify length/hash, then atomically move it into a collision-safe destination. Never replace or truncate a valid destination with a partial file.
+5. **Display:** decode from the saved file independently, on a worker thread and at a bounded size. Decode failure updates the viewer status but does not undo a verified save.
 
-Thumbnail acquisition is a gallery-wide background pipeline, separate from tile realization:
+Sequential must advance only after save completion and a durable per-item outcome has been recorded. A display failure is not a download failure.
 
-- Once search results are assembled, the app starts prefetching immediately and returns control to the UI.
-- The pipeline processes the complete result set in bounded batches of 80 with up to 8 concurrent requests; it does not wait for the user to scroll.
-- The search-scoped cancellation token is created when a search starts and remains active after results are assembled. It is cancelled only when a newer search replaces the gallery or the window closes.
-- Batch loading and viewport restoration share that token. Restoring visible tiles must never cancel the background prefetch.
-- A generation guard prevents a previous search from advancing the new search's cursor or clearing its running state.
-- Progress counts each gallery item only once; restoring an LRU-evicted bitmap does not inflate the completed count.
-- The virtualized viewport controls only which decoded bitmaps should be resident. It is not the source of truth for whether a thumbnail should be fetched.
-- The 64 MiB compressed-byte cache and 128 MiB decoded-bitmap LRU continue to bound memory. Evicted tiles can be restored when they become visible.
+## Shared failure taxonomy
 
-## Cache and LRU policy
+A single `DownloadFailureClassifier` is the policy source for Sequential, Download all and the persistent queue:
 
-The gallery uses two separate in-memory budgets:
-- compressed thumbnail/preview response bytes: 64 MiB weighted LRU; entries above 512 KiB are not admitted;
-- decoded Avalonia thumbnail bitmaps: 128 MiB weighted LRU, weighted by estimated decoded pixel memory (width × height × 4).
+| Category | Examples | Policy |
+| --- | --- | --- |
+| `Transient` | connection reset, timeout, truncated body, HTTP 408/5xx | bounded retry with backoff |
+| `RateLimited` | HTTP 429 or provider throttle with Retry-After | pause the affected provider until the requested time |
+| `Missing` | HTTP 404/410 | do not retry the same candidate; try the next candidate if present |
+| `Rejected` | 401/403, challenge page, invalid signature, unsupported media | no blind retry; report provider/auth/media failure |
+| `LocalIo` | disk full, permission denied, path too long | do not reduce network concurrency; surface local destination failure |
 
-A cache hit moves the entry to the most-recently-used end. New entries evict least-recently-used entries until the relevant byte budget is satisfied. The viewport keeps a small window of bitmap entries warm; when the user scrolls back, evicted tiles are decoded again from the compressed-byte cache or fetched if those bytes were also evicted.
+Retry policy is centralized and consumes classifier output. It must not retry every exception indiscriminately. `GalleryMediaResponse` carries both Retry-After delta and date values so the policy can honor either form.
 
-LRU is intentionally limited to disposable derived data:
-- thumbnail and preview response bytes: **LRU-evictable**;
-- decoded gallery tile bitmaps: **LRU-evictable**, rehydrated as the viewport moves;
-- decoded image previews: bounded cache in the existing preview decorator;
-- `.part` files and their checkpoints: **not LRU-evictable** while a queue item is pending/downloading;
-- completed user originals: **never LRU-evictable**;
-- SQLite queue state and SHA-256 index: **never cache-evicted**.
+## Durable outcomes and integrity
 
-A future disk thumbnail cache should have its own quota and access-time index. It must not share eviction policy with downloads or user output.
+SQLite is the intended source of truth for every workflow, not only the persistent queue. The per-item outcome model is:
 
-## Scheduling and order
+- `CompletedOriginal`
+- `CompletedReduced`
+- `Failed`
+- `Unavailable`
 
-The persistent queue and the page-based "Download all" workflow both route Booru/Danbooru media through the same resumable transfer engine. Download all persists its current search/page session, skips completed output files (including reduced-quality sample files and gallery directories), and resumes a current .part file when the provider can validate a byte range. The two UI workflows are prevented from running simultaneously so they cannot race on the same output or partial file.
+Persist `content_sha256`, `byte_length`, `verified_at_utc`, output path, candidate kind, attempt count and last failure category. A sample is never silently treated as an original. Offer an explicit upgrade action when a better candidate becomes available.
 
-The persistent queue's application-wide file-transfer ceiling remains three active downloads, regardless of how many providers are registered. Provider request budgets remain separate so search/thumbnail API traffic can be throttled independently. Download all retains its own per-source lane limits and adaptive back-off.
+Duplicate detection must not delete a newly downloaded file or recursively delete its gallery directory. Keep both paths or record an explicit duplicate relationship; any cleanup must be a separate user-confirmed quarantine/trash operation.
 
-Queue order is persisted:
-- Oldest first
-- Newest first (reverse enqueue order, useful to start from the end of a gallery result set)
-- Post ID ascending
-- Post ID descending
+## Deterministic HTTP test harness
 
-The order affects only pending items. It never changes completed files or re-adds them to the queue.
+All HTTP behavior must be testable without public websites. Provider tests use an injected `HttpMessageHandler` or local loopback server and cover:
 
-## Adding another site
+- large streamed bodies without eager buffering;
+- slow response bodies;
+- connection interruption after partial bytes;
+- HTTP 404 and 410;
+- HTML/JSON challenge responses with a successful status;
+- HTTP 429 with both Retry-After formats;
+- HTTP 5xx and provider-specific 509;
+- servers that ignore Range and return 200;
+- invalid Content-Range / changed ETag;
+- cancellation and destination write failures.
 
-A new site can implement only `IGallerySourceProvider` and use the legacy non-resumable fallback. For resumable support, implement `IResumableGalleryDownloadProvider`:
+The test harness must be deterministic, fast, offline and reusable by every provider adapter. Live provider tests remain opt-in and are not substitutes for these tests.
 
-1. `GetDownloadFileName` must return a deterministic safe file name for the post.
-2. `OpenDownloadAsync` must preserve that site's authentication, headers, cookies, CDN routing and rate-limit behavior.
-3. For nonzero offsets, it should send Range and If-Range as requested.
-4. Return the actual HTTP status, Content-Length, Content-Range start/total, ETag and Last-Modified in `GalleryMediaResponse`. Do not claim a range was accepted unless the server actually returned a valid partial response.
-5. `DownloadResumableAsync` should normally delegate to `ResumableMediaTransferService`. A site with special original/sample fallback can override it and invoke the base transfer for each candidate URL.
-6. Providers serving HTML pages, archives, or generated multi-file output can set `SupportsResumableTransfer` to false and retain their specialized download implementation until they expose a suitable byte-stream contract.
+## E-Hentai adapter
 
-The provider adapter must not implement its own queue, retry loop, cache eviction, or completion database. Those are shared responsibilities.
+E-Hentai is an HTML gallery provider, not a Booru provider. Its current inheritance from `BooruGalleryProviderBase` is a known design debt. Move common HTTP primitives to a neutral adapter base or injected HTTP transport; do not make E-Hentai inherit booru API semantics.
+
+The E-Hentai workstream must separately verify, rather than assume:
+
+- whether the `/s/` page exposes a sample or original;
+- how 509 quota pages are represented and recognized;
+- whether alternate image servers can be resolved after a server failure;
+- paginated galleries with thousands of image pages;
+- linear-time existing-file lookup and manifest checkpointing;
+- bounded viewer cache with O(1) membership and synchronized search-page URL state;
+- parser behavior against saved HTML fixtures.
+
+Use one tested parser for gallery pages, image pages, pagination and full-image URL extraction. Avoid regular-expression parsing scattered across the provider.
+
+## Incremental migration order
+
+1. Build the offline HTTP test harness and lock down current transfer behavior.
+2. Introduce immutable media identity and separate fetch/save/display.
+3. Add the shared failure classifier and Retry-After-aware retry policy.
+4. Persist per-item outcomes in SQLite and migrate Download all / Sequential to it.
+5. Add file hash/length verification and atomic finalization to all download paths.
+6. Fix and test E-Hentai independently.
+7. Only after these are stable, consolidate provider capabilities and move all orchestration behind Application use cases.

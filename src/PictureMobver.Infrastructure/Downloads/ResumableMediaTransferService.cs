@@ -76,8 +76,10 @@ public sealed class ResumableMediaTransferService
                 offset > 0 ? checkpoint?.LastModified : null,
                 cancellationToken);
 
-            if (response.StatusCode == (int)HttpStatusCode.NotFound)
-                throw new HttpRequestException($"Media not found: {mediaUri}", null, HttpStatusCode.NotFound);
+            if (response.StatusCode is (int)HttpStatusCode.NotFound or (int)HttpStatusCode.Gone)
+                throw new GalleryHttpException(
+                    $"Media not found: {mediaUri}", (HttpStatusCode)response.StatusCode,
+                    response.RetryAfterDelay, response.RetryAfterDate);
 
             if (offset > 0 && response.StatusCode == (int)HttpStatusCode.RequestedRangeNotSatisfiable)
             {
@@ -116,8 +118,9 @@ public sealed class ResumableMediaTransferService
                 }
 
                 if (response.StatusCode >= 400)
-                    throw new HttpRequestException($"Media range request failed with HTTP {response.StatusCode}.",
-                        null, (HttpStatusCode)response.StatusCode);
+                    throw new GalleryHttpException(
+                        $"Media range request failed with HTTP {response.StatusCode}.",
+                        (HttpStatusCode)response.StatusCode, response.RetryAfterDelay, response.RetryAfterDate);
                 if (response.StatusCode != (int)HttpStatusCode.OK)
                     throw new HttpRequestException($"Unexpected HTTP status {response.StatusCode} for media range.");
 
@@ -134,8 +137,9 @@ public sealed class ResumableMediaTransferService
             else if (offset == 0 && response.StatusCode != (int)HttpStatusCode.OK)
             {
                 if (response.StatusCode >= 400)
-                    throw new HttpRequestException($"Media request failed with HTTP {response.StatusCode}.",
-                        null, (HttpStatusCode)response.StatusCode);
+                    throw new GalleryHttpException(
+                        $"Media request failed with HTTP {response.StatusCode}.",
+                        (HttpStatusCode)response.StatusCode, response.RetryAfterDelay, response.RetryAfterDate);
                 throw new InvalidDataException($"Unexpected HTTP status {response.StatusCode} for a full media request.");
             }
 

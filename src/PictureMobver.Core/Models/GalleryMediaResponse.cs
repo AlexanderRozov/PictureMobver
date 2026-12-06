@@ -16,7 +16,9 @@ public sealed class GalleryMediaResponse : IAsyncDisposable
         long? totalLength,
         string? entityTag,
         DateTimeOffset? lastModified,
-        Func<ValueTask> dispose)
+        Func<ValueTask> dispose,
+        TimeSpan? retryAfterDelay = null,
+        DateTimeOffset? retryAfterDate = null)
     {
         Content = content ?? throw new ArgumentNullException(nameof(content));
         StatusCode = statusCode;
@@ -25,6 +27,8 @@ public sealed class GalleryMediaResponse : IAsyncDisposable
         TotalLength = totalLength;
         EntityTag = entityTag;
         LastModified = lastModified;
+        RetryAfterDelay = retryAfterDelay;
+        RetryAfterDate = retryAfterDate;
         _dispose = dispose ?? throw new ArgumentNullException(nameof(dispose));
     }
 
@@ -35,6 +39,8 @@ public sealed class GalleryMediaResponse : IAsyncDisposable
     public long? TotalLength { get; }
     public string? EntityTag { get; }
     public DateTimeOffset? LastModified { get; }
+    public TimeSpan? RetryAfterDelay { get; }
+    public DateTimeOffset? RetryAfterDate { get; }
 
     public ValueTask DisposeAsync() => _dispose();
 }

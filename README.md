@@ -104,6 +104,7 @@ A few useful places to start:
 - `src/PictureMobver.Infrastructure/Sources/` — gallery provider implementations.
 - `src/PictureMobver.Infrastructure/Downloads/` — persistent gallery download queue.
 - `docs/Architecture.md` — dependency direction and performance rules.
+- `docs/DownloadArchitecture.md` — download pipeline boundaries, reliability policy and migration order.
 
 ## Architecture in a nutshell
 
@@ -215,21 +216,27 @@ The roadmap is ordered by product risk and user value. Reliability and preservat
 
 ### Milestone 1 — Reliability and data integrity
 
-**Goal:** every selected image must either be saved correctly or reported as a failure that can be retried.
+**Goal:** every selected image is either saved correctly or reported as a durable, actionable failure. This milestone is C#-only.
 
-- Audit the full image lifecycle: provider URL resolution, HTTP response validation, reading, decoding, preview display, saving and final file replacement.
-- Unify provider-level original-media URL resolution so the viewer and downloader use the correct original URL and consistent fallback behavior.
-- Cover expired, redirected, page-based and alternate media URLs, including 404 recovery where the provider exposes another valid original URL.
-- Make Sequential processing item-safe: bind every load and save to the exact post/media identity; prevent a late response from one item being saved under the next item's name.
-- Sequential must wait for the original bytes to finish loading, display the corresponding image, save those same bytes without making a second HTTP request, flush and close the output, and only then advance.
-- A failed load or save must be visible in the result and must not be counted as a successful save. Define retry, skip and stop behavior explicitly.
-- Retry only transient network/server/read failures. Do not repeatedly retry permanent errors such as authorization failures, missing files or unsupported media.
-- Preserve resumability, temporary-file safety and existing-file checks. Never replace a valid destination with a partial or invalid download.
-- Verify large files and images above 4096×4096, including slow responses, cancellation, timeouts and interrupted writes.
-- Keep the existing 512 MB viewer limit explicit and test its boundary; do not turn a size-limit error into an endless retry.
-- Add regression tests for original URL resolution, 404/page URL fallback, retry classification, item identity, save/flush ordering and interrupted transfers.
+Work in this order:
 
-**Exit criteria:** repeated Sequential runs do not silently lose or mislabel images; each item has a clear success/failure outcome; resumed downloads do not corrupt or overwrite valid files.
+1. **Deterministic test harness.** Add an offline HTTP stub/loopback harness for large bodies, slow reads, interrupted streams, 404/410, HTML challenges, 429 + Retry-After, 5xx/509, ignored Range, invalid Content-Range, cancellation and local write failures. Keep live provider tests opt-in.
+2. **Separate fetch, save and display.** Fetch original bytes to a unique temporary file, validate them, atomically save them, and only then attempt a bounded preview decode. A decoder failure must never discard a valid download. Replace mutable viewer-field save identity with an immutable `LoadedMedia` carrying source/post/media index, candidate, path, byte length, SHA-256 and extension.
+3. **Unify failure classification and retry policy.** Use one `DownloadFailureClassifier` with `Transient`, `RateLimited`, `Missing`, `Rejected` and `LocalIo`. Honor Retry-After. Do not retry permanent failures or reduce network concurrency for disk/path errors.
+4. **Persist per-item outcomes.** Use SQLite as the common outcome journal for queue, Download all and Sequential: success/original, reduced/sample, failed and unavailable. Record the candidate and attempts so every skipped item has an explanation.
+5. **Verify integrity.** Store `content_sha256`, `byte_length` and `verified_at_utc`; validate image signatures and expected length before finalization. Use atomic same-volume replacement and never overwrite a valid destination with a partial file.
+6. **Harden E-Hentai separately.** Verify sample/original behavior, 509 pages and alternate-server recovery with fixtures. Replace quadratic existing-file/cache checks and per-image manifest rewrites; synchronize shared page state and test galleries with thousands of images.
+
+Architecture constraints for this milestone:
+
+- Keep Core independent of UI, HTTP, SQLite and codecs.
+- Put orchestration and retry policy in Application; Infrastructure implements HTTP, file and database ports.
+- App windows must not own transfer policy, persistence or finalization. App may wire Infrastructure in its composition root.
+- Replace provider capability `is` chains over time with one provider-neutral media plan (ordered candidates containing URL, referer and original/reduced classification). Do not combine this with a risky all-at-once provider rewrite.
+- Do not delete duplicate downloads automatically. Preserve both paths or record an explicit duplicate relation; cleanup is a separate confirmed quarantine/trash action.
+- Do not touch Rust until the C# milestone is implemented, tested and accepted.
+
+**Exit criteria:** the offline test matrix passes; Sequential saves valid bytes even when display decoding fails; each item has an immutable identity and durable outcome; retries are category-aware; originals are never replaced by partial or reduced files; E-Hentai behavior is covered by saved fixtures.
 
 ### Milestone 2 — Large-collection performance
 

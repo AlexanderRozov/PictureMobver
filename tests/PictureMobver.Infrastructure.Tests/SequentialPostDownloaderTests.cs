@@ -53,16 +53,17 @@ public sealed class SequentialPostDownloaderTests
     }
 
     [Fact]
-    public async Task Gives_up_after_five_attempts_and_reports_the_error()
+    public async Task Does_not_retry_permanent_missing_media()
     {
-        var provider = new FakeProvider(_ => throw new HttpRequestException("HTTP 404"));
+        var provider = new FakeProvider(_ =>
+            throw new HttpRequestException("HTTP 404", null, System.Net.HttpStatusCode.NotFound));
         var downloader = new SequentialPostDownloader(retryDelay: TimeSpan.Zero);
 
         var result = await downloader.DownloadAsync(provider, Post, "dest");
 
         Assert.False(result.Succeeded);
-        Assert.Equal(5, provider.Calls);
-        Assert.Equal("HTTP 404", result.Error);
+        Assert.Equal(1, provider.Calls);
+        Assert.Equal(DownloadFailureCategory.Missing, result.FailureCategory);
     }
 
     [Fact]

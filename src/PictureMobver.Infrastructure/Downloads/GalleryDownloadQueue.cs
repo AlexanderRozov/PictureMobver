@@ -479,12 +479,13 @@ public sealed class GalleryDownloadQueue
                 await UpdateAsync(item, x => x with { Status = GalleryDownloadStatus.Pending, Error = "Paused." }, CancellationToken.None);
                 throw;
             }
-            catch (HttpRequestException ex) when (ex.StatusCode == System.Net.HttpStatusCode.NotFound)
+            catch (Exception ex) when (
+                DownloadFailureClassifier.Classify(ex).Category == DownloadFailureCategory.Missing)
             {
                 await UpdateAsync(item, x => x with
                 {
                     Status = GalleryDownloadStatus.Unavailable,
-                    Error = $"HTTP 404: remote file is unavailable. The post may have been deleted or its file URL may be stale. URL: {item.Post.FileUrl}"
+                    Error = $"Remote media is unavailable: {ex.Message}. URL: {item.Post.FileUrl}"
                 }, CancellationToken.None);
             }
             catch (Exception ex)
@@ -575,10 +576,8 @@ public sealed class GalleryDownloadQueue
         IProgress<GalleryDownloadProgress>? progress,
         CancellationToken cancellationToken)
     {
-        // Retry only transient server and transport failures. A 404 is treated as a
-        // permanent URL miss; Gelbooru resolves its sample/original fallback in its provider.
         const int maxAttempts = 3;
-        for (var attempt = 1; ; attempt++)
+        for (var attempt = 1; attempt <= maxAttempts; attempt++)
         {
             await using var lease = await controller.AcquireAsync(cancellationToken);
             await using var globalLease = await _globalDownloadController.AcquireAsync(cancellationToken);
@@ -593,63 +592,32 @@ public sealed class GalleryDownloadQueue
                 controller.ReportSuccess();
                 return path;
             }
-            catch (HttpRequestException ex) when (IsRetryable(ex) && attempt < maxAttempts)
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
-                // Release the slot before waiting so other queued downloads can proceed.
-                if (ex.StatusCode != System.Net.HttpStatusCode.NotFound)
-                    controller.ReportFailure(ex.StatusCode == System.Net.HttpStatusCode.TooManyRequests);
+                throw;
+            }
+            catch (Exception ex)
+            {
+                var failure = DownloadFailureClassifier.Classify(ex, DownloadFailureStage.Transport);
+                if (!failure.IsRetryable || attempt == maxAttempts)
+                {
+                    if (failure.IsRetryable)
+                        controller.ReportFailure(failure.Category == DownloadFailureCategory.RateLimited);
+                    throw;
+                }
+
+                controller.ReportFailure(failure.Category == DownloadFailureCategory.RateLimited);
+                // Release both concurrency slots while waiting for the shared retry policy.
                 await globalLease.DisposeAsync();
                 await lease.DisposeAsync();
-                await Task.Delay(GetRetryDelay(attempt, ex.StatusCode), cancellationToken);
-            }
-            catch (InvalidDataException)
-            {
-                // A malformed/empty response is not transient; do not download it repeatedly.
-                throw;
-            }
-            catch (IOException) when (attempt < maxAttempts)
-            {
-                controller.ReportFailure(rateLimited: false);
-                await globalLease.DisposeAsync();
-                await lease.DisposeAsync();
-                await Task.Delay(GetRetryDelay(attempt, null), cancellationToken);
-            }
-            catch (TimeoutException) when (attempt < maxAttempts)
-            {
-                controller.ReportFailure(rateLimited: false);
-                await globalLease.DisposeAsync();
-                await lease.DisposeAsync();
-                await Task.Delay(GetRetryDelay(attempt, null), cancellationToken);
-            }
-            catch (HttpRequestException ex)
-            {
-                if (IsRetryable(ex) && ex.StatusCode != System.Net.HttpStatusCode.NotFound)
-                    controller.ReportFailure(ex.StatusCode == System.Net.HttpStatusCode.TooManyRequests);
-                throw;
-            }
-            catch (IOException)
-            {
-                controller.ReportFailure(rateLimited: false);
-                throw;
-            }
-            catch (TimeoutException)
-            {
-                controller.ReportFailure(rateLimited: false);
-                throw;
-            }
-            catch (TaskCanceledException) when (!cancellationToken.IsCancellationRequested && attempt < maxAttempts)
-            {
-                controller.ReportFailure(rateLimited: false);
-                await globalLease.DisposeAsync();
-                await lease.DisposeAsync();
-                await Task.Delay(GetRetryDelay(attempt, null), cancellationToken);
-            }
-            catch (TaskCanceledException) when (!cancellationToken.IsCancellationRequested)
-            {
-                controller.ReportFailure(rateLimited: false);
-                throw;
+                var fallbackDelay = GetRetryDelay(attempt, ex is HttpRequestException http ? http.StatusCode : null);
+                var delay = failure.GetRetryDelay(fallbackDelay, DateTimeOffset.UtcNow);
+                if (delay > TimeSpan.Zero)
+                    await Task.Delay(delay, cancellationToken);
             }
         }
+
+        throw new InvalidOperationException("Download retry loop exited without a result.");
     }
 
     private async Task UpdateAsync(

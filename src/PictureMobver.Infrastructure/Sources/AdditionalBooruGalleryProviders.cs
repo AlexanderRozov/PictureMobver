@@ -77,13 +77,9 @@ public abstract class BooruGalleryProviderBase : IGalleryProgressSourceProvider,
         try
         {
             var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
-            var mediaType = response.Content.Headers.ContentType?.MediaType;
-            if (response.IsSuccessStatusCode && mediaType is not null &&
-                (mediaType.Equals("text/html", StringComparison.OrdinalIgnoreCase) ||
-                 mediaType.Equals("application/xhtml+xml", StringComparison.OrdinalIgnoreCase) ||
-                 mediaType.Equals("application/json", StringComparison.OrdinalIgnoreCase) ||
-                 mediaType.Equals("application/xml", StringComparison.OrdinalIgnoreCase)))
-                throw new InvalidDataException($"Media host '{mediaUri.Host}' returned {mediaType} instead of an image.");
+            if (response.IsSuccessStatusCode)
+                MediaResponseValidator.EnsureImageContentType(
+                    response.Content.Headers.ContentType?.MediaType, mediaUri.Host);
 
             return new GalleryMediaResponse(stream, (int)response.StatusCode,
                 response.Content.Headers.ContentLength,
@@ -91,7 +87,9 @@ public abstract class BooruGalleryProviderBase : IGalleryProgressSourceProvider,
                 response.Content.Headers.ContentRange?.Length,
                 response.Headers.ETag?.ToString(),
                 response.Content.Headers.LastModified,
-                () => { response.Dispose(); return ValueTask.CompletedTask; });
+                () => { response.Dispose(); return ValueTask.CompletedTask; },
+                response.Headers.RetryAfter?.Delta,
+                response.Headers.RetryAfter?.Date);
         }
         catch { response.Dispose(); throw; }
     }
@@ -171,17 +169,8 @@ public abstract class BooruGalleryProviderBase : IGalleryProgressSourceProvider,
         try
         {
             response.EnsureSuccessStatusCode();
-            var mediaType = response.Content.Headers.ContentType?.MediaType;
-            if (mediaType is not null &&
-                (mediaType.Equals("text/html", StringComparison.OrdinalIgnoreCase) ||
-                 mediaType.Equals("application/xhtml+xml", StringComparison.OrdinalIgnoreCase) ||
-                 mediaType.Equals("application/json", StringComparison.OrdinalIgnoreCase) ||
-                 mediaType.Equals("application/xml", StringComparison.OrdinalIgnoreCase)))
-            {
-                throw new InvalidDataException(
-                    $"Media host '{mediaUri.Host}' returned {mediaType} instead of an image. " +
-                    "The site may be showing a hotlink challenge, login page, or access error.");
-            }
+            MediaResponseValidator.EnsureImageContentType(
+                response.Content.Headers.ContentType?.MediaType, mediaUri.Host);
             return new OwnedResponseStream(await response.Content.ReadAsStreamAsync(cancellationToken), response);
         }
         catch { response.Dispose(); throw; }

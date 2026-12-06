@@ -200,11 +200,8 @@ public sealed class XWebViewGalleryProvider : IGallerySourceProvider, IDisposabl
         try
         {
             response.EnsureSuccessStatusCode();
-            var mediaType = response.Content.Headers.ContentType?.MediaType;
-            if (mediaType is not null &&
-                (mediaType.StartsWith("text/", StringComparison.OrdinalIgnoreCase) ||
-                 mediaType.Contains("json", StringComparison.OrdinalIgnoreCase)))
-                throw new InvalidDataException($"X media host returned {mediaType} instead of an image.");
+            MediaResponseValidator.EnsureImageContentType(
+                response.Content.Headers.ContentType?.MediaType, mediaUri.Host);
 
             return new ResponseOwnedStream(
                 await response.Content.ReadAsStreamAsync(cancellationToken),
