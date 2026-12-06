@@ -873,6 +873,7 @@ public sealed partial class MainWindow
             Interlocked.Increment(ref state.Failed);
             item.SetDownloadState(GalleryDownloadState.Failed, message: result.Error);
             AppendDownloadFailure(page, post, result.Error);
+            await RecordDownloadOutcomeSafelyAsync(post, null, GalleryDownloadOutcomeStatus.Failed, result.Error, token);
             if (IsThrottlingError(result.Error)) BackOffLanes(state);
         }
         else if (result.IsReducedQuality)
@@ -887,6 +888,8 @@ public sealed partial class MainWindow
             }
             item.SetDownloadState(GalleryDownloadState.ReducedQuality,
                 message: "Reduced-size sample saved locally");
+            await RecordDownloadOutcomeSafelyAsync(post, result.FilePath,
+                GalleryDownloadOutcomeStatus.Reduced, note, token);
             AppendDownloadFailure(page, post, note);
         }
         else
@@ -901,11 +904,28 @@ public sealed partial class MainWindow
             item.SetDownloadState(
                 result.IsReducedQuality ? GalleryDownloadState.ReducedQuality : GalleryDownloadState.Done,
                 message: result.IsReducedQuality ? "Reduced-size sample saved locally" : "Downloaded · local file ready");
+            await RecordDownloadOutcomeSafelyAsync(post, result.FilePath,
+                GalleryDownloadOutcomeStatus.Success, null, token);
         }
 
         lane.Progress = 100;
         lane.IsIndeterminate = false;
         ShowPageProgress(page, state, laneCount);
+    }
+
+    private async Task RecordDownloadOutcomeSafelyAsync(
+        GalleryPost post, string? path, GalleryDownloadOutcomeStatus status,
+        string? error, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await _galleryOutcomeJournal.RecordAsync(post.SourceId, post.Id, 0,
+                status, path, error, cancellationToken);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
+        {
+            GalleryStatusLabel.Text = $"Outcome journal warning: {ex.Message}";
+        }
     }
 
     // The site pushed back (429/503): retire one lane for the rest of the page, at most once every 5 seconds.

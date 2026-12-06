@@ -10,6 +10,7 @@ using PictureMobver.Application.Gallery;
 using PictureMobver.Application.Sources;
 using PictureMobver.Core.Models;
 using PictureMobver.Infrastructure.Imaging;
+using PictureMobver.Infrastructure.Downloads;
 using SkiaSharp;
 
 namespace PictureMobver.App;
@@ -47,6 +48,8 @@ public sealed class GalleryImageViewerWindow : Window
     private readonly string? _destinationDirectory;
     private LoadedMedia? _loadedMedia;
     private readonly IMediaFileStore _mediaFileStore;
+    private readonly GalleryDownloadOutcomeJournal? _outcomeJournal;
+    private string? _lastSavedPath;
     private bool _preserveOriginalOnly;
     private readonly ComboBox _saveFormatSelector;
     private readonly Button _saveToFolderButton;
@@ -67,10 +70,12 @@ public sealed class GalleryImageViewerWindow : Window
         string? destinationDirectory = null,
         bool sequentialMode = false,
         string sequentialFormat = "Original",
-        IMediaFileStore? mediaFileStore = null)
+        IMediaFileStore? mediaFileStore = null,
+        GalleryDownloadOutcomeJournal? outcomeJournal = null)
     {
         _providers = providers;
         _mediaFileStore = mediaFileStore ?? throw new ArgumentNullException(nameof(mediaFileStore));
+        _outcomeJournal = outcomeJournal;
         _posts = posts;
         _localFiles = localFiles ?? new Dictionary<(string SourceId, long Id), LocalGalleryFile>();
         _destinationDirectory = destinationDirectory;
@@ -592,6 +597,7 @@ public sealed class GalleryImageViewerWindow : Window
         var loadedMedia = _loadedMedia;
         if (loadedMedia is null) return;
         _lastSaveSucceeded = false;
+        _lastSavedPath = null;
         var post = loadedMedia.Post;
         var sourceExtension = "." + loadedMedia.Extension.TrimStart('.');
         var format = _saveFormatSelector.SelectedItem?.ToString() ?? "Original";
@@ -673,6 +679,7 @@ public sealed class GalleryImageViewerWindow : Window
                 else await output.WriteAsync(convertedBytes!);
                 await output.FlushAsync();
                 _status.Text = $"Saved: {pickedFile.Name}";
+                _lastSavedPath = null;
             }
             else
             {
@@ -683,6 +690,7 @@ public sealed class GalleryImageViewerWindow : Window
                 var finalPath = await _mediaFileStore.SaveAtomicallyAsync(
                     destinationPath!, source, outputLength, outputHash, CancellationToken.None);
                 _status.Text = $"Saved: {finalPath}";
+                _lastSavedPath = finalPath;
             }
 
             _lastSaveSucceeded = true;
@@ -752,12 +760,26 @@ public sealed class GalleryImageViewerWindow : Window
                         loadedMedia.MediaIndex == mediaIndex)
                     {
                         await SaveCurrentAsync(useDestination: true);
-                        if (_lastSaveSucceeded) _sequentialSaved++;
-                        else _sequentialFailed++;
+                        if (_lastSaveSucceeded)
+                        {
+                            _sequentialSaved++;
+                            await RecordSequentialOutcomeAsync(post, mediaIndex,
+                                _lastSavedPath, _lastSavedPath is not null && GalleryFileNaming.IsSampleFile(_lastSavedPath)
+                                    ? GalleryDownloadOutcomeStatus.Reduced
+                                    : GalleryDownloadOutcomeStatus.Success, null);
+                        }
+                        else
+                        {
+                            _sequentialFailed++;
+                            await RecordSequentialOutcomeAsync(post, mediaIndex, null,
+                                GalleryDownloadOutcomeStatus.Failed, "The verified media could not be saved.");
+                        }
                     }
                     else
                     {
                         _sequentialFailed++;
+                        await RecordSequentialOutcomeAsync(post, mediaIndex, null,
+                            GalleryDownloadOutcomeStatus.Failed, "Media could not be loaded or verified.");
                     }
                     _currentMediaIndex = mediaIndex + 1;
                 }
@@ -776,6 +798,22 @@ public sealed class GalleryImageViewerWindow : Window
         finally
         {
             _sequentialAdvancing = false;
+        }
+    }
+
+    private async Task RecordSequentialOutcomeAsync(
+        GalleryPost post, int mediaIndex, string? path,
+        GalleryDownloadOutcomeStatus status, string? error)
+    {
+        if (_outcomeJournal is null) return;
+        try
+        {
+            await _outcomeJournal.RecordAsync(post.SourceId, post.Id, mediaIndex,
+                status, path, error, CancellationToken.None);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
+        {
+            _status.Text = $"Outcome journal warning: {ex.Message}";
         }
     }
 

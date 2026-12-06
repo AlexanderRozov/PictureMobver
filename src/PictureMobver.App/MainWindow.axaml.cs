@@ -69,6 +69,7 @@ public sealed partial class MainWindow : Window
     private readonly HashSet<string> _selectedGallerySourceIds = new(StringComparer.OrdinalIgnoreCase) { "danbooru" };
     private readonly GallerySourceProviderRegistry _galleryProviders;
     private readonly GalleryDownloadQueue _galleryQueue = new();
+    private readonly GalleryDownloadOutcomeJournal _galleryOutcomeJournal = new();
     private readonly IMediaFileStore _mediaFileStore = new AtomicMediaFileStore();
     private readonly ObservableCollection<GalleryPostPreview> _galleryPosts = [];
     private CancellationTokenSource? _galleryPreviewCancellation;
