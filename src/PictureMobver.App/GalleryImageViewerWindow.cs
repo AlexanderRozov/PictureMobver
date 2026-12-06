@@ -676,7 +676,7 @@ public sealed class GalleryImageViewerWindow : Window
             }
             else
             {
-                await using var source = format == "Original"
+                await using Stream source = format == "Original"
                     ? new FileStream(loadedMedia.StagedFilePath, FileMode.Open, FileAccess.Read, FileShare.Read,
                         128 * 1024, FileOptions.Asynchronous | FileOptions.SequentialScan)
                     : new MemoryStream(convertedBytes!, writable: false);
