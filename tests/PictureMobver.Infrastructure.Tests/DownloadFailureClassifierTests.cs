@@ -1,5 +1,5 @@
 using System.Net;
-using PictureMobver.Core.Models;
+using PictureMobver.Application.Gallery;
 
 namespace PictureMobver.Infrastructure.Tests;
 

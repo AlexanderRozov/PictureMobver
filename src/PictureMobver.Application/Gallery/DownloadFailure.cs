@@ -1,6 +1,6 @@
 using System.Net;
 
-namespace PictureMobver.Core.Models;
+namespace PictureMobver.Application.Gallery;
 
 public enum DownloadFailureCategory
 {
