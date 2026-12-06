@@ -21,6 +21,10 @@ internal sealed class LocalGalleryFileIndex
 
     public int Count => _files.Count;
     public IReadOnlyCollection<string> Stems => _files.Keys.ToArray();
+    public IReadOnlyCollection<string> OriginalStems => _files
+        .Where(pair => !pair.Value.IsSample)
+        .Select(pair => pair.Key)
+        .ToArray();
 
     public static LocalGalleryFileIndex Build(string directory)
     {

@@ -698,7 +698,7 @@ public sealed partial class MainWindow
 
     /// <summary>Returns validated image stems already present in the destination folder.</summary>
     private static HashSet<string> FindExistingDownloads(string directory) =>
-        new(LocalGalleryFileIndex.Build(directory).Stems, StringComparer.OrdinalIgnoreCase);
+        new(LocalGalleryFileIndex.Build(directory).OriginalStems, StringComparer.OrdinalIgnoreCase);
 
     private void ShowPageProgress(int page, PageDownloadState state, int lanes)
     {

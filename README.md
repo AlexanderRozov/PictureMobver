@@ -179,7 +179,7 @@ Use `osx-x64` for Intel Macs. Native AOT publishing must be performed with the a
 
 ## Tests
 
-The solution contains unit tests for sorting, tag filtering, page buffering, local source discovery, preview decoding, caching and sequential downloading.
+The solution contains unit tests for sorting, tag filtering, page buffering, local source discovery, preview decoding, caching, sequential downloading, HTTP transfer behavior, atomic file writes, failure classification and queue duplicate/sample handling.
 
 The real-network Danbooru integration tests are opt-in so ordinary test runs can stay deterministic. They require outbound HTTPS access to Danbooru and its media CDN.
 

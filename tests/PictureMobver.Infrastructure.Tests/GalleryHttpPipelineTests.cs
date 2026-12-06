@@ -92,6 +92,26 @@ public sealed class GalleryHttpPipelineTests
     }
 
     [Fact]
+    public async Task Exposes_retry_after_http_date()
+    {
+        var retryAt = DateTimeOffset.UtcNow.AddMinutes(2);
+        using var client = new HttpClient(new StubHttpMessageHandler((_, _) =>
+        {
+            var response = CreateResponse(HttpStatusCode.TooManyRequests,
+                new ByteArrayContent([]), "text/plain");
+            response.Headers.RetryAfter = new RetryConditionHeaderValue(retryAt);
+            return Task.FromResult(response);
+        }));
+        using var provider = new TestGalleryProvider(client);
+
+        await using var media = await provider.OpenDownloadAsync(
+            MediaUri, 0, null, null, CancellationToken.None);
+
+        Assert.Equal(retryAt, media.RetryAfterDate);
+        Assert.Null(media.RetryAfterDelay);
+    }
+
+    [Fact]
     public async Task Exposes_server_ignored_range_as_a_full_response()
     {
         using var client = new HttpClient(new StubHttpMessageHandler((request, _) =>
