@@ -16,7 +16,9 @@ namespace PictureMobver.Infrastructure.Sources;
 public sealed class DanbooruGalleryProvider : IGalleryProgressSourceProvider, IResumableGalleryDownloadProvider, IDisposable
 {
     private const int ApiPageSize = 200;
-    private const int MaximumCachedPostsPerQuery = 10_000;
+    // Unauthenticated and Member accounts are limited to 1,000 search pages by Danbooru.
+    // At 200 posts per page, the maximum raw result window is 200,000 posts.
+    private const int MaximumSourcePagesPerQuery = 1_000;
     private readonly HttpClient _httpClient;
     private readonly bool _ownsClient;
     private readonly Uri _baseUri;
@@ -116,7 +118,7 @@ public sealed class DanbooruGalleryProvider : IGalleryProgressSourceProvider, IR
 
             var requiredCount = (long)requestedPage * pageSize;
             while (!state.Exhausted && state.Posts.Count < requiredCount &&
-                   state.Posts.Count < MaximumCachedPostsPerQuery)
+                   state.NextSourcePage <= MaximumSourcePagesPerQuery)
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 var sourcePage = await FetchSourcePageAsync(state.SourceQuery, state.NextSourcePage, cancellationToken);
@@ -137,7 +139,7 @@ public sealed class DanbooruGalleryProvider : IGalleryProgressSourceProvider, IR
             var skip = checked((requestedPage - 1) * pageSize);
             var posts = state.Posts.Skip(skip).Take(pageSize).ToArray();
             var hasMore = state.Posts.Count > skip + posts.Length ||
-                          (!state.Exhausted && state.Posts.Count < MaximumCachedPostsPerQuery);
+                          (!state.Exhausted && state.NextSourcePage <= MaximumSourcePagesPerQuery);
 
             long? totalCount = null;
             if (state.CountTask is { } countTask)
@@ -150,8 +152,9 @@ public sealed class DanbooruGalleryProvider : IGalleryProgressSourceProvider, IR
 
             var totalCountIsExact = string.Equals(
                 parsed.SourceQuery, parsed.NormalizedQuery, StringComparison.OrdinalIgnoreCase);
+            var maximumReachablePosts = (long)MaximumSourcePagesPerQuery * ApiPageSize;
             var totalPages = totalCount.HasValue
-                ? Math.Max(1, (int)Math.Ceiling(totalCount.Value / (double)pageSize))
+                ? Math.Max(1, (int)Math.Ceiling(Math.Min(totalCount.Value, maximumReachablePosts) / (double)pageSize))
                 : (int?)null;
             return new GallerySearchPage(posts, requestedPage, hasMore, totalCount, totalCountIsExact, totalPages);
         }
