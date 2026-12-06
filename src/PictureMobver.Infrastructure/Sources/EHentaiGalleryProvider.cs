@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using PictureMobver.Core.Abstractions;
 using PictureMobver.Core.Models;
 using PictureMobver.Infrastructure.Downloads;
@@ -12,7 +13,7 @@ namespace PictureMobver.Infrastructure.Sources;
 public sealed class EHentaiGalleryProvider(HttpClient? client = null)
     : BooruGalleryProviderBase("e-hentai", "E-Hentai", "https://e-hentai.org", client), IGallerySingleImageProvider, IGalleryArchiveCompletionProvider
 {
-    private readonly Dictionary<string, Dictionary<int, string>> _searchPageUrls = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, ConcurrentDictionary<int, string>> _searchPageUrls = new(StringComparer.Ordinal);
     private readonly Dictionary<string, ViewerGalleryCache> _viewerGalleryCache = new(StringComparer.Ordinal);
     private readonly SemaphoreSlim _viewerCacheGate = new(1, 1);
     private readonly SemaphoreSlim _requestGate = new(1, 1);
@@ -96,8 +97,9 @@ public sealed class EHentaiGalleryProvider(HttpClient? client = null)
         var query = Uri.EscapeDataString(search);
         var searchKey = $"{category}|{search}";
         var firstUrl = $"/?f_cats={Uri.EscapeDataString(category)}&f_search={query}";
-        if (!_searchPageUrls.TryGetValue(searchKey, out var pageUrls))
-            _searchPageUrls[searchKey] = pageUrls = new Dictionary<int, string> { [1] = firstUrl };
+        var pageUrls = _searchPageUrls.GetOrAdd(searchKey,
+            _ => new ConcurrentDictionary<int, string>());
+        pageUrls.TryAdd(1, firstUrl);
 
         var html = string.Empty;
         var currentUrl = firstUrl;
@@ -272,7 +274,7 @@ public sealed class EHentaiGalleryProvider(HttpClient? client = null)
             System.Text.RegularExpressions.RegexOptions.IgnoreCase))
         {
             var url = ResolveSitePage(System.Net.WebUtility.HtmlDecode(match.Groups["url"].Value)).AbsoluteUri;
-            if (!cache.ImagePageUrls.Contains(url, StringComparer.OrdinalIgnoreCase))
+            if (cache.ImagePageUrlSet.Add(url))
                 cache.ImagePageUrls.Add(url);
         }
     }
@@ -290,6 +292,7 @@ public sealed class EHentaiGalleryProvider(HttpClient? client = null)
     private sealed class ViewerGalleryCache
     {
         public List<string> ImagePageUrls { get; } = [];
+        public HashSet<string> ImagePageUrlSet { get; } = new(StringComparer.OrdinalIgnoreCase);
         public string? NextGalleryPageUrl { get; set; }
         public int? ExpectedCount { get; set; }
         public bool IsComplete { get; set; }
@@ -386,6 +389,24 @@ public sealed class EHentaiGalleryProvider(HttpClient? client = null)
         var started = System.Diagnostics.Stopwatch.StartNew();
         long totalBytes = 0;
         var imageIndex = 0;
+        var existingImageIndices = new HashSet<int>();
+        foreach (var existingPath in Directory.EnumerateFiles(galleryDirectory))
+        {
+            var name = Path.GetFileName(existingPath);
+            var match = System.Text.RegularExpressions.Regex.Match(name, @"^(?<index>\\d{4,})\\.[a-z0-9]+$",
+                System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+            if (match.Success && int.TryParse(match.Groups["index"].Value, out var existingIndex))
+            {
+                try
+                {
+                    if (new FileInfo(existingPath).Length > 0)
+                        existingImageIndices.Add(existingIndex);
+                }
+                catch (IOException) { }
+                catch (UnauthorizedAccessException) { }
+            }
+        }
+        var lastCheckpointIndex = 0;
 
         async Task SaveCheckpointAsync(bool completed)
         {
@@ -419,16 +440,8 @@ public sealed class EHentaiGalleryProvider(HttpClient? client = null)
                 if (!seenImagePagesOnPage.Add(imagePageUrl)) continue;
 
                 imageIndex++;
-                var existing = Directory.EnumerateFiles(galleryDirectory, $"{imageIndex:0000}.*")
-                    .FirstOrDefault(file =>
-                        !file.EndsWith(".part", StringComparison.OrdinalIgnoreCase) &&
-                        !file.EndsWith(".tmp", StringComparison.OrdinalIgnoreCase) &&
-                        new FileInfo(file).Length > 0);
-                if (existing is not null)
-                {
-                    await SaveCheckpointAsync(completed: false);
+                if (existingImageIndices.Contains(imageIndex))
                     continue;
-                }
 
                 var imageUri = await ResolveImageUriAsync(imagePageUrl, cancellationToken);
                 var extension = Path.GetExtension(imageUri.AbsolutePath);
@@ -455,12 +468,24 @@ public sealed class EHentaiGalleryProvider(HttpClient? client = null)
                             SourceId, post.Id));
                     }
                     await target.FlushAsync(cancellationToken);
+                    target.Flush(flushToDisk: true);
                 }
 
                 if (new FileInfo(temporary).Length == 0)
                     throw new InvalidDataException($"E-Hentai returned an empty image at page {imageIndex}.");
                 File.Move(temporary, destination, overwrite: true);
+                existingImageIndices.Add(imageIndex);
+                if (imageIndex - lastCheckpointIndex >= 25)
+                {
+                    await SaveCheckpointAsync(completed: false);
+                    lastCheckpointIndex = imageIndex;
+                }
+            }
+
+            if (imageIndex > lastCheckpointIndex)
+            {
                 await SaveCheckpointAsync(completed: false);
+                lastCheckpointIndex = imageIndex;
             }
 
             if (expectedCount.HasValue && imageIndex >= expectedCount.Value)
