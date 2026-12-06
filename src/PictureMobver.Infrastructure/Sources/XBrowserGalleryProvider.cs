@@ -702,7 +702,7 @@ public sealed class XBrowserGalleryProvider : IGallerySourceProvider, IDisposabl
             _process?.Dispose();
         }
 
-        private sealed record XTweet
+        public sealed record XTweet
         {
             public string Id { get; init; } = string.Empty;
             public string Author { get; init; } = string.Empty;

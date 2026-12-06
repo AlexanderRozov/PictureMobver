@@ -21,17 +21,19 @@ public sealed class GalleryDownloadQueueTests
             var samplePath = Path.Combine(directory, "fake_1_sample.png");
             await File.WriteAllBytesAsync(samplePath, PngBytes);
             var provider = new FakeProvider(PngBytes);
-            await using var queue = new GalleryDownloadQueue(Path.Combine(directory, "queue.db"));
+
+            GalleryDownloadQueue galleryDownloadQueue = new(Path.Combine(directory, "queue.db"));
+            
             var post = CreatePost(1);
 
-            await queue.LoadAsync();
-            Assert.Equal(1, await queue.EnqueueAsync([post], directory));
-            await queue.ProcessPendingAsync(provider);
+            await galleryDownloadQueue.LoadAsync();
+            Assert.Equal(1, await galleryDownloadQueue.EnqueueAsync([post], directory));
+            await galleryDownloadQueue.ProcessPendingAsync(provider);
 
             Assert.Equal(1, provider.DownloadCalls);
             Assert.True(File.Exists(samplePath));
             Assert.True(File.Exists(Path.Combine(directory, "fake_1.png")));
-            Assert.Equal(1, queue.GetStatusCounts("fake").Completed);
+            Assert.Equal(1, galleryDownloadQueue.GetStatusCounts("fake").Completed);
         }
         finally
         {
@@ -46,7 +48,7 @@ public sealed class GalleryDownloadQueueTests
         try
         {
             var provider = new FakeProvider(PngBytes);
-            await using var queue = new GalleryDownloadQueue(Path.Combine(directory, "queue.db"));
+            GalleryDownloadQueue queue = new(Path.Combine(directory, "queue.db"));
             var posts = new[] { CreatePost(10), CreatePost(11) };
 
             await queue.LoadAsync();
