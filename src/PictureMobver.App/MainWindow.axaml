@@ -260,6 +260,16 @@
               <StackPanel Grid.Row="5" Grid.ColumnSpan="3" Spacing="2" Margin="0,4,0,0">
                 <TextBlock x:Name="GalleryDownloadLanesLabel" Text="Parallel downloads: 3" FontSize="10" Foreground="#9299A6"/>
                 <Slider x:Name="GalleryDownloadLanesSlider" Minimum="1" Maximum="4" Value="3" TickFrequency="1" IsSnapToTickEnabled="True"/>
+                <ComboBox x:Name="GallerySequentialFormatComboBox" SelectedIndex="0" MinHeight="30">
+                  <ComboBoxItem Content="Original"/>
+                  <ComboBoxItem Content="PNG"/>
+                  <ComboBoxItem Content="JPEG"/>
+                  <ComboBoxItem Content="WebP"/>
+                </ComboBox>
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
+                   <Button Grid.Column="0" x:Name="GallerySequentialButton" Content="Sequential loading from gallery" MinHeight="34"/>
+                   <Button Grid.Column="1" x:Name="GallerySequentialStopButton" Content="Stop sequential" MinHeight="34" IsEnabled="False"/>
+                 </Grid>
               </StackPanel>
             </Grid>
             <TextBlock Grid.Row="6" x:Name="GalleryDownloadAllProgressLabel" Text="Download all is idle" Foreground="#AAB0BC" FontSize="10" Margin="0,8,0,3" TextWrapping="Wrap"/>
@@ -345,7 +355,7 @@
               <Button x:Name="XBrowserStopButton" Content="Stop" MinWidth="80" IsEnabled="False"/>
               <CheckBox x:Name="XIncludeQuotedCheckBox" Content="Include quoted posts" IsChecked="False" VerticalAlignment="Center"/>
               <TextBlock Text="Scroll interval" VerticalAlignment="Center" Foreground="#AAB0BC"/>
-              <Slider x:Name="XScrollSpeedSlider" Minimum="0.5" Maximum="5" Value="1.5" Width="130"/>
+              <Slider x:Name="XScrollSpeedSlider" Minimum="0.0" Maximum="5" Value="1.5" Width="130"/>
               <TextBlock x:Name="XScrollSpeedLabel" Text="1.5 s" VerticalAlignment="Center" Foreground="#AAB0BC"/>
               <TextBlock Text="Batch: 10 posts" VerticalAlignment="Center" Foreground="#AAB0BC"/>
             </StackPanel>

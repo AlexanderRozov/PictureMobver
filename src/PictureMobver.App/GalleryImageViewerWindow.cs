@@ -9,6 +9,7 @@ using Avalonia.Threading;
 using PictureMobver.Application.Sources;
 using PictureMobver.Core.Models;
 using PictureMobver.Infrastructure.Imaging;
+using SkiaSharp;
 
 namespace PictureMobver.App;
 
@@ -39,17 +40,37 @@ public sealed class GalleryImageViewerWindow : Window
     private string _animationFormat = string.Empty;
     private CancellationTokenSource? _loadCancellation;
     private int _index;
+    private int _currentMediaIndex;
+    private int _currentMediaCount = 1;
     private double _fitScale = 1;
+    private readonly string? _destinationDirectory;
+    private byte[]? _originalEncodedBytes;
+    private bool _preserveOriginalOnly;
+    private readonly ComboBox _saveFormatSelector;
+    private readonly Button _saveToFolderButton;
+    private readonly Button _saveAsButton;
+    private readonly Button _sequentialPauseButton;
+    private bool _sequentialMode;
+    private bool _sequentialPaused;
+    private bool _sequentialAdvancing;
+    private bool _lastSaveSucceeded;
+    private int _sequentialSaved;
+    private int _sequentialFailed;
 
     public GalleryImageViewerWindow(
         GallerySourceProviderRegistry providers,
         IReadOnlyList<GalleryPost> posts,
         int selectedIndex,
-        IReadOnlyDictionary<(string SourceId, long Id), LocalGalleryFile>? localFiles = null)
+        IReadOnlyDictionary<(string SourceId, long Id), LocalGalleryFile>? localFiles = null,
+        string? destinationDirectory = null,
+        bool sequentialMode = false,
+        string sequentialFormat = "Original")
     {
         _providers = providers;
         _posts = posts;
         _localFiles = localFiles ?? new Dictionary<(string SourceId, long Id), LocalGalleryFile>();
+        _destinationDirectory = destinationDirectory;
+        _sequentialMode = sequentialMode;
         _index = Math.Clamp(selectedIndex, 0, Math.Max(0, posts.Count - 1));
 
         Title = "PictureMobver · Full-size viewer";
@@ -70,12 +91,30 @@ public sealed class GalleryImageViewerWindow : Window
 
         _previousButton = new Button { Content = "← Previous", MinWidth = 100, MinHeight = 36 };
         _nextButton = new Button { Content = "Next →", MinWidth = 100, MinHeight = 36 };
-        var saveButton = new Button { Content = "Save image", MinWidth = 110, MinHeight = 36 };
+        _saveToFolderButton = new Button { Content = "Save to folder", MinWidth = 120, MinHeight = 36 };
+        _saveAsButton = new Button { Content = "Save as…", MinWidth = 100, MinHeight = 36 };
+        _saveFormatSelector = new ComboBox { Width = 105, MinHeight = 36, ItemsSource = new[] { "Original", "PNG", "JPEG", "WebP" }, SelectedIndex = 0 };
+        _saveFormatSelector.SelectedItem = sequentialFormat;
+        _sequentialPauseButton = new Button { Content = "Pause sequential", MinWidth = 120, MinHeight = 36, IsVisible = sequentialMode };
+        _saveToFolderButton.IsEnabled = false;
+        _saveAsButton.IsEnabled = false;
+        _saveFormatSelector.IsEnabled = false;
+        _sequentialPauseButton.Click += async (_, _) =>
+        {
+            _sequentialPaused = !_sequentialPaused;
+            _sequentialPauseButton.Content = _sequentialPaused ? "Resume sequential" : "Pause sequential";
+            if (!_sequentialPaused) await ProcessSequentialCurrentAsync();
+        };
+        Closed += (_, _) =>
+        {
+            if (_sequentialMode) _sequentialModeStop();
+        };
         _animationButton = new Button { Content = "Play animation", MinWidth = 120, MinHeight = 36, IsEnabled = false };
         var closeButton = new Button { Content = "Close", MinWidth = 90, MinHeight = 36 };
         _previousButton.Click += async (_, _) => await NavigateAsync(-1);
         _nextButton.Click += async (_, _) => await NavigateAsync(1);
-        saveButton.Click += async (_, _) => await SaveCurrentAsync();
+        _saveToFolderButton.Click += async (_, _) => await SaveCurrentAsync(useDestination: true);
+        _saveAsButton.Click += async (_, _) => await SaveCurrentAsync(useDestination: false);
         _animationButton.Click += async (_, _) => await ToggleAnimationAsync();
         closeButton.Click += (_, _) => Close();
 
@@ -101,7 +140,10 @@ public sealed class GalleryImageViewerWindow : Window
         var footer = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Spacing = 10, Margin = new Thickness(14, 10) };
         footer.Children.Add(_previousButton);
         footer.Children.Add(_nextButton);
-        footer.Children.Add(saveButton);
+        footer.Children.Add(_saveToFolderButton);
+        footer.Children.Add(_saveAsButton);
+        footer.Children.Add(_saveFormatSelector);
+        footer.Children.Add(_sequentialPauseButton);
         footer.Children.Add(_animationButton);
         footer.Children.Add(new TextBlock { Text = "Zoom", VerticalAlignment = VerticalAlignment.Center, Foreground = new SolidColorBrush(Color.Parse("#AAB0BC")) });
         footer.Children.Add(_zoomSlider);
@@ -116,15 +158,19 @@ public sealed class GalleryImageViewerWindow : Window
         layout.Children.Add(footer);
         Content = layout;
 
-        Opened += async (_, _) => await LoadCurrentAsync();
+        Opened += async (_, _) =>
+        {
+            if (_sequentialMode) await ProcessSequentialCurrentAsync();
+            else await LoadCurrentAsync();
+        };
         KeyDown += async (_, e) =>
         {
-            if (e.Key == Key.Left)
+            if (!_sequentialMode && e.Key == Key.Left)
             {
                 e.Handled = true;
                 await NavigateAsync(-1);
             }
-            else if (e.Key == Key.Right)
+            else if (!_sequentialMode && e.Key == Key.Right)
             {
                 e.Handled = true;
                 await NavigateAsync(1);
@@ -134,10 +180,10 @@ public sealed class GalleryImageViewerWindow : Window
                 e.Handled = true;
                 Close();
             }
-            else if (e.Key == Key.S && e.KeyModifiers.HasFlag(KeyModifiers.Control))
+            else if (!_sequentialMode && e.Key == Key.S && e.KeyModifiers.HasFlag(KeyModifiers.Control))
             {
                 e.Handled = true;
-                await SaveCurrentAsync();
+                await SaveCurrentAsync(useDestination: false);
             }
         };
         Closed += (_, _) =>
@@ -153,35 +199,61 @@ public sealed class GalleryImageViewerWindow : Window
 
     private async Task NavigateAsync(int delta)
     {
-        var next = _index + delta;
-        if (next < 0 || next >= _posts.Count) return;
-        _index = next;
+        if (_sequentialMode) return;
+        if (delta > 0 && _currentMediaIndex + 1 < _currentMediaCount)
+            _currentMediaIndex++;
+        else if (delta < 0 && _currentMediaIndex > 0)
+            _currentMediaIndex--;
+        else
+        {
+            var next = _index + delta;
+            if (next < 0 || next >= _posts.Count) return;
+            _index = next;
+            _currentMediaIndex = 0;
+        }
         await LoadCurrentAsync();
     }
 
-    private async Task LoadCurrentAsync()
+    private async Task<bool> LoadCurrentAsync()
     {
-        if (_posts.Count == 0) return;
+        if (_posts.Count == 0) return false;
         StopAnimation();
         _loadCancellation?.Cancel();
         _loadCancellation?.Dispose();
         _loadCancellation = new CancellationTokenSource();
         var token = _loadCancellation.Token;
         var post = _posts[_index];
+        var provider = _providers.GetRequired(post.SourceId);
 
         _image.Source = null;
+        _originalEncodedBytes = null;
+        _saveToFolderButton.IsEnabled = false;
+        _saveAsButton.IsEnabled = false;
+        _preserveOriginalOnly = false;
+        _saveFormatSelector.IsEnabled = false;
         _bitmap?.Dispose();
         _bitmap = null;
-        _title.Text = $"{post.SourceId} · #{post.Id} · {post.DimensionsText} · {post.FileExtension}";
-        _status.Text = $"Loading original {_index + 1}/{_posts.Count}…";
+        _title.Text = $"{post.SourceId} · #{post.Id}" +
+            (_currentMediaCount > 1 ? $" · image {_currentMediaIndex + 1}/{_currentMediaCount}" : string.Empty) +
+            $" · {post.DimensionsText} · {post.FileExtension}";
+        _status.Text = $"Loading original {_index + 1}/{_posts.Count}" +
+            (_currentMediaCount > 1 ? $" · image {_currentMediaIndex + 1}/{_currentMediaCount}" : string.Empty) + "…";
         UpdateNavigationButtons();
 
         try
         {
+            var mediaCount = await provider.GetViewerMediaCountAsync(post, token);
+            _currentMediaCount = Math.Max(1, mediaCount ?? 1);
+            _currentMediaIndex = Math.Clamp(_currentMediaIndex, 0, _currentMediaCount - 1);
+            _title.Text = $"{post.SourceId} · #{post.Id}" +
+                (_currentMediaCount > 1 ? $" · image {_currentMediaIndex + 1}/{_currentMediaCount}" : string.Empty) +
+                $" · {post.DimensionsText} · {post.FileExtension}";
+            UpdateNavigationButtons();
             Exception? lastError = null;
             MemoryStream? loadedMemory = null;
             var loadedFromLocal = false;
-            if (_localFiles.TryGetValue((post.SourceId, post.Id), out var localFile) &&
+            if (_currentMediaIndex == 0 &&
+                _localFiles.TryGetValue((post.SourceId, post.Id), out var localFile) &&
                 File.Exists(localFile.Path))
             {
                 try
@@ -206,7 +278,6 @@ public sealed class GalleryImageViewerWindow : Window
 
             if (loadedMemory is null)
             {
-                var provider = _providers.GetRequired(post.SourceId);
                 var candidates = new List<Uri> { new(post.FileUrl, UriKind.Absolute) };
                 var resolvedAlternates = false;
                 for (var candidateIndex = 0; candidateIndex < candidates.Count; candidateIndex++)
@@ -214,21 +285,45 @@ public sealed class GalleryImageViewerWindow : Window
                     token.ThrowIfCancellationRequested();
                     try
                     {
-                        await using var source = await provider.OpenReadAsync(candidates[candidateIndex], token);
-                        var candidateMemory = new MemoryStream();
-                        var buffer = new byte[128 * 1024];
-                        int read;
-                        while ((read = await source.ReadAsync(buffer, token)) > 0)
+                        for (var attempt = 1; attempt <= 3; attempt++)
                         {
-                            if (candidateMemory.Length + read > 512L * 1024 * 1024)
+                            token.ThrowIfCancellationRequested();
+                            try
                             {
-                                candidateMemory.Dispose();
-                                throw new InvalidDataException("The original image exceeds the 512 MB viewer limit.");
+                                await using var source = candidateIndex == 0
+                                    ? await provider.OpenViewerReadAsync(post, _currentMediaIndex, token)
+                                    : await provider.OpenReadAsync(candidates[candidateIndex], token);
+                                var candidateMemory = new MemoryStream();
+                                var buffer = new byte[128 * 1024];
+                                int read;
+                                while ((read = await source.ReadAsync(buffer, token)) > 0)
+                                {
+                                    if (candidateMemory.Length + read > 512L * 1024 * 1024)
+                                    {
+                                        candidateMemory.Dispose();
+                                        throw new InvalidDataException("The original image exceeds the 512 MB viewer limit.");
+                                    }
+                                    await candidateMemory.WriteAsync(buffer.AsMemory(0, read), token);
+                                }
+                                if (candidateMemory.Length == 0)
+                                {
+                                    candidateMemory.Dispose();
+                                    throw new EndOfStreamException("The image server returned an empty response.");
+                                }
+                                loadedMemory = candidateMemory;
+                                break;
                             }
-                            await candidateMemory.WriteAsync(buffer.AsMemory(0, read), token);
+                            catch (OperationCanceledException) when (token.IsCancellationRequested)
+                            {
+                                throw;
+                            }
+                            catch (Exception ex) when (IsRetryableViewerError(ex) && attempt < 3)
+                            {
+                                lastError = ex;
+                                await Task.Delay(TimeSpan.FromMilliseconds(350 * attempt), token);
+                            }
                         }
-                        loadedMemory = candidateMemory;
-                        break;
+                        if (loadedMemory is not null) break;
                     }
                     catch (HttpRequestException ex) when (ex.StatusCode == System.Net.HttpStatusCode.NotFound)
                     {
@@ -248,8 +343,9 @@ public sealed class GalleryImageViewerWindow : Window
             if (!memory.TryGetBuffer(out var encodedSegment) || encodedSegment.Array is null)
                 throw new InvalidDataException("The viewer could not access the downloaded image buffer.");
             var encodedBytes = encodedSegment.Array;
+            _originalEncodedBytes = encodedBytes.AsSpan(0, checked((int)memory.Length)).ToArray();
             var encodedLength = checked((int)memory.Length);
-            var extension = post.FileExtension.TrimStart('.');
+            var extension = GetImageExtension(encodedBytes.AsSpan(0, encodedLength), post.FileExtension).TrimStart('.');
             var isGifOrWebp = extension.Equals("gif", StringComparison.OrdinalIgnoreCase) ||
                               extension.Equals("webp", StringComparison.OrdinalIgnoreCase);
             AnimatedImageMetadata? animationMetadata = null;
@@ -270,6 +366,7 @@ public sealed class GalleryImageViewerWindow : Window
                 (animationMetadata.Format.Equals("Gif", StringComparison.OrdinalIgnoreCase) ||
                  animationMetadata.Format.Equals("Webp", StringComparison.OrdinalIgnoreCase));
 
+            _preserveOriginalOnly = isSupportedAnimation || extension.Equals("gif", StringComparison.OrdinalIgnoreCase);
             Bitmap bitmap;
             if (isSupportedAnimation)
             {
@@ -291,8 +388,11 @@ public sealed class GalleryImageViewerWindow : Window
                 bitmap = new Bitmap(memory);
             }
 
-            if (token.IsCancellationRequested) { bitmap.Dispose(); return; }
+            if (token.IsCancellationRequested) { bitmap.Dispose(); return false; }
             _bitmap = bitmap;
+            _saveToFolderButton.IsEnabled = !_sequentialMode;
+            _saveAsButton.IsEnabled = !_sequentialMode;
+            _saveFormatSelector.IsEnabled = !_preserveOriginalOnly;
             _image.Source = bitmap;
             _fitScale = Math.Min(1d, Math.Min((Width - 70) / Math.Max(1, bitmap.PixelSize.Width), (Height - 190) / Math.Max(1, bitmap.PixelSize.Height)));
             _zoomSlider.Value = 100;
@@ -311,13 +411,30 @@ public sealed class GalleryImageViewerWindow : Window
                 _animationButton.IsEnabled = true;
                 StartAnimation();
             }
+            return true;
         }
-        catch (OperationCanceledException) { }
+        catch (OperationCanceledException) { return false; }
         catch (Exception ex)
         {
             if (!token.IsCancellationRequested)
+            {
                 _status.Text = $"Could not load original: {ex.Message}";
+            }
+            return false;
         }
+    }
+
+    private static bool IsRetryableViewerError(Exception error)
+    {
+        if (error is InvalidDataException dataError &&
+            dataError.Message.Contains("512 MB", StringComparison.OrdinalIgnoreCase))
+            return false;
+        if (error is HttpRequestException httpError)
+        {
+            var status = (int?)httpError.StatusCode;
+            return status is null or 408 or 429 or >= 500;
+        }
+        return error is IOException or TimeoutException;
     }
 
     private void StartAnimation()
@@ -447,61 +564,203 @@ public sealed class GalleryImageViewerWindow : Window
         _zoomLabel.Text = $"{_zoomSlider.Value:0}%";
     }
 
-    private async Task SaveCurrentAsync()
+    private async Task SaveCurrentAsync(bool useDestination)
     {
-        if (_posts.Count == 0) return;
+        if (_posts.Count == 0 || _originalEncodedBytes is null) return;
+        _lastSaveSucceeded = false;
         var post = _posts[_index];
-        var extension = NormalizeExtension(post.FileExtension);
-        var file = await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
-        {
-            Title = "Save original image",
-            SuggestedFileName = $"{post.SourceId}_{post.Id}{extension}",
-            DefaultExtension = extension.TrimStart('.'),
-            FileTypeChoices =
-            [
-                new FilePickerFileType("Image files")
-                {
-                    Patterns = ["*.jpg", "*.jpeg", "*.png", "*.gif", "*.webp", "*.avif", "*.bmp", "*.tif", "*.tiff"]
-                }
-            ]
-        });
-        if (file is null) return;
+        var sourceExtension = GetImageExtension(_originalEncodedBytes, post.FileExtension);
+        var format = _saveFormatSelector.SelectedItem?.ToString() ?? "Original";
+        var isAnimated = _preserveOriginalOnly;
+        if (isAnimated) format = "Original";
 
-        _status.Text = "Saving original…";
+        var extension = format switch
+        {
+            "PNG" => ".png",
+            "JPEG" => ".jpg",
+            "WebP" => ".webp",
+            _ => sourceExtension
+        };
+        var mediaSuffix = _currentMediaCount > 1 ? $"_{_currentMediaIndex + 1:0000}" : string.Empty;
+        var suggestedName = $"{post.SourceId}_{post.Id}{mediaSuffix}{extension}";
+        string? destinationPath = null;
+        IStorageFile? pickedFile = null;
+
+        if (useDestination)
+        {
+            if (string.IsNullOrWhiteSpace(_destinationDirectory) || !Directory.Exists(_destinationDirectory))
+            {
+                _status.Text = "No valid destination folder is configured. Use Save as…";
+                return;
+            }
+            destinationPath = Path.Combine(_destinationDirectory, suggestedName);
+        }
+        else
+        {
+            pickedFile = await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
+            {
+                Title = "Save image",
+                SuggestedFileName = suggestedName,
+                DefaultExtension = extension.TrimStart('.'),
+                FileTypeChoices =
+                [
+                    new FilePickerFileType("Image files")
+                    {
+                        Patterns = ["*.jpg", "*.jpeg", "*.png", "*.gif", "*.webp", "*.avif", "*.bmp", "*.tif", "*.tiff"]
+                    }
+                ]
+            });
+            if (pickedFile is null) return;
+        }
+
+        _lastSaveSucceeded = false;
+        _status.Text = "Saving loaded image data…";
         try
         {
-            var provider = _providers.GetRequired(post.SourceId);
-            var candidates = new List<Uri> { new(post.FileUrl, UriKind.Absolute) };
-            Exception? lastError = null;
-            var saved = false;
-            var resolvedAlternates = false;
-            for (var candidateIndex = 0; candidateIndex < candidates.Count; candidateIndex++)
+            byte[] outputBytes = _originalEncodedBytes;
+            if (format != "Original")
             {
-                try
+                using var bitmap = SKBitmap.Decode(_originalEncodedBytes)
+                    ?? throw new InvalidDataException("The loaded image cannot be decoded for conversion.");
+                using var image = SKImage.FromBitmap(bitmap);
+                var encodedFormat = format switch
                 {
-                    await using var input = await provider.OpenReadAsync(candidates[candidateIndex]);
-                    await using var output = await file.OpenWriteAsync();
-                    await input.CopyToAsync(output, 128 * 1024);
-                    saved = true;
-                    break;
-                }
-                catch (HttpRequestException ex) when (ex.StatusCode == System.Net.HttpStatusCode.NotFound)
-                {
-                    lastError = ex;
-                    if (!resolvedAlternates)
-                    {
-                        resolvedAlternates = true;
-                        candidates.AddRange(await provider.ResolveOriginalMediaUrlsAsync(post));
-                    }
-                }
+                    "PNG" => SKEncodedImageFormat.Png,
+                    "JPEG" => SKEncodedImageFormat.Jpeg,
+                    "WebP" => SKEncodedImageFormat.Webp,
+                    _ => throw new InvalidOperationException("Unsupported output format.")
+                };
+                using var data = image.Encode(encodedFormat, format == "JPEG" ? 95 : 100)
+                    ?? throw new InvalidDataException($"Could not encode image as {format}.");
+                outputBytes = data.ToArray();
             }
-            if (!saved) throw lastError ?? new HttpRequestException("No usable original media URL was found.");
-            _status.Text = $"Saved: {file.Name}";
+
+            if (pickedFile is not null)
+            {
+                await using var output = await pickedFile.OpenWriteAsync();
+                await output.WriteAsync(outputBytes);
+                await output.FlushAsync();
+                _status.Text = $"Saved: {pickedFile.Name}";
+                _lastSaveSucceeded = true;
+            }
+            else
+            {
+                await File.WriteAllBytesAsync(destinationPath!, outputBytes);
+                _status.Text = $"Saved: {destinationPath}";
+                _lastSaveSucceeded = true;
+            }
         }
         catch (Exception ex)
         {
             _status.Text = $"Save failed: {ex.Message}";
+            _lastSaveSucceeded = false;
         }
+    }
+
+    public void StopSequentialFromMainPanel()
+    {
+        if (!_sequentialMode) return;
+        _sequentialModeStop();
+        _status.Text = $"Sequential loading stopped · {_sequentialSaved} saved · {_sequentialFailed} failed";
+    }
+
+    private void _sequentialModeStop()
+    {
+        _sequentialMode = false;
+        _sequentialPaused = false;
+        _loadCancellation?.Cancel();
+        _saveToFolderButton.IsEnabled = _originalEncodedBytes is not null;
+        _saveAsButton.IsEnabled = _originalEncodedBytes is not null;
+        UpdateNavigationButtons();
+    }
+
+    private async Task ProcessSequentialCurrentAsync()
+    {
+        if (!_sequentialMode || _sequentialPaused || _sequentialAdvancing) return;
+
+        _sequentialAdvancing = true;
+        try
+        {
+            while (_sequentialMode && !_sequentialPaused && _index < _posts.Count)
+            {
+                var post = _posts[_index];
+                var provider = _providers.GetRequired(post.SourceId);
+                int mediaCount;
+                try
+                {
+                    mediaCount = Math.Max(1, await provider.GetViewerMediaCountAsync(
+                        post, _loadCancellation?.Token ?? CancellationToken.None) ?? 1);
+                }
+                catch (Exception ex)
+                {
+                    _sequentialFailed++;
+                    _status.Text = $"Could not enumerate {post.SourceId} #{post.Id}: {ex.Message}";
+                    _index++;
+                    _currentMediaIndex = 0;
+                    continue;
+                }
+
+                _currentMediaCount = mediaCount;
+                for (var mediaIndex = _currentMediaIndex; mediaIndex < mediaCount; mediaIndex++)
+                {
+                    if (!_sequentialMode || _sequentialPaused) break;
+                    _currentMediaIndex = mediaIndex;
+                    var loaded = await LoadCurrentAsync();
+                    if (!_sequentialMode || _sequentialPaused) break;
+
+                    if (loaded && _originalEncodedBytes is not null)
+                    {
+                        await SaveCurrentAsync(useDestination: true);
+                        if (_lastSaveSucceeded) _sequentialSaved++;
+                        else _sequentialFailed++;
+                    }
+                    else
+                    {
+                        _sequentialFailed++;
+                    }
+                    _currentMediaIndex = mediaIndex + 1;
+                }
+
+                if (!_sequentialMode || _sequentialPaused) break;
+                _index++;
+                _currentMediaIndex = 0;
+            }
+
+            if (_sequentialMode && !_sequentialPaused && _index >= _posts.Count)
+            {
+                _sequentialModeStop();
+                _status.Text = $"Sequential loading finished · {_sequentialSaved} saved · {_sequentialFailed} failed";
+            }
+        }
+        finally
+        {
+            _sequentialAdvancing = false;
+        }
+    }
+
+    private static string GetImageExtension(ReadOnlySpan<byte> bytes, string? fallback)
+    {
+        if (bytes.Length >= 8 &&
+            bytes[0] == 0x89 && bytes[1] == 0x50 && bytes[2] == 0x4E && bytes[3] == 0x47)
+            return ".png";
+        if (bytes.Length >= 3 && bytes[0] == 0xFF && bytes[1] == 0xD8 && bytes[2] == 0xFF)
+            return ".jpg";
+        if (bytes.Length >= 6 &&
+            (bytes[..6].SequenceEqual("GIF87a"u8) || bytes[..6].SequenceEqual("GIF89a"u8)))
+            return ".gif";
+        if (bytes.Length >= 12 &&
+            bytes[..4].SequenceEqual("RIFF"u8) && bytes.Slice(8, 4).SequenceEqual("WEBP"u8))
+            return ".webp";
+        if (bytes.Length >= 2 && bytes[0] == 0x42 && bytes[1] == 0x4D)
+            return ".bmp";
+        if (bytes.Length >= 4 &&
+            ((bytes[0] == 0x49 && bytes[1] == 0x49 && bytes[2] == 0x2A && bytes[3] == 0x00) ||
+             (bytes[0] == 0x4D && bytes[1] == 0x4D && bytes[2] == 0x00 && bytes[3] == 0x2A)))
+            return ".tiff";
+        if (bytes.Length >= 12 && bytes.Slice(4, 4).SequenceEqual("ftyp"u8) &&
+            (bytes.Slice(8, 4).SequenceEqual("avif"u8) || bytes.Slice(8, 4).SequenceEqual("avis"u8)))
+            return ".avif";
+        return NormalizeExtension(fallback);
     }
 
     private static string NormalizeExtension(string? extension)
@@ -513,7 +772,9 @@ public sealed class GalleryImageViewerWindow : Window
 
     private void UpdateNavigationButtons()
     {
-        _previousButton.IsEnabled = _index > 0;
-        _nextButton.IsEnabled = _index < _posts.Count - 1;
+        _previousButton.IsEnabled = !_sequentialMode &&
+            (_currentMediaIndex > 0 || _index > 0);
+        _nextButton.IsEnabled = !_sequentialMode &&
+            (_currentMediaIndex + 1 < _currentMediaCount || _index < _posts.Count - 1);
     }
 }

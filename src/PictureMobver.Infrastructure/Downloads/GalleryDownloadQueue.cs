@@ -538,6 +538,9 @@ public sealed class GalleryDownloadQueue
         }
 
         var galleryDirectory = Path.Combine(item.DestinationDirectory, baseStem);
+        if (provider is IGalleryArchiveCompletionProvider archiveProvider)
+            return archiveProvider.IsArchiveDownloadComplete(item.Post, item.DestinationDirectory)
+                ? galleryDirectory : null;
         return Directory.Exists(galleryDirectory) ? galleryDirectory : null;
     }
 
