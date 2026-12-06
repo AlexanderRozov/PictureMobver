@@ -68,14 +68,15 @@ Retry policy is centralized and consumes classifier output. It must not retry ev
 
 ## Durable outcomes and integrity
 
-SQLite is the intended source of truth for every workflow, not only the persistent queue. The per-item outcome model is:
+The shared SQLite database now includes `gallery_download_outcomes`, keyed by source, post and media index. It records exactly three outcome values:
 
-- `CompletedOriginal`
-- `CompletedReduced`
-- `Failed`
-- `Unavailable`
+- `success`
+- `failed`
+- `reduced`
 
-Persist `content_sha256`, `byte_length`, `verified_at_utc`, output path, candidate kind, attempt count and last failure category. A sample is never silently treated as an original. Offer an explicit upgrade action when a better candidate becomes available.
+For successful and reduced outputs, the journal independently computes and stores SHA-256, byte length, output path and `checked_at_utc` (UTC). Directory outputs, including E-Hentai archives, use a deterministic aggregate hash over sorted relative file paths and file contents. Failed outcomes retain the error but do not claim a file hash or length. The persistent queue, Download all and sequential viewer write to this journal; the queue's existing operational state remains separate.
+
+A sample is never silently treated as an original. Offer an explicit upgrade action when a better candidate becomes available.
 
 Duplicate detection must not delete a newly downloaded file or recursively delete its gallery directory. Keep both paths or record an explicit duplicate relationship; any cleanup must be a separate user-confirmed quarantine/trash operation.
 
@@ -100,15 +101,7 @@ The test harness must be deterministic, fast, offline and reusable by every prov
 
 E-Hentai is an HTML gallery provider, not a Booru provider. Its current inheritance from `BooruGalleryProviderBase` is a known design debt. Move common HTTP primitives to a neutral adapter base or injected HTTP transport; do not make E-Hentai inherit booru API semantics.
 
-The E-Hentai workstream must separately verify, rather than assume:
-
-- whether the `/s/` page exposes a sample or original;
-- how 509 quota pages are represented and recognized;
-- whether alternate image servers can be resolved after a server failure;
-- paginated galleries with thousands of image pages;
-- linear-time existing-file lookup and manifest checkpointing;
-- bounded viewer cache with O(1) membership and synchronized search-page URL state;
-- parser behavior against saved HTML fixtures.
+The E-Hentai adapter now has quota-page detection for 509/bandwidth placeholder HTML, treats HTTP 509 as rate-limited, uses concurrent search-page URL state, and maintains O(1) viewer-page membership. Archive resume indexes existing numbered files once instead of rescanning the directory for every image, deduplicates image-page URLs across gallery pages, flushes completed image files to disk, and checkpoints the manifest in batches and at page boundaries. Offline tests cover paginated search parsing, 509 placeholder rejection and a 5,000-image completed archive. Remaining work is to verify alternate image-server fallback and original-versus-sample resolution against additional saved HTML fixtures.
 
 Use one tested parser for gallery pages, image pages, pagination and full-image URL extraction. Avoid regular-expression parsing scattered across the provider.
 

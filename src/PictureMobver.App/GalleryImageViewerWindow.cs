@@ -736,10 +736,16 @@ public sealed class GalleryImageViewerWindow : Window
                     mediaCount = Math.Max(1, await provider.GetViewerMediaCountAsync(
                         post, _loadCancellation?.Token ?? CancellationToken.None) ?? 1);
                 }
+                catch (OperationCanceledException) when (_loadCancellation?.IsCancellationRequested == true)
+                {
+                    throw;
+                }
                 catch (Exception ex)
                 {
                     _sequentialFailed++;
                     _status.Text = $"Could not enumerate {post.SourceId} #{post.Id}: {ex.Message}";
+                    await RecordSequentialOutcomeAsync(post, 0, null,
+                        GalleryDownloadOutcomeStatus.Failed, ex.Message);
                     _index++;
                     _currentMediaIndex = 0;
                     continue;

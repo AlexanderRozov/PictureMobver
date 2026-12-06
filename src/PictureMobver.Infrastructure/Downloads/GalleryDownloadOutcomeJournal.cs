@@ -132,6 +132,8 @@ public sealed class GalleryDownloadOutcomeJournal
         await _gate.WaitAsync(cancellationToken);
         try
         {
+            var directory = Path.GetDirectoryName(_databasePath);
+            if (!string.IsNullOrEmpty(directory)) Directory.CreateDirectory(directory);
             await using var connection = new SqliteConnection(_connectionString);
             await connection.OpenAsync(cancellationToken);
             await using (var schema = connection.CreateCommand())
