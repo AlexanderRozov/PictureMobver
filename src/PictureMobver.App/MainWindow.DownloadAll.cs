@@ -874,7 +874,7 @@ public sealed partial class MainWindow
             Interlocked.Increment(ref state.Failed);
             item.SetDownloadState(GalleryDownloadState.Failed, message: result.Error);
             AppendDownloadFailure(page, post, result.Error);
-            await RecordDownloadOutcomeSafelyAsync(post, null, GalleryDownloadOutcomeStatus.Failed, result.Error, token);
+            await RecordDownloadOutcomeSafelyAsync(post, null, GalleryDownloadOutcomeStatus.Failed, result.Error, CancellationToken.None);
             if (IsThrottlingError(result.Error)) BackOffLanes(state);
         }
         else if (result.IsReducedQuality)
@@ -890,7 +890,7 @@ public sealed partial class MainWindow
             item.SetDownloadState(GalleryDownloadState.ReducedQuality,
                 message: "Reduced-size sample saved locally");
             await RecordDownloadOutcomeSafelyAsync(post, result.FilePath,
-                GalleryDownloadOutcomeStatus.Reduced, note, token);
+                GalleryDownloadOutcomeStatus.Reduced, note, CancellationToken.None);
             AppendDownloadFailure(page, post, note);
         }
         else
@@ -906,7 +906,7 @@ public sealed partial class MainWindow
                 result.IsReducedQuality ? GalleryDownloadState.ReducedQuality : GalleryDownloadState.Done,
                 message: result.IsReducedQuality ? "Reduced-size sample saved locally" : "Downloaded · local file ready");
             await RecordDownloadOutcomeSafelyAsync(post, result.FilePath,
-                GalleryDownloadOutcomeStatus.Success, null, token);
+                GalleryDownloadOutcomeStatus.Success, null, CancellationToken.None);
         }
 
         lane.Progress = 100;

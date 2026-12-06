@@ -64,8 +64,9 @@ public sealed class EHentaiGalleryProviderTests
             File.WriteAllText(Path.Combine(destination, "e-hentai_9001.manifest.json"),
                 """{"completed":true,"expectedImages":5000,"processedImages":5000}""");
 
-            using var provider = new EHentaiGalleryProvider(new HttpClient(new StubHandler(_ =>
-                new HttpResponseMessage(HttpStatusCode.NotFound))));
+            using var client = new HttpClient(new StubHandler(_ =>
+                new HttpResponseMessage(HttpStatusCode.NotFound)));
+            using var provider = new EHentaiGalleryProvider(client);
             var post = new GalleryPost("e-hentai", 9001, "https://e-hentai.org/g/9001/token/",
                 "https://e-hentai.org/g/9001/token/", [], null, null, null, null, ".html");
 
