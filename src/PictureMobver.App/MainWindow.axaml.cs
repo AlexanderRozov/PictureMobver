@@ -11,6 +11,7 @@ using Avalonia.VisualTree;
 using PictureMobver.App.Features.Duplicates;
 using PictureMobver.App.Features.Retouch.Views;
 using PictureMobver.Application.Catalog;
+using PictureMobver.Application.Gallery;
 using PictureMobver.Application.Sources;
 using PictureMobver.Core;
 using PictureMobver.Core.Abstractions;
@@ -68,6 +69,7 @@ public sealed partial class MainWindow : Window
     private readonly HashSet<string> _selectedGallerySourceIds = new(StringComparer.OrdinalIgnoreCase) { "danbooru" };
     private readonly GallerySourceProviderRegistry _galleryProviders;
     private readonly GalleryDownloadQueue _galleryQueue = new();
+    private readonly IMediaFileStore _mediaFileStore = new AtomicMediaFileStore();
     private readonly ObservableCollection<GalleryPostPreview> _galleryPosts = [];
     private CancellationTokenSource? _galleryPreviewCancellation;
     private CancellationTokenSource? _galleryThumbnailsCancellation;
