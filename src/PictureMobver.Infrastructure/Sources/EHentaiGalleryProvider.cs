@@ -384,6 +384,7 @@ public sealed class EHentaiGalleryProvider(HttpClient? client = null)
             @"<a\b[^>]*\bid=""unext""[^>]*\bhref=""(?<url>[^""]+)""",
             System.Text.RegularExpressions.RegexOptions.IgnoreCase);
         var seenGalleryPages = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var seenImagePages = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var manifestPath = Path.Combine(destinationDirectory, $"e-hentai_{post.Id}.manifest.json");
         var manifestTemp = manifestPath + ".tmp";
         var started = System.Diagnostics.Stopwatch.StartNew();
@@ -393,7 +394,7 @@ public sealed class EHentaiGalleryProvider(HttpClient? client = null)
         foreach (var existingPath in Directory.EnumerateFiles(galleryDirectory))
         {
             var name = Path.GetFileName(existingPath);
-            var match = System.Text.RegularExpressions.Regex.Match(name, @"^(?<index>\\d{4,})\\.[a-z0-9]+$",
+            var match = System.Text.RegularExpressions.Regex.Match(name, @"^(?<index>\d{4,})\.[a-z0-9]+$",
                 System.Text.RegularExpressions.RegexOptions.IgnoreCase);
             if (match.Success && int.TryParse(match.Groups["index"].Value, out var existingIndex))
             {
@@ -431,13 +432,12 @@ public sealed class EHentaiGalleryProvider(HttpClient? client = null)
             if (!seenGalleryPages.Add(galleryUrl))
                 throw new InvalidDataException("E-Hentai gallery pagination returned a repeated page URL.");
 
-            var seenImagePagesOnPage = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (System.Text.RegularExpressions.Match link in imageLinkRegex.Matches(pageHtml))
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 var imagePageUrl = ResolveSitePage(
                     System.Net.WebUtility.HtmlDecode(link.Groups["url"].Value)).AbsoluteUri;
-                if (!seenImagePagesOnPage.Add(imagePageUrl)) continue;
+                if (!seenImagePages.Add(imagePageUrl)) continue;
 
                 imageIndex++;
                 if (existingImageIndices.Contains(imageIndex))

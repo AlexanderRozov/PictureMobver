@@ -923,7 +923,7 @@ public sealed partial class MainWindow
             await _galleryOutcomeJournal.RecordAsync(post.SourceId, post.Id, 0,
                 status, path, error, cancellationToken);
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
             GalleryStatusLabel.Text = $"Outcome journal warning: {ex.Message}";
         }

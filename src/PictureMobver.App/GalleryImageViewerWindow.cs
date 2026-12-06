@@ -764,7 +764,7 @@ public sealed class GalleryImageViewerWindow : Window
                         {
                             _sequentialSaved++;
                             await RecordSequentialOutcomeAsync(post, mediaIndex,
-                                _lastSavedPath, _lastSavedPath is not null && GalleryFileNaming.IsSampleFile(_lastSavedPath)
+                                _lastSavedPath, loadedMedia.IsSample
                                     ? GalleryDownloadOutcomeStatus.Reduced
                                     : GalleryDownloadOutcomeStatus.Success, null);
                         }
@@ -811,7 +811,7 @@ public sealed class GalleryImageViewerWindow : Window
             await _outcomeJournal.RecordAsync(post.SourceId, post.Id, mediaIndex,
                 status, path, error, CancellationToken.None);
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
             _status.Text = $"Outcome journal warning: {ex.Message}";
         }
