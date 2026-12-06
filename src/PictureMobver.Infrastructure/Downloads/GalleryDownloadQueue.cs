@@ -440,34 +440,30 @@ public sealed class GalleryDownloadQueue
                 progress?.Report(new GalleryDownloadProgress(0, item.Post.FileSize, 0, item.SourceId, item.PostId));
                 var path = await DownloadWithRetriesAsync(provider, item, controller, progress, cancellationToken);
                 var hash = await ComputeSha256Async(path, cancellationToken);
-                string finalPath = path;
-
                 await _gate.WaitAsync(cancellationToken);
                 try
                 {
-                    if (_contentHashPaths.TryGetValue(hash, out existingPath) &&
+                    var duplicateOfPath = _contentHashPaths.TryGetValue(hash, out existingPath) &&
                         !string.Equals(existingPath, path, StringComparison.OrdinalIgnoreCase) &&
-                        (File.Exists(existingPath) || Directory.Exists(existingPath)))
-                    {
-                        if (File.Exists(path)) File.Delete(path);
-                        else if (Directory.Exists(path)) Directory.Delete(path, recursive: true);
-                        finalPath = existingPath;
-                    }
-                    else
-                    {
+                        (File.Exists(existingPath) || Directory.Exists(existingPath))
+                            ? existingPath
+                            : null;
+                    if (duplicateOfPath is null)
                         _contentHashPaths[hash] = path;
-                    }
 
+                    // Keep both physical files. A content match is metadata, not permission
+                    // to delete a newly downloaded file or an entire gallery directory.
                     var completed = item with
                     {
                         Status = GalleryDownloadStatus.Completed,
-                        DownloadedPath = finalPath,
-                        Error = string.Equals(finalPath, path, StringComparison.OrdinalIgnoreCase)
-                            ? null : $"Duplicate content; reused {Path.GetFileName(finalPath)}"
+                        DownloadedPath = path,
+                        Error = duplicateOfPath is null
+                            ? null
+                            : $"Duplicate content of {Path.GetFileName(duplicateOfPath)}; both files were retained."
                     };
                     _items[(item.SourceId, item.PostId)] = completed;
                     await PersistItemAsync(completed, cancellationToken);
-                    await PersistHashAsync(hash, finalPath, cancellationToken);
+                    await PersistHashAsync(hash, _contentHashPaths[hash], cancellationToken);
                 }
                 finally { _gate.Release(); }
 
@@ -522,11 +518,14 @@ public sealed class GalleryDownloadQueue
                 extension = providerExtension;
         }
 
-        var candidates = new[]
-        {
-            Path.Combine(item.DestinationDirectory, baseStem + extension),
-            Path.Combine(item.DestinationDirectory, baseStem + GalleryFileNaming.SampleSuffix + extension)
-        };
+        var originalCandidate = Path.Combine(item.DestinationDirectory, baseStem + extension);
+        var sampleCandidate = Path.Combine(
+            item.DestinationDirectory, baseStem + GalleryFileNaming.SampleSuffix + extension);
+        // A reduced sample must not satisfy a request for an original. It remains reusable
+        // only when the post itself is explicitly marked as sample-only.
+        var candidates = item.Post.IsSample
+            ? new[] { originalCandidate, sampleCandidate }
+            : new[] { originalCandidate };
         foreach (var candidate in candidates)
         {
             try

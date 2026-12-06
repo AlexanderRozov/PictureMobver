@@ -76,7 +76,7 @@ public sealed class ResumableMediaTransferService
                 offset > 0 ? checkpoint?.LastModified : null,
                 cancellationToken);
 
-            if (response.StatusCode is (int)HttpStatusCode.NotFound or (int)HttpStatusCode.Gone)
+            if (response.StatusCode == (int)HttpStatusCode.NotFound || response.StatusCode == (int)HttpStatusCode.Gone)
                 throw new GalleryHttpException(
                     $"Media not found: {mediaUri}", (HttpStatusCode)response.StatusCode,
                     response.RetryAfterDelay, response.RetryAfterDate);

@@ -65,7 +65,7 @@ public static class DownloadFailureClassifier
             return new(DownloadFailureCategory.Transient, null, null, io.Message);
         }
 
-        if (exception is TimeoutException or TaskCanceledException)
+        if (exception is TimeoutException or OperationCanceledException)
             return new(DownloadFailureCategory.Transient, null, null, exception.Message);
 
         return new(DownloadFailureCategory.Rejected, null, null, exception.Message);
