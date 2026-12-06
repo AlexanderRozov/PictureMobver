@@ -1,5 +1,4 @@
 using Avalonia.Controls;
-using PictureMobver.App.Features.Retouch.Controls;
 using PictureMobver.Core.Retouch.Models;
 using PictureMobver.Infrastructure.Retouch;
 

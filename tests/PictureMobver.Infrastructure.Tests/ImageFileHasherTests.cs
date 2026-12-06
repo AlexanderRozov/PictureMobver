@@ -94,13 +94,13 @@ public sealed class ImageFileHasherTests
         {
             using var source = new SKBitmap(new SKImageInfo(80, 48, SKColorType.Bgra8888, SKAlphaType.Premul));
             for (var y = 0; y < source.Height; y++)
-            for (var x = 0; x < source.Width; x++)
-            {
-                source.SetPixel(x, y, new SKColor(
-                    (byte)(x * 3),
-                    (byte)(y * 5),
-                    (byte)((x * 7 + y * 11) % 256)));
-            }
+                for (var x = 0; x < source.Width; x++)
+                {
+                    source.SetPixel(x, y, new SKColor(
+                        (byte)(x * 3),
+                        (byte)(y * 5),
+                        (byte)((x * 7 + y * 11) % 256)));
+                }
             using (var canvas = new SKCanvas(source))
             using (var paint = new SKPaint { Color = SKColors.Black })
             {

@@ -1,11 +1,10 @@
-using System.Collections.Concurrent;
+using PictureMobver.Core.Abstractions;
+using PictureMobver.Core.Models;
+using PictureMobver.Infrastructure.Downloads;
 using System.Globalization;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Text.Json;
-using PictureMobver.Core.Abstractions;
-using PictureMobver.Core.Models;
-using PictureMobver.Infrastructure.Downloads;
 
 namespace PictureMobver.Infrastructure.Sources;
 
@@ -37,7 +36,8 @@ public sealed class DanbooruGalleryProvider : IGalleryProgressSourceProvider, IR
             MaxConnectionsPerServer = 12,
             PooledConnectionLifetime = TimeSpan.FromMinutes(10),
             PooledConnectionIdleTimeout = TimeSpan.FromMinutes(2)
-        }) { Timeout = TimeSpan.FromSeconds(30) };
+        })
+        { Timeout = TimeSpan.FromSeconds(30) };
 
         if (_httpClient.DefaultRequestHeaders.UserAgent.Count == 0)
             _httpClient.DefaultRequestHeaders.UserAgent.ParseAdd("PictureMobver/0.2 (gallery browser)");

@@ -1,5 +1,3 @@
-using Avalonia.Media.Imaging;
-
 namespace PictureMobver.App;
 
 /// <summary>

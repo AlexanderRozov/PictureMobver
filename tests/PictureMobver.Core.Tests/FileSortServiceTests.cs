@@ -1,5 +1,3 @@
-using PictureMobver.Core;
-
 namespace PictureMobver.Core.Tests;
 
 public sealed class FileSortServiceTests : IDisposable

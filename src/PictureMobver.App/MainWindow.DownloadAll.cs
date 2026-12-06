@@ -1,11 +1,11 @@
-using System.Collections.ObjectModel;
-using System.Threading.Channels;
-using System.Text.Json;
-using System.Text.Json.Serialization;
 using Avalonia.Controls;
 using PictureMobver.Application.Gallery;
 using PictureMobver.Core.Abstractions;
 using PictureMobver.Core.Models;
+using System.Collections.ObjectModel;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using System.Threading.Channels;
 
 namespace PictureMobver.App;
 
@@ -308,6 +308,7 @@ public sealed partial class MainWindow
         }
 
         if (!await EnsureGalleryDestinationAsync()) return;
+        await EnsureLocalGalleryFileIndexAsync(forceRefresh: true, reloadThumbnails: true);
 
         var restartDiscovery = false;
         if (_downloadAllSettings.Session is { Active: true } saved &&
@@ -344,7 +345,8 @@ public sealed partial class MainWindow
         GalleryDownloadAllProgressLabel.Text = "Starting downloads while discovery continues…";
         UpdateDownloadAllButton();
 
-        var existingTargets = await Task.Run(() => FindExistingDownloads(_galleryDestination!));
+        var existingTargets = new HashSet<string>(
+            _localGalleryFileIndex.Stems, StringComparer.OrdinalIgnoreCase);
         var channel = Channel.CreateBounded<DownloadWorkItem>(new BoundedChannelOptions(DownloadAllChannelCapacity)
         {
             FullMode = BoundedChannelFullMode.Wait,
@@ -488,14 +490,33 @@ public sealed partial class MainWindow
         var targetStem = postStem + (post.IsSample ? GalleryFileNaming.SampleSuffix : string.Empty);
         var existing = _downloadAllExistingTargets;
         var scheduled = _downloadAllScheduledTargets;
-        if (existing is not null &&
-            (existing.Contains(postStem) || existing.Contains(postStem + GalleryFileNaming.SampleSuffix)))
+        var targetAlreadyListed = existing is not null &&
+            (existing.Contains(postStem) || existing.Contains(postStem + GalleryFileNaming.SampleSuffix));
+        var localFileExists = preview.LocalFilePath is { } localPath && File.Exists(localPath);
+        if (targetAlreadyListed && localFileExists)
         {
-            preview.SetDownloadState(GalleryDownloadState.Done, message: "Already downloaded");
+            // Preserve the local original/sample distinction already resolved by the gallery index.
+            preview.SetDownloadState(
+                preview.LocalFileIsSample ? GalleryDownloadState.ReducedQuality : GalleryDownloadState.Done,
+                message: preview.LocalFileIsSample
+                    ? "Local sample file · original is not present"
+                    : "Already downloaded · using local file");
             Interlocked.Increment(ref state.Total);
-            Interlocked.Increment(ref state.Skipped);
+            if (preview.LocalFileIsSample)
+                Interlocked.Increment(ref state.Reduced);
+            else
+                Interlocked.Increment(ref state.Skipped);
             ShowPageProgress(page, state, _downloadLanes.Count);
             return;
+        }
+
+        if (targetAlreadyListed && !localFileExists)
+        {
+            existing!.Remove(postStem);
+            existing.Remove(postStem + GalleryFileNaming.SampleSuffix);
+            _localGalleryFileIndex.Remove(post.SourceId, post.Id);
+            preview.SetLocalFile(null);
+            preview.SetDownloadState(GalleryDownloadState.None);
         }
 
         if (scheduled is null || !scheduled.Add(targetStem))
@@ -587,18 +608,9 @@ public sealed partial class MainWindow
          error.Contains("503", StringComparison.Ordinal) ||
          error.Contains("Too Many Requests", StringComparison.OrdinalIgnoreCase));
 
-    /// <summary>Names of files already in the folder ("danbooru_123"), read once per page without any network.</summary>
-    private static HashSet<string> FindExistingDownloads(string directory)
-    {
-        var stems = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        try
-        {
-            foreach (var path in Directory.EnumerateFileSystemEntries(directory))
-                stems.Add(Path.GetFileNameWithoutExtension(path));
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
-        return stems;
-    }
+    /// <summary>Returns validated image stems already present in the destination folder.</summary>
+    private static HashSet<string> FindExistingDownloads(string directory) =>
+        new(LocalGalleryFileIndex.Build(directory).Stems, StringComparer.OrdinalIgnoreCase);
 
     private void ShowPageProgress(int page, PageDownloadState state, int lanes)
     {
@@ -636,13 +648,20 @@ public sealed partial class MainWindow
             var post = items[i].Post;
             var postStem = $"{post.SourceId}_{post.Id}";
             var targetStem = postStem + (post.IsSample ? GalleryFileNaming.SampleSuffix : string.Empty);
-            if (existing.Contains(postStem) ||
-                existing.Contains(postStem + GalleryFileNaming.SampleSuffix) ||
-                !scheduledTargets.Add(targetStem))
+            var localFileExists = items[i].LocalFilePath is { } localPath && File.Exists(localPath);
+            var alreadyOnDisk = localFileExists &&
+                (existing.Contains(postStem) || existing.Contains(postStem + GalleryFileNaming.SampleSuffix));
+            if (alreadyOnDisk || !scheduledTargets.Add(targetStem))
             {
-                items[i].SetDownloadState(GalleryDownloadState.Done,
-                    message: existing.Contains(postStem) || existing.Contains(postStem + GalleryFileNaming.SampleSuffix)
-                        ? "Already downloaded"
+                var isExistingFile = alreadyOnDisk;
+                items[i].SetDownloadState(
+                    isExistingFile && items[i].LocalFileIsSample
+                        ? GalleryDownloadState.ReducedQuality
+                        : GalleryDownloadState.Done,
+                    message: isExistingFile
+                        ? items[i].LocalFileIsSample
+                            ? "Local sample file · original is not present"
+                            : "Already downloaded · using local file"
                         : "Duplicate post in this page");
                 state.Skipped++;
             }
@@ -772,13 +791,28 @@ public sealed partial class MainWindow
         {
             Interlocked.Increment(ref state.Reduced);
             const string note = "the original is unavailable (404); a smaller sample was saved instead";
-            item.SetDownloadState(GalleryDownloadState.ReducedQuality, message: note);
+            if (!string.IsNullOrWhiteSpace(result.FilePath) && File.Exists(result.FilePath))
+            {
+                _localGalleryFileIndex.Add(post.SourceId, post.Id, result.FilePath);
+                if (_localGalleryFileIndex.TryGet(post.SourceId, post.Id, out var localFile))
+                    item.SetLocalFile(localFile);
+            }
+            item.SetDownloadState(GalleryDownloadState.ReducedQuality,
+                message: "Reduced-size sample saved locally");
             AppendDownloadFailure(page, post, note);
         }
         else
         {
             Interlocked.Increment(ref state.Downloaded);
-            item.SetDownloadState(GalleryDownloadState.Done);
+            if (!string.IsNullOrWhiteSpace(result.FilePath) && File.Exists(result.FilePath))
+            {
+                _localGalleryFileIndex.Add(post.SourceId, post.Id, result.FilePath);
+                if (_localGalleryFileIndex.TryGet(post.SourceId, post.Id, out var localFile))
+                    item.SetLocalFile(localFile);
+            }
+            item.SetDownloadState(
+                result.IsReducedQuality ? GalleryDownloadState.ReducedQuality : GalleryDownloadState.Done,
+                message: result.IsReducedQuality ? "Reduced-size sample saved locally" : "Downloaded · local file ready");
         }
 
         lane.Progress = 100;
@@ -795,30 +829,4 @@ public sealed partial class MainWindow
         if (state.AllowedLanes > 1) state.AllowedLanes--;
     }
 
-    private async Task<NextPageResult> GoToNextPageAsync(int currentPage, CancellationToken token)
-    {
-        for (var attempt = 1; attempt <= DownloadAllPageAttempts && !token.IsCancellationRequested; attempt++)
-        {
-            var before = _galleryPosts.FirstOrDefault();
-            _downloadAllNavigating = true;
-            try
-            {
-                _galleryPage = currentPage + 1;
-                await SearchGalleryAsync(false, currentPage);
-            }
-            finally { _downloadAllNavigating = false; }
-
-            if (_galleryPage == currentPage + 1)
-            {
-                if (_galleryPosts.Count == 0) return NextPageResult.End;
-                if (!ReferenceEquals(before, _galleryPosts.FirstOrDefault())) return NextPageResult.Loaded;
-            }
-
-            // The search is slow or failed: wait a little longer each time and try again.
-            _galleryPage = currentPage;
-            await Task.Delay(TimeSpan.FromSeconds(2 * attempt), token);
-        }
-
-        return NextPageResult.Failed;
-    }
 }

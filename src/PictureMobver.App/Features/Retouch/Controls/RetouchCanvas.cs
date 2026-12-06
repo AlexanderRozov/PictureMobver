@@ -3,7 +3,6 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
-using Avalonia.VisualTree;
 using PictureMobver.Core.Retouch.Models;
 
 namespace PictureMobver.App.Features.Retouch.Controls;
@@ -134,7 +133,7 @@ public sealed class RetouchCanvas : Control
 
         if (_image is null)
             return;
-        
+
 
         var displayImage = _showPreview && _previewImage is not null ? _previewImage : _image;
         var pixelSize = _image.PixelSize;

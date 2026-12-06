@@ -1,10 +1,10 @@
+using PictureMobver.Core.Abstractions;
+using PictureMobver.Core.Models;
+using PictureMobver.Infrastructure.Downloads;
 using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Text.Json;
-using PictureMobver.Core.Abstractions;
-using PictureMobver.Core.Models;
-using PictureMobver.Infrastructure.Downloads;
 
 namespace PictureMobver.Infrastructure.Sources;
 
@@ -33,7 +33,8 @@ public abstract class BooruGalleryProviderBase : IGalleryProgressSourceProvider,
             MaxConnectionsPerServer = 8,
             PooledConnectionLifetime = TimeSpan.FromMinutes(10),
             PooledConnectionIdleTimeout = TimeSpan.FromMinutes(2)
-        }) { Timeout = TimeSpan.FromSeconds(45) };
+        })
+        { Timeout = TimeSpan.FromSeconds(45) };
         if (_client.DefaultRequestHeaders.UserAgent.Count == 0)
             _client.DefaultRequestHeaders.UserAgent.ParseAdd(
                 "PictureMobver/0.2 (https://github.com/AlexanderRozov/PictureMobver)");
@@ -586,20 +587,20 @@ public class GelbooruGalleryProvider : BooruGalleryProviderBase
 
         var urlAttributes = new[] { "href", "src", "data-src", "data-original" };
         foreach (var element in imageElements)
-        foreach (var attribute in urlAttributes)
-        {
-            var value = System.Text.RegularExpressions.Regex.Match(element,
-                $@"{attribute}\s*=\s*[""'](?<url>[^""']+)[""']",
-                System.Text.RegularExpressions.RegexOptions.IgnoreCase);
-            if (!value.Success) continue;
-            var originalUrl = System.Net.WebUtility.HtmlDecode(value.Groups["url"].Value);
-            if (!Uri.TryCreate(BaseUri, originalUrl, out var originalUri) ||
-                originalUri.Scheme != Uri.UriSchemeHttps ||
-                string.Equals(originalUri.AbsoluteUri, post.FileUrl, StringComparison.OrdinalIgnoreCase) ||
-                candidates.Any(x => string.Equals(x.AbsoluteUri, originalUri.AbsoluteUri, StringComparison.OrdinalIgnoreCase)))
-                continue;
-            candidates.Add(originalUri);
-        }
+            foreach (var attribute in urlAttributes)
+            {
+                var value = System.Text.RegularExpressions.Regex.Match(element,
+                    $@"{attribute}\s*=\s*[""'](?<url>[^""']+)[""']",
+                    System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+                if (!value.Success) continue;
+                var originalUrl = System.Net.WebUtility.HtmlDecode(value.Groups["url"].Value);
+                if (!Uri.TryCreate(BaseUri, originalUrl, out var originalUri) ||
+                    originalUri.Scheme != Uri.UriSchemeHttps ||
+                    string.Equals(originalUri.AbsoluteUri, post.FileUrl, StringComparison.OrdinalIgnoreCase) ||
+                    candidates.Any(x => string.Equals(x.AbsoluteUri, originalUri.AbsoluteUri, StringComparison.OrdinalIgnoreCase)))
+                    continue;
+                candidates.Add(originalUri);
+            }
 
         return candidates;
     }

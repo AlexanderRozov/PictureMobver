@@ -1,9 +1,9 @@
-using System.ComponentModel;
-using System.Runtime.CompilerServices;
 using Avalonia;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using PictureMobver.Core.Models;
+using System.ComponentModel;
+using System.Runtime.CompilerServices;
 
 namespace PictureMobver.App;
 
@@ -29,6 +29,10 @@ public sealed class GalleryPostPreview : INotifyPropertyChanged, IDisposable
 
     public GalleryPost Post { get; }
     public int DiscoveryPage { get; }
+    public string? LocalFilePath { get; private set; }
+    public bool LocalFileIsSample { get; private set; }
+    public bool HasLocalFile => !string.IsNullOrWhiteSpace(LocalFilePath);
+    public string LocalFileLabel => LocalFileIsSample ? "LOCAL SAMPLE" : "LOCAL";
     public string DisplayTitle => Post.DisplayTitle;
     public string TagText => Post.TagText;
 
@@ -76,6 +80,16 @@ public sealed class GalleryPostPreview : INotifyPropertyChanged, IDisposable
 
     public GalleryDownloadState DownloadState => _downloadState;
     public bool DownloadFailed => _downloadState == GalleryDownloadState.Failed;
+
+    public void SetLocalFile(LocalGalleryFile? file)
+    {
+        LocalFilePath = file?.Path;
+        LocalFileIsSample = file?.IsSample == true;
+        OnPropertyChanged(nameof(LocalFilePath));
+        OnPropertyChanged(nameof(LocalFileIsSample));
+        OnPropertyChanged(nameof(HasLocalFile));
+        OnPropertyChanged(nameof(LocalFileLabel));
+    }
 
     /// <summary>Sets the tile state: lane colour while downloading, green done, orange sample-only, red failed.</summary>
     public void SetDownloadState(GalleryDownloadState state, int lane = 0, string? message = null)
