@@ -276,7 +276,7 @@ public sealed partial class MainWindow : Window
     private async Task SearchGalleryAsync(bool resetPage, int? fallbackPage = null)
     {
         if (_gallerySearchInProgress) return;
-        if (_downloadAllRunning && !_downloadAllNavigating)
+        if (_downloadAllRunning && !_downloadAllStartingDiscovery && !_downloadAllNavigating)
         {
             GalleryStatusLabel.Text = "Stop Download all before changing the search or page";
             return;
@@ -287,6 +287,8 @@ public sealed partial class MainWindow : Window
             GalleryStatusLabel.Text = "Select at least one gallery source";
             return;
         }
+        if (!_downloadAllRunning)
+            _downloadAllSearchCancellationRequested = false;
         if (resetPage) _galleryPage = 1;
         _galleryThumbnailsCancellation?.Cancel();
         _galleryThumbnailsCancellation?.Dispose();
@@ -298,6 +300,15 @@ public sealed partial class MainWindow : Window
         _galleryThumbnailNextIndex = 0;
         _galleryThumbnailViewportPrioritySeen.Clear();
         _gallerySearchInProgress = true;
+        var livePostKeys = new HashSet<(string SourceId, long Id)>();
+        _galleryThumbnailBitmapCache.Clear();
+        foreach (var oldItem in _galleryPosts)
+        {
+            oldItem.PropertyChanged -= OnGalleryPostPreviewPropertyChanged;
+            oldItem.Dispose();
+        }
+        _galleryPosts.Clear();
+        _galleryThumbnailItems = [];
         SetGallerySearchUiState(isLoading: true);
         GalleryStatusLabel.Text = $"Loading all results from {selectedProviders.Count} source(s)…";
         try
@@ -347,12 +358,20 @@ public sealed partial class MainWindow : Window
                     var reachedSafetyLimit = false;
                     string? earlyTerminationReason = null;
 
+                    var providerPageLimit = _downloadAllRunning && _downloadAllPageLimit > 0
+                        ? Math.Min(GallerySearchSafetyPageLimit, _downloadAllPageLimit)
+                        : GallerySearchSafetyPageLimit;
                     for (var firstPageNumber = 1;
-                         firstPageNumber <= GallerySearchSafetyPageLimit && !stopLoading;
+                         firstPageNumber <= providerPageLimit && !stopLoading;
                          firstPageNumber += GallerySearchPageConcurrency)
                     {
+                        if (_downloadAllSearchCancellationRequested)
+                            throw new OperationCanceledException();
+                        if (_downloadAllRunning)
+                            _downloadAllCancellation?.Token.ThrowIfCancellationRequested();
+
                         var pageNumbers = Enumerable.Range(firstPageNumber, GallerySearchPageConcurrency)
-                            .Where(pageNumber => pageNumber <= GallerySearchSafetyPageLimit)
+                            .Where(pageNumber => pageNumber <= providerPageLimit)
                             .ToArray();
                         GalleryStatusLabel.Text =
                             $"Loading gallery · {provider.DisplayName} · pages {pageNumbers[0]}–{pageNumbers[^1]} · {allProviderPosts.Count:N0} posts collected…";
@@ -361,6 +380,10 @@ public sealed partial class MainWindow : Window
                             SearchGalleryPageWithRetriesAsync(
                                 provider, new GallerySearchRequest(activeQuery, pageNumber, batchSize)));
                         var pageBatch = await Task.WhenAll(pageTasks);
+                        if (_downloadAllSearchCancellationRequested)
+                            throw new OperationCanceledException();
+                        if (_downloadAllRunning)
+                            _downloadAllCancellation?.Token.ThrowIfCancellationRequested();
 
                         for (var pageIndex = 0; pageIndex < pageBatch.Length; pageIndex++)
                         {
@@ -375,6 +398,19 @@ public sealed partial class MainWindow : Window
                                 {
                                     chunkPosts.Add(post);
                                     allProviderPosts.Add(post);
+
+                                    if (!GalleryPostTagFilter.IsExcludedByTags(post, _galleryExcludedTags) &&
+                                        livePostKeys.Add((post.SourceId, post.Id)))
+                                    {
+                                        var preview = new GalleryPostPreview(post, page.Page);
+                                        preview.PropertyChanged += OnGalleryPostPreviewPropertyChanged;
+                                        _galleryPosts.Add(preview);
+                                        if (!_downloadAllRunning)
+                                            GalleryDownloadAllPagesButton.IsEnabled = true;
+
+                                        if (_downloadAllDiscoveryChannel is not null)
+                                            await QueueDiscoveredDownloadAsync(preview, page.Page);
+                                    }
                                 }
                             }
 
@@ -401,8 +437,26 @@ public sealed partial class MainWindow : Window
                             }
                         }
 
-                        if (!stopLoading && firstPageNumber + pageNumbers.Length > GallerySearchSafetyPageLimit)
+                        _galleryThumbnailItems = _galleryPosts.ToArray();
+                        if (!_galleryThumbnailBatchLoading &&
+                            _galleryThumbnailNextIndex < _galleryThumbnailItems.Count)
+                            _ = LoadNextGalleryThumbnailBatchAsync();
+
+                        if (_downloadAllRunning && _downloadAllPageLimit > 0 &&
+                            firstPageNumber + pageNumbers.Length > _downloadAllPageLimit)
+                        {
+                            stopLoading = true;
+                        }
+                        else if (_downloadAllRunning && _downloadAllImageLimit > 0 &&
+                                 _downloadAllPipelineState is { } pipelineState &&
+                                 Volatile.Read(ref pipelineState.Total) >= _downloadAllImageLimit)
+                        {
+                            stopLoading = true;
+                        }
+                        else if (!stopLoading && firstPageNumber + pageNumbers.Length > GallerySearchSafetyPageLimit)
+                        {
                             reachedSafetyLimit = true;
+                        }
                     }
 
                     if (!stopLoading && lastPage is not null &&
@@ -429,7 +483,13 @@ public sealed partial class MainWindow : Window
                     var reachedGelbooruWindowBoundary =
                         chunkPosts.Count >= gelbooruSearchWindowLimit ||
                         (lastPage?.Page >= 200 && chunkPosts.Count > 0);
+                    var imageLimitReached = _downloadAllRunning &&
+                        _downloadAllImageLimit > 0 &&
+                        _downloadAllPipelineState is { } stateAtLimit &&
+                        Volatile.Read(ref stateAtLimit.Total) >= _downloadAllImageLimit;
                     var shouldContinueById = canUseGelbooruCursor &&
+                        !(_downloadAllRunning && _downloadAllPageLimit > 0) &&
+                        !imageLimitReached &&
                         reachedGelbooruWindowBoundary &&
                         minPostId > 0 &&
                         cursorWindows < maxGelbooruCursorWindows;
@@ -477,20 +537,6 @@ public sealed partial class MainWindow : Window
                 pages.Add(summaryPage);
             }
 
-            _galleryThumbnailBitmapCache.Clear();
-            foreach (var item in _galleryPosts) item.Dispose();
-            _galleryPosts.Clear();
-            var mergedPosts = pages.SelectMany(page => page.Posts)
-                .Where(post => !GalleryPostTagFilter.IsExcludedByTags(post, _galleryExcludedTags))
-                .GroupBy(post => (post.SourceId, post.Id))
-                .Select(group => group.First())
-                .ToArray();
-            foreach (var post in mergedPosts)
-            {
-                var preview = new GalleryPostPreview(post);
-                preview.PropertyChanged += OnGalleryPostPreviewPropertyChanged;
-                _galleryPosts.Add(preview);
-            }
 
             _galleryHasMore = pages.Any(page => page.HasMore);
             GallerySourceStatsPanel.Children.Clear();
@@ -555,8 +601,14 @@ public sealed partial class MainWindow : Window
             if (_galleryPosts.Count > 0)
                 _ = LoadNextGalleryThumbnailBatchAsync();
         }
+        catch (OperationCanceledException)
+        {
+            // Download all was paused or stopped; the pipeline will be resumed from the saved search.
+        }
         catch (Exception ex)
         {
+            if (_downloadAllDiscoveryChannel is not null)
+                _downloadAllDiscoveryFailed = true;
             GalleryStatusLabel.Text = $"Search failed: {ex.Message}";
             if (!resetPage && fallbackPage.HasValue) _galleryPage = fallbackPage.Value;
             GalleryPageLabel.Text = $"Page {_galleryPage}";
@@ -564,6 +616,8 @@ public sealed partial class MainWindow : Window
         finally
         {
             _gallerySearchInProgress = false;
+            if (!_downloadAllSeedingExistingPosts)
+                _downloadAllDiscoveryChannel?.Writer.TryComplete();
             SetGallerySearchUiState(isLoading: false);
         }
     }
@@ -576,7 +630,7 @@ public sealed partial class MainWindow : Window
         GalleryDownloadCurrentButton.IsEnabled = !isLoading && !_downloadAllRunning;
         GalleryDownloadAllButton.IsEnabled = !isLoading && !_downloadAllRunning;
         // Keep the button active during Download all's internal page transition so it can be paused.
-        GalleryDownloadAllPagesButton.IsEnabled = !isLoading || _downloadAllRunning;
+        GalleryDownloadAllPagesButton.IsEnabled = !isLoading || _downloadAllRunning || _galleryPosts.Count > 0;
         GalleryQueueResumeButton.IsEnabled = !isLoading && !_galleryDownloadRunning && !_downloadAllRunning;
     }
 
@@ -837,11 +891,15 @@ public sealed partial class MainWindow : Window
         if (generation == _galleryThumbnailGeneration && !token.IsCancellationRequested)
         {
             await RestoreVisibleGalleryThumbnailWindowAsync();
+            if (!_galleryThumbnailBatchLoading &&
+                _galleryThumbnailNextIndex < _galleryThumbnailItems.Count)
+                _ = LoadNextGalleryThumbnailBatchAsync();
             if (_galleryThumbnailNextIndex >= items.Count &&
                 string.Equals(GalleryStatusLabel.Text?.Split('·')[0].Trim(),
                     "Loading gallery thumbnails", StringComparison.Ordinal))
             {
-                GalleryStatusLabel.Text = $"Gallery thumbnails processed · {items.Count:N0}/{items.Count:N0}";
+                if (!_downloadAllRunning)
+                    GalleryStatusLabel.Text = $"Gallery thumbnails processed · {items.Count:N0}/{items.Count:N0}";
             }
         }
     }
@@ -952,7 +1010,8 @@ public sealed partial class MainWindow : Window
         GallerySearchProgressBar.IsVisible = true;
         GallerySearchProgressBar.IsIndeterminate = false;
         GallerySearchProgressBar.Value = total == 0 ? 100 : Math.Clamp(settled * 100d / total, 0d, 100d);
-        GalleryStatusLabel.Text = $"Loading gallery thumbnails · {settled:N0}/{total:N0} settled";
+        if (!_downloadAllRunning)
+            GalleryStatusLabel.Text = $"Loading gallery thumbnails · {settled:N0}/{total:N0} settled";
     }
 
     private async Task<Bitmap> TryLoadThumbnailAsync(GalleryPostPreview item, CancellationToken token)

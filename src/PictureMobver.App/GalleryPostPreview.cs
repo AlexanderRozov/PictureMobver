@@ -28,6 +28,7 @@ public sealed class GalleryPostPreview : INotifyPropertyChanged, IDisposable
     public event PropertyChangedEventHandler? PropertyChanged;
 
     public GalleryPost Post { get; }
+    public int DiscoveryPage { get; }
     public string DisplayTitle => Post.DisplayTitle;
     public string TagText => Post.TagText;
 
@@ -115,7 +116,11 @@ public sealed class GalleryPostPreview : INotifyPropertyChanged, IDisposable
         _ => DisplayTitle
     };
 
-    public GalleryPostPreview(GalleryPost post) => Post = post;
+    public GalleryPostPreview(GalleryPost post, int discoveryPage = 1)
+    {
+        Post = post;
+        DiscoveryPage = Math.Max(1, discoveryPage);
+    }
 
     /// <summary>Releases decoded pixels while keeping the gallery post and cached source bytes.</summary>
     public void ReleaseThumbnail()

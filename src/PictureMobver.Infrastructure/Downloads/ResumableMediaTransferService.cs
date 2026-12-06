@@ -1,5 +1,6 @@
 using System.Net;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using PictureMobver.Core.Abstractions;
 using PictureMobver.Core.Models;
 
@@ -14,7 +15,6 @@ public sealed class ResumableMediaTransferService
 {
     private const int BufferSize = 256 * 1024;
     private const long CheckpointIntervalBytes = 4L * 1024 * 1024;
-    private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
     public sealed record Checkpoint(
         string SourceId,
@@ -246,7 +246,8 @@ public sealed class ResumableMediaTransferService
         {
             await using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read,
                 4096, FileOptions.Asynchronous | FileOptions.SequentialScan);
-            return await JsonSerializer.DeserializeAsync<Checkpoint>(stream, JsonOptions, cancellationToken);
+            return await JsonSerializer.DeserializeAsync(
+                stream, ResumableMediaTransferJsonContext.Default.Checkpoint, cancellationToken);
         }
         catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException)
         {
@@ -257,15 +258,26 @@ public sealed class ResumableMediaTransferService
 
     private static async Task WriteCheckpointAsync(string path, Checkpoint checkpoint, CancellationToken cancellationToken)
     {
-        var temporaryPath = path + ".tmp";
-        await using (var stream = new FileStream(temporaryPath, FileMode.Create, FileAccess.Write, FileShare.None,
-            4096, FileOptions.Asynchronous | FileOptions.WriteThrough))
+        // A unique temporary name prevents collisions if the same post is accidentally
+        // scheduled by more than one lane. The final sidecar is still replaced atomically.
+        var temporaryPath = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        try
         {
-            await JsonSerializer.SerializeAsync(stream, checkpoint, JsonOptions, cancellationToken);
-            await stream.FlushAsync(cancellationToken);
-            stream.Flush(flushToDisk: true);
+            await using (var stream = new FileStream(temporaryPath, FileMode.CreateNew, FileAccess.Write, FileShare.None,
+                4096, FileOptions.Asynchronous | FileOptions.SequentialScan))
+            {
+                await JsonSerializer.SerializeAsync(
+                    stream, checkpoint, ResumableMediaTransferJsonContext.Default.Checkpoint, cancellationToken);
+                await stream.FlushAsync(cancellationToken);
+            }
+
+            cancellationToken.ThrowIfCancellationRequested();
+            File.Move(temporaryPath, path, overwrite: true);
         }
-        File.Move(temporaryPath, path, overwrite: true);
+        finally
+        {
+            TryDelete(temporaryPath);
+        }
     }
 
     private static void DeletePartial(string partPath, string checkpointPath)
@@ -281,3 +293,11 @@ public sealed class ResumableMediaTransferService
         catch (UnauthorizedAccessException) { }
     }
 }
+
+
+[JsonSourceGenerationOptions(
+    GenerationMode = JsonSourceGenerationMode.Metadata,
+    PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase,
+    PropertyNameCaseInsensitive = true)]
+[JsonSerializable(typeof(ResumableMediaTransferService.Checkpoint))]
+internal sealed partial class ResumableMediaTransferJsonContext : JsonSerializerContext { }
