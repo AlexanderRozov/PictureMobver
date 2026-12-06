@@ -41,9 +41,20 @@
 			<ListBox Grid.Row="3" x:Name="ImageList" Background="Transparent" BorderThickness="0" FontSize="12">
 			  <ListBox.ItemTemplate>
 				<DataTemplate DataType="core:ImageFile">
-				  <Border Padding="5,7" ToolTip.Tip="{Binding FullPath}">
-					<TextBlock Text="{Binding FileName}" TextTrimming="CharacterEllipsis"
-							   TextWrapping="NoWrap" MaxWidth="1000"/>
+				  <Border Padding="5,7" ToolTip.Tip="{Binding FullPath}" Background="#202329" CornerRadius="4" Margin="0,1">
+                    <StackPanel Spacing="2">
+                      <TextBlock Text="{Binding FileName}" TextTrimming="CharacterEllipsis"
+                                 TextWrapping="NoWrap" MaxWidth="1000"/>
+                      <TextBlock Text="{Binding DuplicateLabel}" IsVisible="{Binding IsExactDuplicate}"
+                                 Foreground="#E05252" FontSize="9" FontWeight="Bold" TextWrapping="Wrap"/>
+                      <TextBlock Text="{Binding DuplicateLabel}" IsVisible="{Binding IsVisualMatch}"
+                                 Foreground="#F0A35A" FontSize="9" FontWeight="Bold" TextWrapping="Wrap"/>
+                      <TextBlock Text="{Binding DuplicateLabel}" IsVisible="{Binding IsUnique}"
+                                 Foreground="#55B879" FontSize="9" FontWeight="Bold" TextWrapping="Wrap"/>
+                      <Button Content="Review duplicate group" IsVisible="{Binding HasDuplicates}"
+                              HorizontalAlignment="Left" Padding="5,1" FontSize="9"
+                              Click="ReviewDuplicateGroup_Click"/>
+                    </StackPanel>
 				  </Border>
 				</DataTemplate>
 			  </ListBox.ItemTemplate>
