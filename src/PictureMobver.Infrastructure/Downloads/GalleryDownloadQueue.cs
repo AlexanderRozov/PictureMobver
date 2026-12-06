@@ -36,6 +36,7 @@ public sealed class GalleryDownloadQueue
 {
     private readonly string _databasePath;
     private readonly string? _legacyJsonPath;
+    private readonly GalleryDownloadOutcomeJournal _outcomeJournal;
     private readonly string _connectionString;
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly ConcurrentDictionary<(string SourceId, long PostId), GalleryDownloadQueueItem> _items = new();
@@ -69,6 +70,7 @@ public sealed class GalleryDownloadQueue
             _legacyJsonPath = storagePath + ".json";
         }
 
+        _outcomeJournal = new GalleryDownloadOutcomeJournal(_databasePath);
         var directory = Path.GetDirectoryName(_databasePath);
         if (!string.IsNullOrWhiteSpace(directory)) Directory.CreateDirectory(directory);
         _connectionString = new SqliteConnectionStringBuilder
@@ -433,6 +435,10 @@ public sealed class GalleryDownloadQueue
                         DownloadedPath = existingPath,
                         Error = "Already present in destination; reused local file."
                     }, cancellationToken);
+                    await RecordOutcomeSafelyAsync(item, existingPath,
+                        GalleryFileNaming.IsSampleFile(existingPath)
+                            ? GalleryDownloadOutcomeStatus.Reduced
+                            : GalleryDownloadOutcomeStatus.Success, null, cancellationToken);
                     progress?.Report(new GalleryDownloadProgress(
                         item.Post.FileSize ?? 0, item.Post.FileSize, 0, item.SourceId, item.PostId, true));
                     continue;
@@ -468,6 +474,10 @@ public sealed class GalleryDownloadQueue
                 }
                 finally { _gate.Release(); }
 
+                await RecordOutcomeSafelyAsync(item, path,
+                    GalleryFileNaming.IsSampleFile(path)
+                        ? GalleryDownloadOutcomeStatus.Reduced
+                        : GalleryDownloadOutcomeStatus.Success, null, cancellationToken);
                 progress?.Report(new GalleryDownloadProgress(item.Post.FileSize ?? 0,
                     item.Post.FileSize, 0, item.SourceId, item.PostId, true));
             }
@@ -479,16 +489,34 @@ public sealed class GalleryDownloadQueue
             catch (Exception ex) when (
                 DownloadFailureClassifier.Classify(ex).Category == DownloadFailureCategory.Missing)
             {
+                var message = $"Remote media is unavailable: {ex.Message}. URL: {item.Post.FileUrl}";
                 await UpdateAsync(item, x => x with
                 {
                     Status = GalleryDownloadStatus.Unavailable,
-                    Error = $"Remote media is unavailable: {ex.Message}. URL: {item.Post.FileUrl}"
+                    Error = message
                 }, CancellationToken.None);
+                await RecordOutcomeSafelyAsync(item, null, GalleryDownloadOutcomeStatus.Failed, message, CancellationToken.None);
             }
             catch (Exception ex)
             {
                 await UpdateAsync(item, x => x with { Status = GalleryDownloadStatus.Failed, Error = ex.Message }, CancellationToken.None);
+                await RecordOutcomeSafelyAsync(item, null, GalleryDownloadOutcomeStatus.Failed, ex.Message, CancellationToken.None);
             }
+        }
+    }
+
+    private async Task RecordOutcomeSafelyAsync(
+        GalleryDownloadQueueItem item, string? path, GalleryDownloadOutcomeStatus status,
+        string? error, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await _outcomeJournal.RecordAsync(item.SourceId, item.PostId, 0, status,
+                path, error, cancellationToken);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or SqliteException or InvalidDataException)
+        {
+            // The queue's own durable state remains authoritative if integrity journaling fails.
         }
     }
 
