@@ -197,18 +197,142 @@ PICTUREMOBVER_RUN_LIVE_GALLERY_TESTS=1 dotnet test tests/PictureMobver.Infrastru
 
 Without the environment variable, the live tests are skipped.
 
-## What's next
+## Product roadmap
 
-The project is still evolving. The current direction includes:
+The product will be developed **C#-first**. C# is the only implementation target for the roadmap below. The Rust edition is temporarily out of active development: do not port roadmap features or synchronize implementation changes to Rust while the C# work is in progress. Once the C# milestones are implemented, tested and accepted, prepare a deliberate Rust port based on the verified C# behavior and shared acceptance scenarios.
 
-- Move the remaining main-window orchestration into MVVM view models and application use cases.
-- Build a virtualized thumbnail grid with a bounded producer/consumer pipeline.
-- Improve persistent settings, operation history and multi-step undo.
-- Add provider-specific authentication and settings where required.
-- Improve tag metadata and search behavior across providers.
-- Add animated GIF/WebP playback and improve image metadata, EXIF orientation and color management.
-- Continue expanding source adapters, subject to each site's API, authentication, rate limits and terms.
-- Add repeatable performance benchmarks for large synthetic image collections.
+The roadmap is ordered by product risk and user value. Reliability and preservation of existing working behavior take priority over adding new features. Each milestone must be completed and verified before moving to the next one.
+
+### Working rules
+
+- Make changes on the active C# feature branch, not directly on `main`. Keep `main` stable unless a separate merge is explicitly requested.
+- Prefer small, reviewable changes. Avoid broad rewrites and avoid changing unrelated working providers or workflows.
+- Keep the existing three-lane download system. Do not increase concurrency as a substitute for fixing throughput or reliability.
+- Large collections and long-running gallery downloads are first-class scenarios, not edge cases.
+- Do not silently skip, overwrite or mark a failed image as successfully saved. Surface failures and preserve enough state to resume.
+- Keep original media bytes separate from decoded/resized preview data. Preview scaling must never change the saved original.
+- Add automated tests for bug fixes and regression-prone provider behavior. Record manual test scenarios for cases that cannot be reliably covered by unit tests.
+
+### Milestone 1 — Reliability and data integrity
+
+**Goal:** every selected image must either be saved correctly or reported as a failure that can be retried.
+
+- Audit the full image lifecycle: provider URL resolution, HTTP response validation, reading, decoding, preview display, saving and final file replacement.
+- Unify provider-level original-media URL resolution so the viewer and downloader use the correct original URL and consistent fallback behavior.
+- Cover expired, redirected, page-based and alternate media URLs, including 404 recovery where the provider exposes another valid original URL.
+- Make Sequential processing item-safe: bind every load and save to the exact post/media identity; prevent a late response from one item being saved under the next item's name.
+- Sequential must wait for the original bytes to finish loading, display the corresponding image, save those same bytes without making a second HTTP request, flush and close the output, and only then advance.
+- A failed load or save must be visible in the result and must not be counted as a successful save. Define retry, skip and stop behavior explicitly.
+- Retry only transient network/server/read failures. Do not repeatedly retry permanent errors such as authorization failures, missing files or unsupported media.
+- Preserve resumability, temporary-file safety and existing-file checks. Never replace a valid destination with a partial or invalid download.
+- Verify large files and images above 4096×4096, including slow responses, cancellation, timeouts and interrupted writes.
+- Keep the existing 512 MB viewer limit explicit and test its boundary; do not turn a size-limit error into an endless retry.
+- Add regression tests for original URL resolution, 404/page URL fallback, retry classification, item identity, save/flush ordering and interrupted transfers.
+
+**Exit criteria:** repeated Sequential runs do not silently lose or mislabel images; each item has a clear success/failure outcome; resumed downloads do not corrupt or overwrite valid files.
+
+### Milestone 2 — Large-collection performance
+
+**Goal:** browsing remains responsive and memory/disk usage stays bounded with very large libraries and searches.
+
+- Replace the remaining non-virtualized thumbnail-grid behavior with a virtualized grid that creates visual elements only for visible and nearby items.
+- Introduce a bounded producer/consumer pipeline for enumeration, metadata extraction, thumbnail decoding and UI delivery. Every queue and cache must have explicit limits and cancellation.
+- Keep file enumeration and gallery result collection independent from thumbnail visibility and thumbnail download completion.
+- Use a byte-budgeted LRU thumbnail cache, deduplicate in-flight work and cancel stale requests when the selection or query changes.
+- Batch metadata and database operations; avoid excessive small disk writes and repeated full-queue serialization.
+- Keep full-resolution originals out of the thumbnail cache. Reuse already downloaded local files for previews and full-size viewing when the destination file is valid.
+- For very large gallery searches (over 10,000 results), avoid fetching thumbnails when they are not needed or when doing so would materially slow down collection and downloading.
+- Profile the Rust-reported disk/CPU pressure as a future porting concern, but implement and measure the C# pipeline first.
+- Add repeatable benchmarks for startup, folder scanning, first visible thumbnails, scrolling, memory use, disk I/O and search/download throughput.
+
+**Exit criteria:** the UI stays responsive on large collections; memory, queued work and cache sizes remain bounded; performance is measured against repeatable datasets rather than guessed.
+
+### Milestone 3 — Local image library
+
+**Goal:** make PictureMobver useful as a manager for a persistent local image collection, not only as a downloader.
+
+- Support indexing and browsing multiple user-selected roots without requiring the user to open one folder at a time.
+- Store searchable metadata in a persistent index: path, dimensions, format, file size, timestamps, hashes and available image metadata.
+- Add filtering and sorting by metadata, tags and file properties.
+- Reuse the same bounded thumbnail pipeline as the gallery browser.
+- Detect moved or missing files and provide a controlled rescan/update workflow.
+- Keep indexing explicit and cancellable; do not introduce an always-on FileSystemWatcher-based scan or automatic duplicate-finder start.
+
+**Exit criteria:** users can search and browse a large local collection across configured roots without repeatedly rescanning and decoding every file.
+
+### Milestone 4 — Duplicate detection and batch tools
+
+**Goal:** provide safe tools for cleaning and processing local collections.
+
+- Keep duplicate detection manually started by the user.
+- Level 1: exact duplicate detection using SHA-256.
+- Level 2: visual similarity using pHash/dHash, with thresholds initially configurable/testable around pHash 8 and dHash 10.
+- For animated GIF and WebP, use SHA-256-only duplicate detection initially; do not compare a single decoded frame as if it represented the whole animation.
+- Account for EXIF orientation when comparing visual content.
+- Show duplicate groups and previews before any destructive action. Require confirmation before delete/move operations.
+- Extend the compressor for files larger than 10 MB using Skia-based processing, with explicit extension include/exclude controls and duplicate highlighting.
+- Preserve originals by default and make output destinations and overwrite behavior clear.
+
+**Exit criteria:** duplicate and compression operations are repeatable, cancellable and non-destructive unless the user explicitly confirms an action.
+
+### Milestone 5 — Image viewing, metadata and editing
+
+**Goal:** make image inspection consistent across formats and preserve source fidelity.
+
+- Add actual animated playback for GIF and animated WebP, with pause/play and frame/timing correctness.
+- Keep Original save mode byte-preserving for animated formats. Conversion must be an explicit user choice.
+- Improve EXIF orientation handling and metadata display.
+- Establish consistent color-management behavior, including embedded ICC profiles where supported.
+- Continue improving the local Retouch workflow: clear modes, reliable undo, predictable output and preservation of alpha where supported.
+- Keep AI-based retouch/tagging out of scope until the deterministic local tools and core workflows are stable.
+
+**Exit criteria:** supported formats display correctly, animation is not silently flattened in Original mode, and metadata/orientation/color behavior is covered by tests.
+
+### Milestone 6 — Application structure and workflow UX
+
+**Goal:** reduce UI orchestration complexity and make long-running work understandable.
+
+- Gradually move remaining main-window orchestration into MVVM view models and Application use cases. Do this incrementally; do not rewrite the application in one pass.
+- Keep provider-specific HTTP and parsing behavior in Infrastructure, domain rules in Core, and workflow coordination in Application.
+- Organize the product around three clear workspaces: Online Gallery, Local Library and Tools.
+- Provide a unified task center for active, paused, completed and failed operations, with meaningful progress and per-item/source status.
+- Improve persistent settings, search history, saved filters and operation history.
+- Add multi-step Undo where operations can be safely reversed; show clearly when an operation is not reversible.
+- Keep the gallery's working three-lane downloader and its queue persistence, pause, retry and recovery behavior.
+- Remove the duplicate Downloads tab/workflow when the task center provides the same capabilities; do not remove the underlying queue or downloader.
+- Improve provider-specific authentication/settings and tag/search metadata only where the source actually supports them.
+- Preserve the existing Stop Sequential control in the main gallery action area rather than placing it in the image viewer.
+
+**Exit criteria:** the main window has less workflow logic, long-running operations are understandable and recoverable, and the user does not have to manage the same download through duplicate UI surfaces.
+
+### Milestone 7 — Verification and release quality
+
+**Goal:** make changes safe to ship and make regressions visible.
+
+- Maintain unit and integration tests for Core, Application and Infrastructure.
+- Add provider contract tests for pagination, URL resolution, media validation, rate limits and error classification.
+- Keep live-site tests opt-in and separate from deterministic CI tests.
+- Add stress scenarios for large folders, searches above 10,000 posts, long galleries, large originals, interrupted downloads and application restart/recovery.
+- Track benchmark baselines and investigate regressions before release.
+- Verify both build and tests for every milestone; document any manual checks that cannot be automated.
+- Update the README and release notes when behavior or supported formats change.
+
+**Exit criteria:** each milestone has passing automated checks, documented manual scenarios and no known regression in previously working workflows.
+
+### Deferred until the C# roadmap is accepted
+
+The following are intentionally not part of the current implementation sequence:
+
+- Rust feature port and C#/Rust synchronization. Start only after the corresponding C# milestone is complete and accepted.
+- Cloud synchronization and account-based library services.
+- AI auto-tagging, generative retouch and local model integration.
+- A full application rewrite or premature expansion to many new providers.
+- Increasing downloader concurrency beyond the existing three lanes without benchmark evidence.
+
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for the commit policy, branch workflow and completion checklist.
 
 ## License
 
