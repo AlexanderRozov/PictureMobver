@@ -34,6 +34,40 @@ public sealed class EHentaiGalleryProviderTests
     }
 
     [Fact]
+    public async Task Search_concurrent_page_requests_reuse_cached_cursor_pages()
+    {
+        var requested = new System.Collections.Concurrent.ConcurrentBag<string>();
+        using var client = new HttpClient(new StubHandler(request =>
+        {
+            var uri = request.RequestUri!;
+            requested.Add(uri.AbsoluteUri);
+            var pageNumber = uri.Query.Contains("next=cursor-2", StringComparison.Ordinal) ? 2
+                : uri.Query.Contains("next=cursor-3", StringComparison.Ordinal) ? 3 : 1;
+            var html = pageNumber switch
+            {
+                1 => "<table><tr><td><a href=\"/g/101/one/\"><div class=\"glink\">One</div></a></td></tr></table><a id=\"unext\" href=\"/?next=cursor-2\">Next</a>",
+                2 => "<table><tr><td><a href=\"/g/102/two/\"><div class=\"glink\">Two</div></a></td></tr></table><a id=\"unext\" href=\"/?next=cursor-3\">Next</a>",
+                _ => "<table><tr><td><a href=\"/g/103/three/\"><div class=\"glink\">Three</div></a></td></tr></table>"
+            };
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(html, Encoding.UTF8, "text/html")
+            };
+        }));
+        using var provider = new EHentaiGalleryProvider(client);
+
+        var pages = await Task.WhenAll(
+            provider.SearchAsync(new GallerySearchRequest("fixture", Page: 1, PageSize: 20)),
+            provider.SearchAsync(new GallerySearchRequest("fixture", Page: 2, PageSize: 20)),
+            provider.SearchAsync(new GallerySearchRequest("fixture", Page: 3, PageSize: 20)));
+
+        Assert.Equal(101, Assert.Single(pages[0].Posts).Id);
+        Assert.Equal(102, Assert.Single(pages[1].Posts).Id);
+        Assert.Equal(103, Assert.Single(pages[2].Posts).Id);
+        Assert.Equal(3, requested.Distinct(StringComparer.OrdinalIgnoreCase).Count());
+    }
+
+    [Fact]
     public async Task Search_rejects_509_bandwidth_placeholder_page()
     {
         using var client = new HttpClient(new StubHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)
