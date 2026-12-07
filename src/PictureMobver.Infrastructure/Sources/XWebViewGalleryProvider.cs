@@ -1,5 +1,7 @@
 using PictureMobver.Core.Abstractions;
 using PictureMobver.Core.Models;
+using Microsoft.Extensions.Logging;
+using PictureMobver.Infrastructure.Diagnostics;
 using System.Buffers.Binary;
 using System.Net;
 using System.Security.Cryptography;
@@ -16,6 +18,7 @@ namespace PictureMobver.Infrastructure.Sources;
 public sealed class XWebViewGalleryProvider : IGallerySourceProvider, IDisposable
 {
     private readonly object _sync = new();
+    private readonly ILogger<XWebViewGalleryProvider> _logger = PictureMobverLogging.CreateLogger<XWebViewGalleryProvider>();
     private readonly HttpClient _httpClient = new(new SocketsHttpHandler
     {
         AutomaticDecompression = DecompressionMethods.All,
@@ -224,14 +227,14 @@ public sealed class XWebViewGalleryProvider : IGallerySourceProvider, IDisposabl
         var destination = Path.Combine(destinationDirectory, $"x_{post.Id}{extension}");
         if (File.Exists(destination))
         {
-            XWebViewDiagnostics.Log($"FILE_ALREADY_EXISTS postId={post.Id} path={destination}");
+            _logger.LogDebug("X media already exists. PostId={PostId}", post.Id);
             return destination;
         }
 
         var temporary = destination + "." + Guid.NewGuid().ToString("N") + ".part";
         try
         {
-            XWebViewDiagnostics.Log($"DOWNLOAD_STARTED postId={post.Id} destination={destination}");
+            _logger.LogInformation("X media download started. PostId={PostId}", post.Id);
             if (!Uri.TryCreate(post.FileUrl, UriKind.Absolute, out var mediaUri))
                 throw new InvalidDataException($"X media URL is invalid for item #{post.Id}.");
 
@@ -250,12 +253,12 @@ public sealed class XWebViewGalleryProvider : IGallerySourceProvider, IDisposabl
 
             cancellationToken.ThrowIfCancellationRequested();
             File.Move(temporary, destination, overwrite: false);
-            XWebViewDiagnostics.Log($"FILE_SAVED postId={post.Id} bytes={new FileInfo(destination).Length} path={destination}");
+            _logger.LogInformation("X media saved. PostId={PostId} Bytes={Bytes}", post.Id, new FileInfo(destination).Length);
             return destination;
         }
         catch (Exception ex)
         {
-            XWebViewDiagnostics.Log($"DOWNLOAD_FAILED postId={post.Id}", ex);
+            _logger.LogError(ex, "X media download failed. PostId={PostId}", post.Id);
             throw;
         }
         finally

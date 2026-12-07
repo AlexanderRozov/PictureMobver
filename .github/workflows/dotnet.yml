@@ -3,6 +3,7 @@ name: .NET CI
 on:
   push:
     branches:
+      - feature/reliable-download-pipeline
       - feature/x-webview2-gallery
   workflow_dispatch:
 

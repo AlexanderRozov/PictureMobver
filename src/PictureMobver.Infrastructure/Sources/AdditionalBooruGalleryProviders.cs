@@ -1,6 +1,9 @@
 using PictureMobver.Core.Abstractions;
 using PictureMobver.Core.Models;
 using PictureMobver.Infrastructure.Downloads;
+using PictureMobver.Infrastructure.Diagnostics;
+using Microsoft.Extensions.Logging;
+using System.Diagnostics;
 using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Http.Headers;
@@ -12,28 +15,42 @@ namespace PictureMobver.Infrastructure.Sources;
 public abstract class BooruGalleryProviderBase : IGalleryProgressSourceProvider, IResumableGalleryDownloadProvider, IDisposable
 {
     private readonly HttpClient _client;
+    private readonly ILogger<BooruGalleryProviderBase> _logger = PictureMobverLogging.CreateLogger<BooruGalleryProviderBase>();
     private readonly bool _ownsClient;
     protected readonly Uri BaseUri;
     protected virtual void ConfigureRequest(HttpRequestMessage request) { }
     protected virtual ValueTask BeforeRequestAsync(CancellationToken cancellationToken) => ValueTask.CompletedTask;
-    protected virtual void OnHttpRequestStarting(HttpRequestMessage request) { }
-    protected virtual void OnHttpResponseReceived(HttpRequestMessage request, HttpResponseMessage response) { }
-    protected virtual void OnHttpRequestFailed(HttpRequestMessage request, Exception exception) { }
-
     private async Task<HttpResponseMessage> SendWithDiagnosticsAsync(
         HttpRequestMessage request, CancellationToken cancellationToken)
     {
-        OnHttpRequestStarting(request);
+        var started = Stopwatch.GetTimestamp();
+        var host = request.RequestUri?.Host ?? "unknown";
+        _logger.LogDebug("HTTP request started. Source={SourceId} Method={Method} Host={Host}",
+            SourceId, request.Method.Method, host);
         try
         {
             var response = await _client.SendAsync(
                 request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
-            OnHttpResponseReceived(request, response);
+            var elapsedMs = Stopwatch.GetElapsedTime(started).TotalMilliseconds;
+            if (response.IsSuccessStatusCode)
+                _logger.LogDebug("HTTP response received. Source={SourceId} Method={Method} Host={Host} Status={StatusCode} Bytes={ContentLength} ElapsedMs={ElapsedMs:F0}",
+                    SourceId, request.Method.Method, host, (int)response.StatusCode,
+                    response.Content.Headers.ContentLength, elapsedMs);
+            else
+                _logger.LogWarning("HTTP response failed. Source={SourceId} Method={Method} Host={Host} Status={StatusCode} ElapsedMs={ElapsedMs:F0}",
+                    SourceId, request.Method.Method, host, (int)response.StatusCode, elapsedMs);
             return response;
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            _logger.LogDebug("HTTP request cancelled. Source={SourceId} Method={Method} Host={Host}",
+                SourceId, request.Method.Method, host);
+            throw;
         }
         catch (Exception ex)
         {
-            OnHttpRequestFailed(request, ex);
+            _logger.LogError(ex, "HTTP request failed. Source={SourceId} Method={Method} Host={Host}",
+                SourceId, request.Method.Method, host);
             throw;
         }
     }
