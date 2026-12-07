@@ -15,18 +15,15 @@ public sealed class ZerochanGalleryProvider : IResumableGalleryDownloadProvider,
     private readonly HttpClient _client;
     private readonly bool _ownsClient;
     private readonly Uri _baseUri;
-    private readonly string _userAgent;
+    private string _userAgent;
     private readonly SemaphoreSlim _searchGate = new(1, 1);
     private long _lastSearchTimestamp;
     private bool _disposed;
 
     public ZerochanGalleryProvider(HttpClient? httpClient = null, string userName = "PictureMobver")
     {
-        if (string.IsNullOrWhiteSpace(userName))
-            throw new ArgumentException("A Zerochan username is required in the API User-Agent.", nameof(userName));
-
         _baseUri = new Uri("https://www.zerochan.net/");
-        _userAgent = $"PictureMobver/0.2 ({userName.Trim()})";
+        _userAgent = BuildUserAgent(userName);
         _ownsClient = httpClient is null;
         _client = httpClient ?? new HttpClient(new SocketsHttpHandler
         {
@@ -37,6 +34,17 @@ public sealed class ZerochanGalleryProvider : IResumableGalleryDownloadProvider,
 
         if (_client.DefaultRequestHeaders.UserAgent.Count == 0)
             _client.DefaultRequestHeaders.UserAgent.ParseAdd(_userAgent);
+    }
+
+    public void SetUserName(string? userName) =>
+        Volatile.Write(ref _userAgent, BuildUserAgent(userName));
+
+    private static string BuildUserAgent(string? userName)
+    {
+        var value = string.IsNullOrWhiteSpace(userName) ? "PictureMobver" : userName.Trim();
+        if (value.Length > 64 || value.Any(char.IsControl) || value.Contains('(') || value.Contains(')'))
+            throw new ArgumentException("Zerochan username must be at most 64 printable characters.", nameof(userName));
+        return $"PictureMobver/0.2 ({value})";
     }
 
     public string SourceId => "zerochan";
@@ -167,8 +175,7 @@ public sealed class ZerochanGalleryProvider : IResumableGalleryDownloadProvider,
     private async Task<HttpResponseMessage> SendAsync(HttpMethod method, Uri uri, CancellationToken token)
     {
         using var request = new HttpRequestMessage(method, uri);
-        if (request.Headers.UserAgent.Count == 0 && _client.DefaultRequestHeaders.UserAgent.Count == 0)
-            request.Headers.UserAgent.ParseAdd(_userAgent);
+        request.Headers.UserAgent.ParseAdd(Volatile.Read(ref _userAgent));
         request.Headers.Accept.ParseAdd("application/json");
         request.Headers.Referrer = _baseUri;
         return await _client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token);

@@ -17,19 +17,25 @@ public sealed class DesktopComposition : IDisposable
     private DesktopComposition(
         GallerySourceProviderRegistry galleryProviders,
         Rule34GalleryProvider rule34Provider,
+        PixivGalleryProvider pixivProvider,
+        ZerochanGalleryProvider zerochanProvider,
         IDisposable[] ownedProviders)
     {
         GalleryProviders = galleryProviders;
         Rule34Provider = rule34Provider;
+        PixivProvider = pixivProvider;
+        ZerochanProvider = zerochanProvider;
         SearchGalleryPage = new SearchGalleryPageUseCase(galleryProviders);
         _ownedProviders = ownedProviders;
     }
 
     public GallerySourceProviderRegistry GalleryProviders { get; }
     public Rule34GalleryProvider Rule34Provider { get; }
+    public PixivGalleryProvider PixivProvider { get; }
+    public ZerochanGalleryProvider ZerochanProvider { get; }
     public SearchGalleryPageUseCase SearchGalleryPage { get; }
 
-    public static DesktopComposition Create(XWebViewGalleryProvider xProvider)
+    public static DesktopComposition Create(XWebViewGalleryProvider xProvider, string? pixivSessionId = null, string? zerochanUserName = null)
     {
         ArgumentNullException.ThrowIfNull(xProvider);
 
@@ -40,8 +46,8 @@ public sealed class DesktopComposition : IDisposable
         var rule34 = new Rule34GalleryProvider();
         var ehentai = new EHentaiGalleryProvider();
         var wallhaven = new WallhavenGalleryProvider();
-        var pixiv = new PixivGalleryProvider();
-        var zerochan = new ZerochanGalleryProvider();
+        var pixiv = new PixivGalleryProvider(sessionId: pixivSessionId);
+        var zerochan = new ZerochanGalleryProvider(userName: zerochanUserName ?? "PictureMobver");
 
         IGallerySourceProvider[] providers =
         [
@@ -61,6 +67,8 @@ public sealed class DesktopComposition : IDisposable
         return new DesktopComposition(
             registry,
             rule34,
+            pixiv,
+            zerochan,
             [danbooru, gelbooru, e621, yandere, rule34, ehentai, wallhaven, pixiv, zerochan]);
     }
 

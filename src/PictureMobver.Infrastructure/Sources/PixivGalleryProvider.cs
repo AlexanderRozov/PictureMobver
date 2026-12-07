@@ -16,14 +16,14 @@ public sealed class PixivGalleryProvider : IResumableGalleryDownloadProvider, ID
     private static readonly Uri SiteUri = new("https://www.pixiv.net/");
     private readonly HttpClient _client;
     private readonly bool _ownsClient;
-    private readonly string? _sessionId;
+    private string? _sessionId;
     private readonly ConcurrentDictionary<long, IReadOnlyList<Uri>> _pageUrls = new();
     private readonly SemaphoreSlim _pageGate = new(4, 4);
     private bool _disposed;
 
     public PixivGalleryProvider(HttpClient? httpClient = null, string? sessionId = null)
     {
-        _sessionId = string.IsNullOrWhiteSpace(sessionId) ? null : sessionId.Trim();
+        SetSessionId(sessionId);
         _ownsClient = httpClient is null;
         _client = httpClient ?? new HttpClient(new SocketsHttpHandler
         {
@@ -36,6 +36,19 @@ public sealed class PixivGalleryProvider : IResumableGalleryDownloadProvider, ID
             _client.DefaultRequestHeaders.UserAgent.ParseAdd(
                 "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36");
     }
+
+    public void SetSessionId(string? sessionId)
+    {
+        var value = string.IsNullOrWhiteSpace(sessionId) ? null : sessionId.Trim();
+        if (value is not null &&
+            (value.Length > 256 || value.Length < 8 ||
+             value.Any(character => !char.IsAsciiLetterOrDigit(character) && character is not '_' and not '-')))
+            throw new ArgumentException("Pixiv PHPSESSID contains invalid characters or has an invalid length.", nameof(sessionId));
+
+        Volatile.Write(ref _sessionId, value);
+    }
+
+    public bool HasSession => !string.IsNullOrEmpty(Volatile.Read(ref _sessionId));
 
     public string SourceId => "pixiv";
     public string DisplayName => "Pixiv";
@@ -218,6 +231,9 @@ public sealed class PixivGalleryProvider : IResumableGalleryDownloadProvider, ID
         using var request = new HttpRequestMessage(HttpMethod.Get, uri);
         request.Headers.Referrer = SiteUri;
         request.Headers.Accept.ParseAdd("application/json");
+        var sessionId = Volatile.Read(ref _sessionId);
+        if (!string.IsNullOrEmpty(sessionId))
+            request.Headers.TryAddWithoutValidation("Cookie", "PHPSESSID=" + sessionId);
         request.Headers.AcceptLanguage.ParseAdd("en-US,en;q=0.9");
         return await _client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token);
     }
