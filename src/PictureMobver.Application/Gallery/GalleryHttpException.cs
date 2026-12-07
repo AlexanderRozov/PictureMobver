@@ -1,3 +1,5 @@
+using System.Net;
+
 namespace PictureMobver.Application.Gallery;
 
 /// <summary>HTTP failure with retry guidance supplied by the remote gallery API.</summary>

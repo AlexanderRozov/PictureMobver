@@ -60,13 +60,13 @@ public sealed class SearchGalleryPageUseCase
         exception.StatusCode is null ||
         exception.StatusCode == HttpStatusCode.RequestTimeout ||
         exception.StatusCode == HttpStatusCode.TooManyRequests ||
-        (int)exception.StatusCode >= 500;
+        exception.StatusCode is { } statusCode && (int)statusCode >= 500;
 
     private static TimeSpan GetRetryDelay(Exception exception, int attempt)
     {
         if (exception is GalleryHttpException galleryError)
         {
-            if (galleryError.RetryAfterDelay is { } delay && delay > TimeSpan.Zero)
+            if (galleryError.RetryAfterDelay is { } delay && delay >= TimeSpan.Zero)
                 return delay;
             if (galleryError.RetryAfterDate is { } date)
             {
