@@ -106,6 +106,29 @@ public sealed class EHentaiGalleryProviderTests
         Assert.Equal("https://e-hentai.org/g/4382802/e1d0c1e052/", gallery.FileUrl);
     }
 
+    [Theory]
+    [InlineData("<div class='gpc'>Showing 1 - 20 of 2 pages</div>", 2)]
+    [InlineData("<div class='gpc'>Showing 1 - 20 of 1,234 pages</div>", 1234)]
+    public async Task Viewer_media_count_parses_gallery_pagination_summary(
+        string countMarkup, int expectedCount)
+    {
+        using var client = new HttpClient(new EHentaiTestHttpMessageHandler(_ =>
+            new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(
+                    countMarkup + "<a href='/s/token/9004-1'>1</a><a id='unext' href='/?page=2'>Next</a>",
+                    Encoding.UTF8, "text/html")
+            }));
+        using var provider = new EHentaiGalleryProvider(client);
+        var post = new GalleryPost("e-hentai", 9004,
+            "https://e-hentai.org/g/9004/token/",
+            "https://e-hentai.org/g/9004/token/", [], null, null, null, null, ".html");
+
+        var count = await provider.GetViewerMediaCountAsync(post);
+
+        Assert.Equal(expectedCount, count);
+    }
+
     [Fact]
     public async Task Viewer_generic_open_read_routes_gallery_url_through_image_page_resolver()
     {

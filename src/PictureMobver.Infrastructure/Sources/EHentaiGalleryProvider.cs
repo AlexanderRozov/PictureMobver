@@ -346,6 +346,31 @@ public sealed class EHentaiGalleryProvider(HttpClient? client = null)
                long.TryParse(segments[1], out galleryId);
     }
 
+    private static int? ParseExpectedImageCount(string html)
+    {
+        string[] patterns =
+        [
+            @"\bof\s+(?<count>[0-9][0-9,]*)\s+pages?\b",
+            @">\s*(?<count>[0-9][0-9,]*)\s+pages?\s*<"
+        ];
+
+        foreach (var pattern in patterns)
+        {
+            var match = Regex.Match(html, pattern, RegexOptions.IgnoreCase);
+            if (!match.Success)
+                continue;
+
+            if (int.TryParse(
+                match.Groups["count"].Value,
+                System.Globalization.NumberStyles.AllowThousands,
+                System.Globalization.CultureInfo.InvariantCulture,
+                out var count) && count > 0)
+                return count;
+        }
+
+        return null;
+    }
+
     private IEnumerable<string> ExtractImagePageUrls(string html)
     {
         const string pattern = @"href\s*=\s*[""'](?<url>(?:(?:https?:)?//[^""']+)?/s/[^""']+)[""']";
@@ -406,12 +431,7 @@ public sealed class EHentaiGalleryProvider(HttpClient? client = null)
                 var galleryUrl = ResolveSitePage(post.FileUrl).AbsoluteUri;
                 Trace("viewer.gallery_cache.miss", new { galleryId = post.Id, galleryUrl, targetIndex });
                 var html = await GetEHtmlAsync(galleryUrl, cancellationToken);
-                var countMatch = System.Text.RegularExpressions.Regex.Match(
-                    html, @">(?<count>[0-9,]+) pages?</",
-                    System.Text.RegularExpressions.RegexOptions.IgnoreCase);
-                var expectedCount = int.TryParse(
-                    countMatch.Groups["count"].Value.Replace(",", string.Empty),
-                    out var count) ? count : (int?)null;
+                var expectedCount = ParseExpectedImageCount(html);
                 cache = new ViewerGalleryCache
                 {
                     NextGalleryPageUrl = galleryUrl,
@@ -667,12 +687,7 @@ public sealed class EHentaiGalleryProvider(HttpClient? client = null)
         Directory.CreateDirectory(galleryDirectory);
         var galleryUrl = ResolveSitePage(post.FileUrl).AbsoluteUri;
         var pageHtml = await GetEHtmlAsync(galleryUrl, cancellationToken);
-        var countMatch = System.Text.RegularExpressions.Regex.Match(
-            pageHtml, @">(?<count>[0-9,]+) pages?</",
-            System.Text.RegularExpressions.RegexOptions.IgnoreCase);
-        var expectedCount = int.TryParse(
-            countMatch.Groups["count"].Value.Replace(",", string.Empty),
-            out var count) ? count : (int?)null;
+        var expectedCount = ParseExpectedImageCount(pageHtml);
         Trace("archive.gallery_page.loaded", new { galleryId = post.Id, galleryUrl, expectedCount, htmlCharacters = pageHtml.Length });
 
         var seenGalleryPages = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
