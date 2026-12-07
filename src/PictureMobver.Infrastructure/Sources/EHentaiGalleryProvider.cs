@@ -336,9 +336,10 @@ public sealed class EHentaiGalleryProvider(HttpClient? client = null)
         var candidates = new List<string>();
         if (imageTag.Success)
         {
-            // E-Hentai markup changes attribute order and may leave a page URL in src
-            // while the actual image is lazy-loaded through data-src or srcset.
-            foreach (var attribute in new[] { "data-src", "srcset", "src" })
+            // Match the working Rust provider first: the actual image is exposed by
+            // img#img src. Lazy-load attributes are fallbacks, not higher-priority URLs.
+            // Prefer srcset before data-src only when src is absent or points to the page itself.
+            foreach (var attribute in new[] { "src", "srcset", "data-src" })
             {
                 var match = System.Text.RegularExpressions.Regex.Match(
                     imageTag.Value,
