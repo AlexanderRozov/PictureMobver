@@ -24,6 +24,7 @@ using PictureMobver.Infrastructure.Downloads;
 using PictureMobver.Infrastructure.Imaging;
 using PictureMobver.Infrastructure.Sources;
 using PictureMobver.Infrastructure.Duplicates;
+using PictureMobver.Core.Abstractions;
 using System.Collections.ObjectModel;
 using System.Runtime.InteropServices;
 using System.Threading.Channels;
@@ -44,7 +45,7 @@ public sealed partial class MainWindow : Window
     private readonly LocalFolderImageSourceProvider _sourceProvider = new();
     private readonly StreamImageCatalog _catalog;
     private readonly IImagePreviewProvider _previewProvider;
-    private readonly FileSortService _sorter = new();
+    private readonly IFileSortService _sorter;
     private readonly SqliteDuplicateIndexRepository _duplicateRepository = new();
     private readonly ObservableCollection<ImageFile> _images = [];
     private readonly List<SortDestination> _destinations = [];
@@ -120,6 +121,7 @@ public sealed partial class MainWindow : Window
         _catalog = new StreamImageCatalog(new ImageSourceProviderRegistry([_sourceProvider]));
         var providerSettings = _providerSettingsStore.Load();
         _desktopComposition = DesktopComposition.Create(_xProvider, providerSettings.PixivSessionId, providerSettings.ZerochanUserName);
+        _sorter = _desktopComposition.FileSortService;
         _galleryProviders = _desktopComposition.GalleryProviders;
         var sourceOptions = _galleryProviders.Providers
             .Select(provider => new GallerySourceOption(provider.SourceId, provider.DisplayName))

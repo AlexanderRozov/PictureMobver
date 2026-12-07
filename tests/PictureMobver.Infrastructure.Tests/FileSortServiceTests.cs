@@ -1,9 +1,12 @@
-namespace PictureMobver.Core.Tests;
+using PictureMobver.Core;
+using PictureMobver.Infrastructure.Files;
+
+namespace PictureMobver.Infrastructure.Tests;
 
 public sealed class FileSortServiceTests : IDisposable
 {
     private readonly string _root = Path.Combine(Path.GetTempPath(), $"pm-{Guid.NewGuid():N}");
-    private readonly FileSortService _service = new();
+    private readonly IFileSortService _service = new FileSortService();
 
     [Fact]
     public void MoveMovesFile()

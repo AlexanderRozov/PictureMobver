@@ -1,6 +1,10 @@
-namespace PictureMobver.Core;
+using PictureMobver.Core;
+using PictureMobver.Core.Abstractions;
 
-public sealed class FileSortService
+namespace PictureMobver.Infrastructure.Files;
+
+/// <summary>Filesystem-backed implementation of the file sorting contract.</summary>
+public sealed class FileSortService : IFileSortService
 {
     public SortOperation Sort(string sourcePath, string destinationDirectory, SortMode mode)
     {

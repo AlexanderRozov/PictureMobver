@@ -1,6 +1,7 @@
 using PictureMobver.Application.Sources;
 using PictureMobver.Application.Gallery;
 using PictureMobver.Core.Abstractions;
+using PictureMobver.Infrastructure.Files;
 using PictureMobver.Infrastructure.Sources;
 
 namespace PictureMobver.App.Composition;
@@ -19,12 +20,14 @@ public sealed class DesktopComposition : IDisposable
         Rule34GalleryProvider rule34Provider,
         PixivGalleryProvider pixivProvider,
         ZerochanGalleryProvider zerochanProvider,
+        IFileSortService fileSortService,
         IDisposable[] ownedProviders)
     {
         GalleryProviders = galleryProviders;
         Rule34Provider = rule34Provider;
         PixivProvider = pixivProvider;
         ZerochanProvider = zerochanProvider;
+        FileSortService = fileSortService;
         SearchGalleryPage = new SearchGalleryPageUseCase(galleryProviders);
         _ownedProviders = ownedProviders;
     }
@@ -33,6 +36,7 @@ public sealed class DesktopComposition : IDisposable
     public Rule34GalleryProvider Rule34Provider { get; }
     public PixivGalleryProvider PixivProvider { get; }
     public ZerochanGalleryProvider ZerochanProvider { get; }
+    public IFileSortService FileSortService { get; }
     public SearchGalleryPageUseCase SearchGalleryPage { get; }
 
     public static DesktopComposition Create(XWebViewGalleryProvider xProvider, string? pixivSessionId = null, string? zerochanUserName = null)
@@ -73,6 +77,7 @@ public sealed class DesktopComposition : IDisposable
             rule34,
             pixiv,
             zerochan,
+            new FileSortService(),
             [danbooru, gelbooru, safebooru, konachan, e621, yandere, rule34, ehentai, wallhaven, pixiv, zerochan]);
     }
 
