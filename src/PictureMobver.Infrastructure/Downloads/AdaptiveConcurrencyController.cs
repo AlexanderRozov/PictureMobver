@@ -89,13 +89,4 @@ internal sealed class AdaptiveConcurrencyController(int initialLimit, int maximu
     private static TaskCompletionSource NewSignal() =>
         new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-    private sealed class Lease(AdaptiveConcurrencyController owner) : IAsyncDisposable
-    {
-        private AdaptiveConcurrencyController? _owner = owner;
-        public ValueTask DisposeAsync()
-        {
-            Interlocked.Exchange(ref _owner, null)?.Release();
-            return ValueTask.CompletedTask;
-        }
-    }
 }

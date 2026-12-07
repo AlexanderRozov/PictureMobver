@@ -1,21 +1,5 @@
 namespace PictureMobver.Infrastructure.Compression;
 
-public enum CompressionStatus
-{
-    Compressed,
-    SkippedBelowThreshold,
-    SkippedAnimated,
-    SkippedUnsupported,
-    SkippedNoSavings,
-    SkippedExisting,
-    Failed
-}
-
-public sealed record CompressionOptions(
-    long MinimumFileSizeBytes = 10L * 1024 * 1024,
-    int JpegQuality = 85,
-    int WebpQuality = 85);
-
 public sealed record CompressionItemResult(
     string SourcePath,
     string? OutputPath,
@@ -29,4 +13,3 @@ public sealed record CompressionItemResult(
         ? 0
         : SavedBytes * 100d / OriginalSizeBytes;
 }
-

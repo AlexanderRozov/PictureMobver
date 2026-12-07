@@ -13,8 +13,6 @@ namespace PictureMobver.App.Features.Retouch.Controls;
 /// </summary>
 public sealed class RetouchCanvas : Control
 {
-    private sealed record MaskStroke(List<Point> Points, double BrushSize);
-
     private readonly List<MaskStroke> _strokes = [];
     private List<Point>? _activeStroke;
     private double _activeBrushSize;
