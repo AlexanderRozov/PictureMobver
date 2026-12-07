@@ -134,6 +134,29 @@ public sealed class WallhavenGalleryProviderTests
     }
 
     [Fact]
+    public async Task SearchAsync_ReusesReturnedSeedWhenPagingRandomResults()
+    {
+        var requests = new List<string>();
+        using var client = CreateClient(request =>
+        {
+            var query = request.RequestUri!.Query;
+            requests.Add(query);
+            var seed = query.Contains("page=1", StringComparison.Ordinal) ? "abc123" : "abc123";
+            return JsonResponse($"""{"data":[],"meta":{"current_page":{{(query.Contains("page=1", StringComparison.Ordinal) ? 1 : 2)}},"last_page":4,"per_page":24,"total":80,"seed":"{{seed}}"}}""");
+        });
+        using var provider = new WallhavenGalleryProvider(client, minimumRequestInterval: TimeSpan.Zero);
+
+        await provider.SearchAsync(new GallerySearchRequest("forest sort:random", Page: 1));
+        await provider.SearchAsync(new GallerySearchRequest("forest sort:random", Page: 2));
+
+        Assert.Equal(2, requests.Count);
+        Assert.Contains("sorting=random", requests[0]);
+        Assert.DoesNotContain("seed=", requests[0]);
+        Assert.Contains("page=2", requests[1]);
+        Assert.Contains("seed=abc123", requests[1]);
+    }
+
+    [Fact]
     public async Task SearchAsync_MapsAuthenticationFailureWithoutLeakingApiKey()
     {
         using var client = CreateClient(_ => new HttpResponseMessage(HttpStatusCode.Unauthorized));

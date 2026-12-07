@@ -2,6 +2,7 @@ using PictureMobver.Application.Gallery;
 using PictureMobver.Core.Abstractions;
 using PictureMobver.Core.Models;
 using PictureMobver.Infrastructure.Downloads;
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Globalization;
 using System.Net;
@@ -27,6 +28,8 @@ public sealed class WallhavenGalleryProvider : IResumableGalleryDownloadProvider
     private readonly string? _apiKey;
     private readonly TimeSpan _minimumRequestInterval;
     private readonly SemaphoreSlim _requestGate = new(1, 1);
+    private readonly SemaphoreSlim _randomSeedGate = new(1, 1);
+    private readonly ConcurrentDictionary<string, string> _randomSeeds = new(StringComparer.Ordinal);
     private long _lastRequestTimestamp;
     private bool _disposed;
 
@@ -73,6 +76,31 @@ public sealed class WallhavenGalleryProvider : IResumableGalleryDownloadProvider
             throw new InvalidOperationException(
                 "Wallhaven requires an API key for sketchy/NSFW searches. Configure a key before changing the purity filter.");
 
+        if (parsed.Sorting.Equals("random", StringComparison.OrdinalIgnoreCase) &&
+            parsed.Seed is null && pageNumber > 1)
+        {
+            var seedKey = GetRandomSeedKey(parsed);
+            if (!_randomSeeds.TryGetValue(seedKey, out var seed))
+            {
+                await _randomSeedGate.WaitAsync(cancellationToken);
+                try
+                {
+                    if (!_randomSeeds.TryGetValue(seedKey, out seed))
+                    {
+                        seed = await FetchRandomSeedAsync(parsed, cancellationToken);
+                        if (string.IsNullOrWhiteSpace(seed))
+                            throw new InvalidDataException("Wallhaven did not return a seed for random pagination.");
+                        _randomSeeds[seedKey] = seed;
+                    }
+                }
+                finally
+                {
+                    _randomSeedGate.Release();
+                }
+            }
+            parsed = parsed with { Seed = seed };
+        }
+
         var query = BuildSearchQuery(parsed, pageNumber);
         _logger.LogDebug("Wallhaven search started. Page={Page} QueryLength={QueryLength}", pageNumber, parsed.SearchText.Length);
         using var message = new HttpRequestMessage(HttpMethod.Get, new Uri(_baseUri, "api/v1/search?" + query));
@@ -111,6 +139,9 @@ public sealed class WallhavenGalleryProvider : IResumableGalleryDownloadProvider
         var currentPage = ReadInt(meta, "current_page") ?? pageNumber;
         var lastPage = ReadInt(meta, "last_page");
         var total = ReadLong(meta, "total");
+        if (parsed.Sorting.Equals("random", StringComparison.OrdinalIgnoreCase) &&
+            parsed.Seed is null && ReadString(meta, "seed") is { Length: > 0 } returnedSeed)
+            _randomSeeds[GetRandomSeedKey(parsed)] = returnedSeed;
         _logger.LogDebug("Wallhaven search completed. Page={Page} Items={ItemCount} Total={Total}", currentPage, posts.Count, total);
         return new GallerySearchPage(
             posts,
@@ -214,6 +245,38 @@ public sealed class WallhavenGalleryProvider : IResumableGalleryDownloadProvider
         CancellationToken cancellationToken = default) =>
         new ResumableMediaTransferService().DownloadAsync(
             this, post, destinationDirectory, progress, cancellationToken);
+
+    private async Task<string?> FetchRandomSeedAsync(
+        WallhavenQuery query,
+        CancellationToken cancellationToken)
+    {
+        using var request = new HttpRequestMessage(
+            HttpMethod.Get,
+            new Uri(_baseUri, "api/v1/search?" + BuildSearchQuery(query, 1)));
+        AddApiKey(request);
+        await WaitForApiSlotAsync(cancellationToken);
+        using var response = await _httpClient.SendAsync(
+            request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
+        if (response.StatusCode == HttpStatusCode.TooManyRequests)
+            throw CreateHttpException("Wallhaven API rate limit reached while initializing random pagination.", response);
+        if (response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
+            throw new InvalidOperationException(
+                "Wallhaven rejected the request. Check the API key and the account's allowed content settings.");
+        if (!response.IsSuccessStatusCode)
+            throw CreateHttpException($"Wallhaven search failed with HTTP {(int)response.StatusCode}.", response);
+
+        await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
+        using var document = await JsonDocument.ParseAsync(stream, cancellationToken: cancellationToken);
+        if (!document.RootElement.TryGetProperty("meta", out var meta) ||
+            meta.ValueKind != JsonValueKind.Object)
+            throw new InvalidDataException("Wallhaven returned no pagination metadata for random search.");
+        return ReadString(meta, "seed");
+    }
+
+    private static string GetRandomSeedKey(WallhavenQuery query) =>
+        string.Join("\u001f",
+            query.SearchText, query.Categories, query.Purity, query.Sorting, query.Order,
+            query.TopRange, query.MinimumResolution, query.Resolutions, query.Ratios, query.Color);
 
     private async Task WaitForApiSlotAsync(CancellationToken cancellationToken)
     {
@@ -429,6 +492,7 @@ public sealed class WallhavenGalleryProvider : IResumableGalleryDownloadProvider
         if (_ownsClient)
             _httpClient.Dispose();
         _requestGate.Dispose();
+        _randomSeedGate.Dispose();
     }
 
     private sealed record WallhavenQuery(
