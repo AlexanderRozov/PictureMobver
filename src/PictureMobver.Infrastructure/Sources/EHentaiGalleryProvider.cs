@@ -389,6 +389,12 @@ public sealed class EHentaiGalleryProvider(HttpClient? client = null)
         string imagePageUrl, CancellationToken cancellationToken)
     {
         var candidates = await ResolveImageUrisAsync(imagePageUrl, cancellationToken);
+        return await OpenResolvedImageReadAsync(imagePageUrl, candidates, cancellationToken);
+    }
+
+    private async Task<Stream> OpenResolvedImageReadAsync(
+        string imagePageUrl, IReadOnlyList<Uri> candidates, CancellationToken cancellationToken)
+    {
         Exception? lastError = null;
         foreach (var candidate in candidates)
         {
@@ -440,7 +446,7 @@ public sealed class EHentaiGalleryProvider(HttpClient? client = null)
         var temporary = destination + "." + Guid.NewGuid().ToString("N") + ".part";
         try
         {
-            await using var source = await OpenResolvedImageReadAsync(imagePageUrl, cancellationToken);
+            await using var source = await OpenResolvedImageReadAsync(imagePageUrl, imageCandidates, cancellationToken);
             await using (var target = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None,
                 128 * 1024, FileOptions.Asynchronous | FileOptions.SequentialScan))
             {
