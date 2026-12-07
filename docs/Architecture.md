@@ -252,3 +252,33 @@ Status is tracked here so the architecture document remains the source of truth 
 
 Implementation commits are kept focused on `feature/reliable-download-pipeline`. CI status must be checked against the latest branch HEAD before declaring the Wallhaven slice complete.
 
+
+
+### Konachan and Safebooru providers
+
+Both sources are read-only Booru adapters implemented on the shared `BooruGalleryProviderBase` HTTP, streaming and resumable-transfer layer. They do not inherit Gelbooru's authentication, HTML fallback or site-specific recovery behavior.
+
+**Konachan**
+- Uses the official Moebooru `/post.json` endpoint.
+- Uses one-based `page` pagination and clamps requests to the documented 100-post maximum.
+- Maps `file_url`, `preview_url`, `sample_url`, tags, dimensions, file size, rating and file extension.
+- Uses the Moebooru `/tag.json` endpoint for tag suggestions.
+- Allows HTTPS media on the configured Konachan host and its subdomains only.
+
+**Safebooru**
+- Uses the read-only Gelbooru 0.2 DAPI endpoint `index.php?page=dapi&s=post&q=index&json=1`.
+- Converts the application's one-based page number to the API's zero-based `pid`.
+- Clamps the requested page size to the documented 1,000-post maximum.
+- Maps DAPI post metadata and uses the DAPI tag endpoint for suggestions.
+- Allows HTTPS media on `safebooru.org` and its subdomains only.
+
+Both providers use the shared resumable media transfer implementation and validate media hosts before both normal and range-based downloads. Empty or malformed API responses are not silently interpreted as successful search results.
+
+Official API references:
+- Konachan: https://konachan.com/help/api
+- Safebooru: https://safebooru.org/index.php?page=help&topic=dapi
+
+| Additional provider | Status | Notes |
+|---|---|---|
+| Konachan | Implemented, CI pending | Moebooru JSON search, tag suggestions, pagination and media host validation. |
+| Safebooru | Implemented, CI pending | Gelbooru 0.2 DAPI JSON search, zero-based pagination, tag suggestions and media host validation. |

@@ -41,6 +41,8 @@ public sealed class DesktopComposition : IDisposable
 
         var danbooru = new DanbooruGalleryProvider();
         var gelbooru = new GelbooruGalleryProvider();
+        var safebooru = new SafebooruGalleryProvider();
+        var konachan = new KonachanGalleryProvider();
         var e621 = new E621GalleryProvider();
         var yandere = new YandereGalleryProvider();
         var rule34 = new Rule34GalleryProvider();
@@ -53,6 +55,8 @@ public sealed class DesktopComposition : IDisposable
         [
             danbooru,
             gelbooru,
+            safebooru,
+            konachan,
             e621,
             yandere,
             rule34,
@@ -69,7 +73,7 @@ public sealed class DesktopComposition : IDisposable
             rule34,
             pixiv,
             zerochan,
-            [danbooru, gelbooru, e621, yandere, rule34, ehentai, wallhaven, pixiv, zerochan]);
+            [danbooru, gelbooru, safebooru, konachan, e621, yandere, rule34, ehentai, wallhaven, pixiv, zerochan]);
     }
 
     public void Dispose()
