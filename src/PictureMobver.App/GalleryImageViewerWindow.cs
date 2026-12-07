@@ -102,8 +102,16 @@ public sealed class GalleryImageViewerWindow : Window
         _nextButton = new Button { Content = "Next →", MinWidth = 100, MinHeight = 36 };
         _saveToFolderButton = new Button { Content = "Save to folder", MinWidth = 120, MinHeight = 36 };
         _saveAsButton = new Button { Content = "Save as…", MinWidth = 100, MinHeight = 36 };
-        _saveFormatSelector = new ComboBox { Width = 105, MinHeight = 36, ItemsSource = new[] { "Original", "PNG", "JPEG", "WebP" }, SelectedIndex = 0 };
-        _saveFormatSelector.SelectedItem = sequentialFormat;
+
+        _saveFormatSelector = new ComboBox
+        {
+            Width = 105,
+            MinHeight = 36,
+            ItemsSource = new[] { "Original", "PNG", "JPEG", "WebP" },
+            SelectedIndex = 0,
+            SelectedItem = sequentialFormat
+        };
+
         _sequentialPauseButton = new Button { Content = "Pause sequential", MinWidth = 120, MinHeight = 36, IsVisible = sequentialMode };
         _saveToFolderButton.IsEnabled = false;
         _saveAsButton.IsEnabled = false;
