@@ -197,6 +197,39 @@ public sealed class EHentaiGalleryProviderTests
     }
 
     [Fact]
+    public async Task Viewer_stops_when_gallery_pagination_repeats_a_page_instead_of_hanging()
+    {
+        var requestedPages = new List<string>();
+        using var client = new HttpClient(new StubHandler(request =>
+        {
+            var uri = request.RequestUri!;
+            requestedPages.Add(uri.AbsoluteUri);
+            if (uri.Host != "e-hentai.org")
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new ByteArrayContent([0xFF, 0xD8, 0xFF])
+                };
+
+            var html = uri.Query.Contains("page=2", StringComparison.Ordinal)
+                ? "<a href='/s/token2/9003-2'>2</a><a id='unext' href='/?page=2'>Next</a>"
+                : "<div>3 pages</div><a href='/s/token1/9003-1'>1</a><a id='unext' href='/?page=2'>Next</a>";
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(html, Encoding.UTF8, "text/html")
+            };
+        }));
+        using var provider = new EHentaiGalleryProvider(client);
+        var post = new GalleryPost("e-hentai", 9003, "https://e-hentai.org/g/9003/token/",
+            "https://e-hentai.org/g/9003/token/", [], null, null, null, null, ".html");
+
+        var error = await Assert.ThrowsAsync<InvalidDataException>(
+            () => provider.OpenViewerReadAsync(post, 2));
+
+        Assert.Contains("repeated page URL", error.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(1, requestedPages.Count(url => url.Contains("page=2", StringComparison.Ordinal)));
+    }
+
+    [Fact]
     public async Task Viewer_resolves_lazy_loaded_external_image_instead_of_page_url_in_src()
     {
         var requestedImageHost = string.Empty;
