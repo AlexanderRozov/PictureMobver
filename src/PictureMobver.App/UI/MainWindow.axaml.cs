@@ -24,7 +24,6 @@ using PictureMobver.Infrastructure.Downloads;
 using PictureMobver.Infrastructure.Imaging;
 using PictureMobver.Infrastructure.Sources;
 using PictureMobver.Infrastructure.Duplicates;
-using PictureMobver.Core.Abstractions;
 using System.Collections.ObjectModel;
 using System.Runtime.InteropServices;
 using System.Threading.Channels;

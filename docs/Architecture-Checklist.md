@@ -6,6 +6,18 @@ Scope: C# only. Do not modify `main` or the Rust repository.
 
 Status legend: [x] verified complete, [~] partially implemented / audit incomplete, [ ] not implemented.
 
+## Overall progress
+
+| Stage | Scope | Status |
+|---|---|---|
+| 1 | Architecture audit and Result foundation | [~] Foundation committed; download-flow integration and broader verification remain |
+| 2 | Core / Infrastructure boundary cleanup | [~] File sorting moved behind a Core contract; unused Core scanner removed; full dependency scan remains |
+| 3 | Result integration in download workflows | [ ] Pending |
+| 4 | Application use cases and MainWindow orchestration | [ ] Pending |
+| 5 | CancellationToken coverage | [~] Some contracts already support cancellation; systematic audit pending |
+| 6 | MVVM, naming and immutable models | [ ] Pending |
+| 7 | Structured logging and final verification | [~] Logging exists in parts; audit and final validation pending |
+
 ## 1. Architecture
 
 ### 1.1 Result / OperationResult
@@ -22,7 +34,9 @@ Status legend: [x] verified complete, [~] partially implemented / audit incomple
 - [x] Project references are directionally valid: Core has no project references; Application references Core; Infrastructure references Core and Application; App references the outer layers.
 - [x] Core source files inspected for third-party framework imports: no direct imports of HttpClient, Microsoft.Data.Sqlite, SkiaSharp or Avalonia were found.
 - [~] Core contains provider-neutral contracts such as `IGallerySourceProvider`, `IImageSourceProvider` and `IImagePreviewProvider`.
-- [ ] Core still contains concrete filesystem implementations: `FileSortService` performs File/Directory operations and `ImageCatalog` enumerates directories. These should become Core contracts plus Infrastructure implementations.
+- [x] Move file sorting behind `IFileSortService` in Core; the filesystem implementation now lives in Infrastructure and is exposed through the desktop composition root.
+- [x] Remove the unused legacy `ImageCatalog` filesystem scanner from Core; active local-image enumeration uses the Application `StreamImageCatalog` and source-provider pipeline.
+- [ ] Complete a full source-level scan for hidden filesystem/network dependencies and move any remaining concrete adapters out of Core.
 - [ ] Complete a full source-level scan for hidden filesystem/network dependencies and move any remaining concrete adapters out of Core.
 - [ ] Remove direct Infrastructure construction from UI/window code through the composition root and Application use cases.
 
@@ -42,7 +56,7 @@ Audit evidence: project files, Core abstractions, `FileSortService.cs`, `ImageCa
 - [x] Image source and preview provider contracts accept CancellationToken.
 - [~] `ImageCatalog.ScanAsync` accepts a token and checks it while enumerating, but this concrete filesystem implementation is currently in Core.
 - [~] `ImagePageBuffer` accepts a token for enumerator lifetime and page loading.
-- [ ] `FileSortService.Sort/Undo` are synchronous and have no cancellation support.
+- [~] `IFileSortService.Sort/Undo` preserve the existing synchronous contract for compatibility; asynchronous cancellable file operations remain future work.
 - [ ] Audit all asynchronous I/O in Application, Infrastructure and App, then propagate tokens through folder scanning, thumbnail decoding, queue persistence, copy/move, retouch, search and viewer prefetch.
 - [ ] Add cancellation tests at workflow boundaries.
 
@@ -78,12 +92,13 @@ Audit evidence: project files, Core abstractions, `FileSortService.cs`, `ImageCa
 
 - Do not convert caller-requested cancellation into a retryable transient error. Attempt timeout and user cancellation must remain distinguishable.
 - `DownloadFailureClassifier` is existing useful work; retain its Retry-After and HTTP classification behavior when adapting it to `Error`.
-- The current Core project has no direct third-party framework references, but it is not yet a pure abstraction/domain layer: `FileSortService` and `ImageCatalog` contain concrete filesystem access.
+- The current Core project has no direct third-party framework references. File sorting is now an Infrastructure adapter behind a Core interface; the unused legacy `ImageCatalog` was removed. The full Core source scan is still open.
 - This checklist tracks verified progress, not assumptions. Do not mark an item complete until code and tests support it.
 
 ## Change log
 
 | Date | Change | Commit |
 |---|---|---|
+| 2026-12-08 | Moved file sorting behind `IFileSortService`, moved implementation/tests to Infrastructure, removed unused Core filesystem scanner | `a10e31b7b2fcbbfa5ea90f5b27d66dc5d136fdc6` |
 | 2026-12-08 | Created architecture-hardening branch and initial checklist | `6bbc4b980d054bb45481d4c451dbebc7082cb8f9` |
 | 2026-12-08 | Audited Core contracts and added Application Result primitives with focused tests | `67d0f2c18862f413d98f8c1360e8badff27bc08c` |

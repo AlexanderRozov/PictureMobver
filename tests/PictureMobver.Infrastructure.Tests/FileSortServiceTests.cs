@@ -1,4 +1,5 @@
 using PictureMobver.Core;
+using PictureMobver.Core.Abstractions;
 using PictureMobver.Infrastructure.Files;
 
 namespace PictureMobver.Infrastructure.Tests;
