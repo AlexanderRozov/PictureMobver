@@ -86,6 +86,48 @@ public sealed class EHentaiGalleryProviderTests
     }
 
     [Fact]
+    public async Task Viewer_prefers_original_src_over_lazy_data_src()
+    {
+        var requestedImageHost = string.Empty;
+        string? imageReferer = null;
+        string? imageAccept = null;
+        using var client = new HttpClient(new StubHandler(request =>
+        {
+            var uri = request.RequestUri!;
+            if (uri.Host == "e-hentai.org")
+            {
+                var html = uri.AbsolutePath.StartsWith("/s/", StringComparison.Ordinal)
+                    ? "<html><img id=\"img\" src=\"https://cdn.example.test/original.jpg\" data-src=\"https://e-hentai.org/placeholder.jpg\"></html>"
+                    : "<div>1 pages</div><a href=\"/s/token/1-1\">1</a>";
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent(html, Encoding.UTF8, "text/html")
+                };
+            }
+
+            requestedImageHost = uri.Host;
+            imageReferer = request.Headers.Referrer?.AbsoluteUri;
+            imageAccept = string.Join(",", request.Headers.Accept.Select(value => value.MediaType));
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new ByteArrayContent([0xFF, 0xD8, 0xFF])
+                { Headers = { ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("image/jpeg") } }
+            };
+        }));
+        using var provider = new EHentaiGalleryProvider(client);
+
+        await using var image = await provider.OpenViewerReadAsync(
+            new GalleryPost("e-hentai", 79, "https://e-hentai.org/g/79/token/",
+                "https://e-hentai.org/g/79/token/", [], null, null, null, null, ".html"));
+
+        Assert.Equal("cdn.example.test", requestedImageHost);
+        Assert.Equal("https://e-hentai.org/s/token/1-1", imageReferer);
+        Assert.Contains("image/*", imageAccept);
+        Assert.DoesNotContain("text/html", imageAccept);
+        Assert.True(image.CanRead);
+    }
+
+    [Fact]
     public async Task Viewer_resolves_src_when_img_id_appears_after_src()
     {
         var requestedImageHost = string.Empty;
