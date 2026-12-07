@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Microsoft.Extensions.Logging;
@@ -44,26 +45,24 @@ public static class PictureMobverLogging
 
         private void Write(
             string category, LogLevel level, EventId eventId, string message,
-            Exception? exception, IReadOnlyDictionary<string, object?> properties)
+            Exception? exception, IReadOnlyDictionary<string, string?> properties)
         {
             try
             {
-                var scopes = GetScopes();
-                var record = new
-                {
-                    timestamp = DateTimeOffset.UtcNow,
-                    level = level.ToString(),
+                var record = new PictureMobverLogRecord(
+                    DateTimeOffset.UtcNow,
+                    level.ToString(),
                     category,
-                    eventId = eventId.Id,
-                    eventName = eventId.Name,
-                    message = Sanitize(message),
+                    eventId.Id,
+                    eventId.Name,
+                    Sanitize(message),
                     properties,
-                    scopes,
-                    exception = exception is null ? null : Sanitize(exception.ToString()),
-                    processId = Environment.ProcessId,
-                    threadId = Environment.CurrentManagedThreadId
-                };
-                var line = JsonSerializer.Serialize(record) + Environment.NewLine;
+                    GetScopes(),
+                    exception is null ? null : Sanitize(exception.ToString()),
+                    Environment.ProcessId,
+                    Environment.CurrentManagedThreadId);
+                var line = JsonSerializer.Serialize(record, PictureMobverJsonContext.Default.PictureMobverLogRecord)
+                    + Environment.NewLine;
                 var path = Path.Combine(_directory, $"picturemobver-{DateTimeOffset.UtcNow:yyyyMMdd}.jsonl");
                 lock (_sync)
                 {
@@ -77,36 +76,45 @@ public static class PictureMobverLogging
             }
         }
 
-        private IReadOnlyList<object?> GetScopes()
+        private IReadOnlyList<string> GetScopes()
         {
-            var scopes = new List<object?>();
+            var scopes = new List<string>();
             for (var node = _currentScope.Value; node is not null; node = node.Parent)
             {
                 if (node.State is IEnumerable<KeyValuePair<string, object?>> values)
-                    scopes.Add(values.ToDictionary(pair => pair.Key, pair => SanitizeValue(pair.Value)));
+                {
+                    foreach (var pair in values)
+                        scopes.Add($"{pair.Key}={Sanitize(ToInvariantString(pair.Value))}");
+                }
                 else if (node.State is not null)
-                    scopes.Add(Sanitize(node.State.ToString() ?? string.Empty));
+                {
+                    scopes.Add(Sanitize(ToInvariantString(node.State)));
+                }
             }
             scopes.Reverse();
             return scopes;
         }
 
-        private static IReadOnlyDictionary<string, object?> GetProperties<TState>(TState state)
+        private static IReadOnlyDictionary<string, string?> GetProperties<TState>(TState state)
         {
-            var properties = new Dictionary<string, object?>(StringComparer.Ordinal);
+            var properties = new Dictionary<string, string?>(StringComparer.Ordinal);
             if (state is IEnumerable<KeyValuePair<string, object?>> values)
             {
                 foreach (var pair in values)
                 {
                     if (!string.Equals(pair.Key, "{OriginalFormat}", StringComparison.Ordinal))
-                        properties[pair.Key] = SanitizeValue(pair.Value);
+                        properties[pair.Key] = Sanitize(ToInvariantString(pair.Value));
                 }
             }
             return properties;
         }
 
-        private static object? SanitizeValue(object? value) =>
-            value is string text ? Sanitize(text) : value;
+        private static string ToInvariantString(object? value) => value switch
+        {
+            null => string.Empty,
+            IFormattable formattable => formattable.ToString(null, CultureInfo.InvariantCulture) ?? string.Empty,
+            _ => value.ToString() ?? string.Empty
+        };
 
         private static string Sanitize(string value)
         {
