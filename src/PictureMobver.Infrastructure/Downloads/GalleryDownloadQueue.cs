@@ -684,7 +684,7 @@ public sealed class GalleryDownloadQueue
             // Release both concurrency slots while waiting for the shared retry policy.
             await globalLease.DisposeAsync();
             await lease.DisposeAsync();
-            var fallbackDelay = GetRetryDelay(attempt, null);
+            var fallbackDelay = GetRetryDelay(attempt, downloadAttempt.StatusCode);
             var delay = failure.GetRetryDelay(fallbackDelay, DateTimeOffset.UtcNow);
             if (delay > TimeSpan.Zero)
                 await Task.Delay(delay, cancellationToken);
