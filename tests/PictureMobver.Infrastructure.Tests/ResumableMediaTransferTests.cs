@@ -1,7 +1,5 @@
-using PictureMobver.Core.Abstractions;
 using PictureMobver.Core.Models;
 using PictureMobver.Infrastructure.Downloads;
-using System.Net;
 using System.Text;
 
 namespace PictureMobver.Infrastructure.Tests;

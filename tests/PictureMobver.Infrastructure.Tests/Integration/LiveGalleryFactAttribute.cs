@@ -1,5 +1,3 @@
-using PictureMobver.Infrastructure.Sources;
-
 namespace PictureMobver.Infrastructure.Tests.Integration;
 
 public sealed class LiveGalleryFactAttribute : FactAttribute

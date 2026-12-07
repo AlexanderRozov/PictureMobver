@@ -1,8 +1,5 @@
-using Avalonia.Controls;
-using Avalonia.Platform.Storage;
+using PictureMobver.App.Features.Compression.Views;
 using PictureMobver.Infrastructure.Compression;
-using System.Collections.ObjectModel;
-using System.Globalization;
 
 namespace PictureMobver.App;
 

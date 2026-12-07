@@ -6,7 +6,6 @@ using PictureMobver.Infrastructure.Diagnostics;
 using PictureMobver.Application.Gallery;
 using PictureMobver.Core.Abstractions;
 using PictureMobver.Core.Models;
-using PictureMobver.Infrastructure.Downloads;
 
 namespace PictureMobver.Infrastructure.Sources;
 

@@ -1,15 +1,4 @@
-using PictureMobver.Application.Gallery;
-using PictureMobver.Core.Abstractions;
-using PictureMobver.Core.Models;
-using PictureMobver.Infrastructure.Downloads;
-using System.Collections.Concurrent;
-using System.Diagnostics;
 using System.Globalization;
-using System.Net;
-using System.Net.Http.Headers;
-using System.Text.Json;
-using Microsoft.Extensions.Logging;
-using PictureMobver.Infrastructure.Diagnostics;
 
 namespace PictureMobver.Infrastructure.Sources;
 

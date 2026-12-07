@@ -1,6 +1,3 @@
-using System.Text.Json.Serialization;
-using PictureMobver.Core.Models;
-
 namespace PictureMobver.App;
 
 /// <summary>Persisted UI state for "Download all": the download folder (asked once) and the running session.</summary>

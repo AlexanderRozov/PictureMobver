@@ -1,5 +1,3 @@
-using System.Net;
-
 namespace PictureMobver.Infrastructure.Sources;
 
 internal sealed class OwnedResponseStream(Stream inner, HttpResponseMessage response) : Stream

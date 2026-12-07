@@ -1,12 +1,7 @@
-using PictureMobver.Core.Abstractions;
-using PictureMobver.Core.Models;
 using System.Diagnostics;
-using System.Net;
 using System.Net.WebSockets;
-using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
-using System.Text.RegularExpressions;
 
 namespace PictureMobver.Infrastructure.Sources;
 

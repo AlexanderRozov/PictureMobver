@@ -1,7 +1,3 @@
-using PictureMobver.Core.Models;
-using PictureMobver.Infrastructure.Sources;
-using System.Net;
-
 namespace PictureMobver.Infrastructure.Tests;
 
 public sealed class DanbooruLiveGalleryFactAttribute : FactAttribute

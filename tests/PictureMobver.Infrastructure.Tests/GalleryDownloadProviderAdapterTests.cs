@@ -1,7 +1,6 @@
 using System.Net;
 using PictureMobver.Application.Gallery;
 using PictureMobver.Application.Results;
-using PictureMobver.Core.Abstractions;
 using PictureMobver.Core.Models;
 using PictureMobver.Infrastructure.Downloads;
 

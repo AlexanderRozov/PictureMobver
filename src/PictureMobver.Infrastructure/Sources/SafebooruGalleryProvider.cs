@@ -1,6 +1,4 @@
-using PictureMobver.Core.Abstractions;
 using PictureMobver.Core.Models;
-using System.Net;
 using System.Text.Json;
 
 namespace PictureMobver.Infrastructure.Sources;

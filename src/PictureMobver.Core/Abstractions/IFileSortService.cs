@@ -1,5 +1,3 @@
-using PictureMobver.Core;
-
 namespace PictureMobver.Core.Abstractions;
 
 /// <summary>Defines file sorting operations without exposing filesystem implementation details to Core consumers.</summary>

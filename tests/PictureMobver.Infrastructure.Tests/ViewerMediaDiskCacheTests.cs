@@ -1,7 +1,4 @@
-using PictureMobver.Application.Gallery;
 using PictureMobver.Infrastructure.Caching;
-using System.Security.Cryptography;
-using System.Text;
 
 namespace PictureMobver.Infrastructure.Tests;
 

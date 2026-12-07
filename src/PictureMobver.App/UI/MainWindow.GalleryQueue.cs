@@ -1,30 +1,9 @@
 using Avalonia;
 using Avalonia.Controls;
-using Avalonia.Input;
-using Avalonia.Interactivity;
 using Avalonia.Media;
-using Avalonia.Media.Imaging;
-using Avalonia.Platform;
-using Avalonia.Platform.Storage;
-using Avalonia.Threading;
-using Avalonia.VisualTree;
-using PictureMobver.App.Features.Duplicates;
-using PictureMobver.App.Features.Retouch.Views;
-using PictureMobver.Application.Catalog;
-using PictureMobver.Application.Sources;
-using PictureMobver.Core;
 using PictureMobver.Core.Abstractions;
 using PictureMobver.Core.Models;
-using PictureMobver.Core.Duplicates;
-using PictureMobver.Infrastructure.Caching;
 using PictureMobver.Infrastructure.Downloads;
-using PictureMobver.Infrastructure.Imaging;
-using PictureMobver.Infrastructure.Sources;
-using PictureMobver.Infrastructure.Duplicates;
-using System.Collections.ObjectModel;
-using System.Runtime.InteropServices;
-using System.Threading.Channels;
-using System.Text.Json;
 
 namespace PictureMobver.App;
 

@@ -1,7 +1,5 @@
 using System.Net;
 using System.Net.Http.Headers;
-using PictureMobver.Core.Models;
-using PictureMobver.Infrastructure.Sources;
 
 namespace PictureMobver.Infrastructure.Tests;
 

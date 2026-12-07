@@ -1,5 +1,4 @@
 using System.Net;
-using PictureMobver.Core.Abstractions;
 using PictureMobver.Core.Models;
 using PictureMobver.Infrastructure.Downloads;
 

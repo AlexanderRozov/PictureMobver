@@ -1,6 +1,3 @@
-using System.Text.Json.Serialization;
-using PictureMobver.Core.Models;
-
 namespace PictureMobver.App;
 
 internal sealed class GalleryDownloadAllSession

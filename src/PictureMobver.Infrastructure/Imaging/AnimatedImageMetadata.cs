@@ -1,5 +1,3 @@
-using SkiaSharp;
-
 namespace PictureMobver.Infrastructure.Imaging;
 
 public sealed record AnimatedImageMetadata(

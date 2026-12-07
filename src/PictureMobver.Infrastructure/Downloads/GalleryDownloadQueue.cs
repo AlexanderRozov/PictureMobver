@@ -466,17 +466,17 @@ public sealed class GalleryDownloadQueue
                 var existingPath = FindExistingDownloadedPath(provider, item);
                 if (existingPath is not null)
                 {
-                    var updateResult = await UpdateAsync(item, current => current with
+                    var updateResult_first = await UpdateAsync(item, current => current with
                     {
                         Status = GalleryDownloadStatus.Completed,
                         DownloadedPath = existingPath,
                         Error = "Already present in destination; reused local file."
                     }, cancellationToken);
-                    if (updateResult.IsFailure)
+                    if (updateResult_first.IsFailure)
                     {
                         _logger.LogError(
                             "Could not persist reused gallery file state. Source={SourceId} PostId={PostId} ErrorCode={ErrorCode} Error={Error}",
-                            item.SourceId, item.PostId, updateResult.Error!.Code, updateResult.Error.Message);
+                            item.SourceId, item.PostId, updateResult_first.Error!.Code, updateResult_first.Error.Message);
                         return;
                     }
 

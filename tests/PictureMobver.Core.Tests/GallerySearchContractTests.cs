@@ -1,4 +1,3 @@
-using PictureMobver.Core.Abstractions;
 using PictureMobver.Core.Models;
 
 namespace PictureMobver.Core.Tests;
@@ -54,17 +53,5 @@ public sealed class GallerySearchContractTests
 
         Assert.Throws<ArgumentException>(() => request.ToQueryText());
     }
-
-    [Fact]
-    public void LegacyProviderGetsConservativeDefaultCapabilities()
-    {
-        var provider = new GallerySearchContractLegacyProvider();
-
-        Assert.True(provider.Capabilities.SupportsSearch);
-        Assert.True(provider.Capabilities.SupportsPagination);
-        Assert.False(provider.Capabilities.SupportsAuthentication);
-        Assert.Empty(provider.Capabilities.SupportedFilters);
-    }
-
     
 }

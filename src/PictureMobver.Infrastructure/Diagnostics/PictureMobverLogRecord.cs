@@ -1,5 +1,3 @@
-using System.Text.Json.Serialization;
-
 namespace PictureMobver.Infrastructure.Diagnostics;
 
 internal sealed record PictureMobverLogRecord(

@@ -1,3 +1,5 @@
+using PictureMobver.Infrastructure.Downloads;
+
 /// <summary>
 /// Per-source adaptive gate. It halves concurrency and applies cooldown after throttling,
 /// then slowly increases concurrency after a sustained run of successful downloads.

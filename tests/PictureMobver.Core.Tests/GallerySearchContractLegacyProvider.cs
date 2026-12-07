@@ -15,4 +15,6 @@ internal sealed class GallerySearchContractLegacyProvider : IGallerySourceProvid
         Task.FromResult<Stream>(Stream.Null);
     public Task<string> DownloadAsync(GalleryPost post, string destinationDirectory, CancellationToken cancellationToken = default) =>
         Task.FromResult(string.Empty);
+
+
 }
