@@ -32,8 +32,6 @@ public sealed class ZerochanGalleryProvider : IResumableGalleryDownloadProvider,
             PooledConnectionLifetime = TimeSpan.FromMinutes(10)
         }) { Timeout = TimeSpan.FromSeconds(30) };
 
-        if (_client.DefaultRequestHeaders.UserAgent.Count == 0)
-            _client.DefaultRequestHeaders.UserAgent.ParseAdd(_userAgent);
     }
 
     public void SetUserName(string? userName) =>
@@ -114,6 +112,7 @@ public sealed class ZerochanGalleryProvider : IResumableGalleryDownloadProvider,
     {
         ValidateMediaUri(mediaUri);
         var request = new HttpRequestMessage(HttpMethod.Get, mediaUri);
+        request.Headers.UserAgent.ParseAdd(Volatile.Read(ref _userAgent));
         request.Headers.Referrer = _baseUri;
         request.Headers.Accept.ParseAdd("image/avif,image/webp,image/apng,image/*,*/*;q=0.8");
         var response = await _client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
@@ -133,6 +132,7 @@ public sealed class ZerochanGalleryProvider : IResumableGalleryDownloadProvider,
     {
         ValidateMediaUri(mediaUri);
         using var request = new HttpRequestMessage(HttpMethod.Get, mediaUri);
+        request.Headers.UserAgent.ParseAdd(Volatile.Read(ref _userAgent));
         request.Headers.Referrer = _baseUri;
         request.Headers.Accept.ParseAdd("image/avif,image/webp,image/apng,image/*,*/*;q=0.8");
         if (offset > 0)

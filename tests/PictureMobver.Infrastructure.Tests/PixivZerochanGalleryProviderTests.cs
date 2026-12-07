@@ -11,9 +11,11 @@ public sealed class PixivZerochanGalleryProviderTests
     public async Task Pixiv_SearchAsync_MapsArtworkAndUsesSafeSearchByDefault()
     {
         string? requestUrl = null;
+        string? requestUserAgent = null;
         using var client = new HttpClient(new StubHandler(request =>
         {
             requestUrl = request.RequestUri!.ToString();
+            requestUserAgent = string.Join(" ", request.Headers.UserAgent);
             return JsonResponse("""
                 {"error":false,"body":{"illustManga":{"data":[
                   {"id":"123","title":"Artwork","userName":"Artist","url":"https://i.pximg.net/c/250x250_80_a2/img-master/img/2025/01/01/00/00/00/123_p0_master1200.jpg","width":1200,"height":1600,"tags":{"tags":[{"tag":"original"}]}}
@@ -93,7 +95,7 @@ public sealed class PixivZerochanGalleryProviderTests
         Assert.Equal("https://static.zerochan.net/Character.full.123456.jpg", result.Posts[0].FileUrl);
         Assert.Equal(2, result.Posts[0].Tags.Count);
         Assert.Contains("Character,Series?json", requestUrl);
-        Assert.Contains("PictureMobver", client.DefaultRequestHeaders.UserAgent.ToString());
+        Assert.Contains("PictureMobver", requestUserAgent);
     }
 
     [Fact]
@@ -114,6 +116,49 @@ public sealed class PixivZerochanGalleryProviderTests
         Assert.Equal("https://www.zerochan.net/", captured.Headers.Referrer!.ToString());
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
             provider.OpenReadAsync(new Uri("https://attacker.example/image.jpg")));
+    }
+
+    [Fact]
+    public async Task Pixiv_SessionCookieIsSentOnlyToApiRequests()
+    {
+        var requests = new List<HttpRequestMessage>();
+        using var client = new HttpClient(new StubHandler(request =>
+        {
+            requests.Add(CloneRequest(request));
+            if (request.RequestUri!.Host.Equals("www.pixiv.net", StringComparison.OrdinalIgnoreCase))
+                return JsonResponse("""{"error":false,"body":{"illustManga":{"data":[],"total":0,"lastPage":1}}}""");
+            return ImageResponse();
+        }));
+        using var provider = new PixivGalleryProvider(client, "123456_session-token");
+
+        await provider.SearchAsync(new("test"));
+        await using var image = await provider.OpenReadAsync(new Uri("https://i.pximg.net/img-original/test.jpg"));
+
+        Assert.True(provider.HasSession);
+        Assert.Contains("PHPSESSID=123456_session-token", string.Join(";", requests[0].Headers.GetValues("Cookie")));
+        Assert.False(requests[1].Headers.Contains("Cookie"));
+        provider.SetSessionId(null);
+        Assert.False(provider.HasSession);
+        Assert.Throws<ArgumentException>(() => provider.SetSessionId("bad; injected"));
+    }
+
+    [Fact]
+    public async Task Zerochan_SetUserNameUpdatesRequestUserAgent()
+    {
+        HttpRequestMessage? captured = null;
+        using var client = new HttpClient(new StubHandler(request =>
+        {
+            captured = CloneRequest(request);
+            return JsonResponse("""{"items":[],"total":0,"page":1,"limit":20}""");
+        }));
+        using var provider = new ZerochanGalleryProvider(client, "OldUser");
+        provider.SetUserName("NewUser");
+
+        await provider.SearchAsync(new("tag"));
+
+        Assert.Contains("NewUser", string.Join(" ", captured!.Headers.UserAgent));
+        Assert.DoesNotContain("OldUser", string.Join(" ", captured.Headers.UserAgent));
+        Assert.Throws<ArgumentException>(() => provider.SetUserName("bad\r\nInjected"));
     }
 
     private static HttpResponseMessage JsonResponse(string json) =>
