@@ -16,6 +16,27 @@ public abstract class BooruGalleryProviderBase : IGalleryProgressSourceProvider,
     protected readonly Uri BaseUri;
     protected virtual void ConfigureRequest(HttpRequestMessage request) { }
     protected virtual ValueTask BeforeRequestAsync(CancellationToken cancellationToken) => ValueTask.CompletedTask;
+    protected virtual void OnHttpRequestStarting(HttpRequestMessage request) { }
+    protected virtual void OnHttpResponseReceived(HttpRequestMessage request, HttpResponseMessage response) { }
+    protected virtual void OnHttpRequestFailed(HttpRequestMessage request, Exception exception) { }
+
+    private async Task<HttpResponseMessage> SendWithDiagnosticsAsync(
+        HttpRequestMessage request, CancellationToken cancellationToken)
+    {
+        OnHttpRequestStarting(request);
+        try
+        {
+            var response = await _client.SendAsync(
+                request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
+            OnHttpResponseReceived(request, response);
+            return response;
+        }
+        catch (Exception ex)
+        {
+            OnHttpRequestFailed(request, ex);
+            throw;
+        }
+    }
 
     protected BooruGalleryProviderBase(string sourceId, string displayName, string baseUrl, HttpClient? client = null)
     {
@@ -73,7 +94,7 @@ public abstract class BooruGalleryProviderBase : IGalleryProgressSourceProvider,
                 request.Headers.IfRange = new RangeConditionHeaderValue(lastModified.Value);
         }
         ConfigureRequest(request);
-        var response = await _client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
+        var response = await SendWithDiagnosticsAsync(request, cancellationToken);
         try
         {
             var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
@@ -107,7 +128,7 @@ public abstract class BooruGalleryProviderBase : IGalleryProgressSourceProvider,
         await BeforeRequestAsync(cancellationToken);
         using var request = new HttpRequestMessage(HttpMethod.Get, new Uri(BaseUri, relativeUrl));
         ConfigureRequest(request);
-        using var response = await _client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
+        using var response = await SendWithDiagnosticsAsync(request, cancellationToken);
         response.EnsureSuccessStatusCode();
         await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
         return await JsonDocument.ParseAsync(stream, cancellationToken: cancellationToken);
@@ -118,7 +139,7 @@ public abstract class BooruGalleryProviderBase : IGalleryProgressSourceProvider,
         await BeforeRequestAsync(cancellationToken);
         using var request = new HttpRequestMessage(HttpMethod.Get, new Uri(BaseUri, relativeUrl));
         ConfigureRequest(request);
-        using var response = await _client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
+        using var response = await SendWithDiagnosticsAsync(request, cancellationToken);
         response.EnsureSuccessStatusCode();
         return await response.Content.ReadAsStringAsync(cancellationToken);
     }
@@ -165,7 +186,7 @@ public abstract class BooruGalleryProviderBase : IGalleryProgressSourceProvider,
         using var request = new HttpRequestMessage(HttpMethod.Get, mediaUri);
         request.Headers.Accept.ParseAdd("image/avif,image/webp,image/apng,image/*,*/*;q=0.8");
         ConfigureRequest(request);
-        var response = await _client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
+        var response = await SendWithDiagnosticsAsync(request, cancellationToken);
         try
         {
             response.EnsureSuccessStatusCode();
@@ -193,7 +214,7 @@ public abstract class BooruGalleryProviderBase : IGalleryProgressSourceProvider,
         request.Headers.Accept.Clear();
         request.Headers.Accept.ParseAdd("image/avif,image/webp,image/apng,image/*,*/*;q=0.8");
         request.Headers.Referrer = referer;
-        var response = await _client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
+        var response = await SendWithDiagnosticsAsync(request, cancellationToken);
         try
         {
             response.EnsureSuccessStatusCode();

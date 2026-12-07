@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Net;
+using System.Text.Json;
 using PictureMobver.Application.Gallery;
 using PictureMobver.Core.Abstractions;
 using PictureMobver.Core.Models;
@@ -22,6 +23,75 @@ public sealed class EHentaiGalleryProvider(HttpClient? client = null)
     private readonly SemaphoreSlim _viewerCacheGate = new(1, 1);
     private readonly SemaphoreSlim _requestGate = new(1, 1);
     private long _lastRequestTimestamp;
+    private static readonly SemaphoreSlim DiagnosticLogGate = new(1, 1);
+    private static readonly string DiagnosticLogPath = Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+        "PictureMobver", "logs", "e-hentai-diagnostics.jsonl");
+
+    private static void Trace(string stage, object? data = null)
+    {
+        _ = WriteDiagnosticAsync(stage, data);
+    }
+
+    private static async Task WriteDiagnosticAsync(string stage, object? data)
+    {
+        try
+        {
+            await DiagnosticLogGate.WaitAsync();
+            try
+            {
+                var directory = Path.GetDirectoryName(DiagnosticLogPath)!;
+                Directory.CreateDirectory(directory);
+                var line = JsonSerializer.Serialize(new
+                {
+                    timestampUtc = DateTimeOffset.UtcNow,
+                    processId = Environment.ProcessId,
+                    stage,
+                    data
+                });
+                await File.AppendAllTextAsync(DiagnosticLogPath, line + Environment.NewLine);
+            }
+            finally { DiagnosticLogGate.Release(); }
+        }
+        catch
+        {
+            // Diagnostics must never break gallery browsing or downloads.
+        }
+    }
+
+    protected override void OnHttpRequestStarting(HttpRequestMessage request) =>
+        Trace("http.request", new
+        {
+            method = request.Method.Method,
+            url = request.RequestUri?.AbsoluteUri,
+            host = request.RequestUri?.Host,
+            referer = request.Headers.Referrer?.AbsoluteUri,
+            accept = string.Join(",", request.Headers.Accept.Select(x => x.ToString())),
+            userAgent = string.Join(" ", request.Headers.UserAgent.Select(x => x.ToString())),
+            range = request.Headers.Range?.ToString()
+        });
+
+    protected override void OnHttpResponseReceived(HttpRequestMessage request, HttpResponseMessage response) =>
+        Trace("http.response", new
+        {
+            method = request.Method.Method,
+            url = request.RequestUri?.AbsoluteUri,
+            status = (int)response.StatusCode,
+            reason = response.ReasonPhrase,
+            contentType = response.Content.Headers.ContentType?.ToString(),
+            contentLength = response.Content.Headers.ContentLength,
+            retryAfter = response.Headers.RetryAfter?.ToString(),
+            location = response.Headers.Location?.ToString()
+        });
+
+    protected override void OnHttpRequestFailed(HttpRequestMessage request, Exception exception) =>
+        Trace("http.error", new
+        {
+            method = request.Method.Method,
+            url = request.RequestUri?.AbsoluteUri,
+            exception = exception.GetType().FullName,
+            message = exception.Message
+        });
 
     public override bool SupportsResumableTransfer => false;
 
@@ -93,7 +163,9 @@ public sealed class EHentaiGalleryProvider(HttpClient? client = null)
 
     private async Task<string> GetEHtmlAsync(string url, CancellationToken cancellationToken)
     {
+        Trace("html.fetch.begin", new { url });
         var html = await GetTextAsync(url, cancellationToken);
+        Trace("html.fetch.complete", new { url, characters = html.Length, bytes = System.Text.Encoding.UTF8.GetByteCount(html) });
         var normalized = System.Net.WebUtility.HtmlDecode(html);
         if (normalized.Contains("509 bandwidth limit", StringComparison.OrdinalIgnoreCase) ||
             normalized.Contains("bandwidth limit exceeded", StringComparison.OrdinalIgnoreCase) ||
@@ -119,6 +191,8 @@ public sealed class EHentaiGalleryProvider(HttpClient? client = null)
     public override async Task<GallerySearchPage> SearchAsync(GallerySearchRequest request, CancellationToken cancellationToken = default)
     {
         var page = Math.Max(1, request.Page);
+        var searchStarted = System.Diagnostics.Stopwatch.StartNew();
+        Trace("search.begin", new { request.Tags, requestedPage = request.Page, normalizedPage = page, request.PageSize });
         var searchParts = (request.Tags ?? string.Empty).Split(' ', StringSplitOptions.RemoveEmptyEntries);
         var category = searchParts.FirstOrDefault(x => x.StartsWith("cats:", StringComparison.OrdinalIgnoreCase))?[5..] ?? "0";
         var search = string.Join(' ', searchParts.Where(x => !x.StartsWith("cats:", StringComparison.OrdinalIgnoreCase)));
@@ -142,9 +216,11 @@ public sealed class EHentaiGalleryProvider(HttpClient? client = null)
                     DateTimeOffset.UtcNow - cached.FetchedAt < TimeSpan.FromMinutes(3))
                 {
                     html = cached.Html;
+                    Trace("search.page.cache_hit", new { currentPage, url = pageUrls.GetValueOrDefault(currentPage), characters = html.Length });
                 }
                 else
                 {
+                    Trace("search.page.cache_miss", new { currentPage });
                     if (currentPage == 1)
                     {
                         currentUrl = firstUrl;
@@ -176,6 +252,7 @@ public sealed class EHentaiGalleryProvider(HttpClient? client = null)
                                 pageUrls.TryRemove(stalePage, out _);
                         }
                         pageUrls[currentPage] = currentUrl;
+                        Trace("search.cursor.resolved", new { currentPage, url = currentUrl });
                     }
 
                     try
@@ -190,6 +267,7 @@ public sealed class EHentaiGalleryProvider(HttpClient? client = null)
                     }
 
                     pageHtml[currentPage] = new SearchPageCacheEntry(html, DateTimeOffset.UtcNow);
+                    Trace("search.page.cached", new { currentPage, url = currentUrl, characters = html.Length });
                 }
 
                 if (currentPage < page)
@@ -226,7 +304,10 @@ public sealed class EHentaiGalleryProvider(HttpClient? client = null)
         }
 
         if (reachedEnd || string.IsNullOrEmpty(html))
+        {
+            Trace("search.end", new { page, reachedEnd, elapsedMs = searchStarted.ElapsedMilliseconds });
             return new GallerySearchPage([], page, false);
+        }
 
         var results = new List<GalleryPost>();
         const string galleryLinkPattern = @"href=[""'](?<url>(?:(?:https?:)?//[^""']+)?/g/(?<id>\d+)/(?<token>[^/""']+)/?)[^""']*[""']";
@@ -275,10 +356,12 @@ public sealed class EHentaiGalleryProvider(HttpClient? client = null)
                 [title], null, null, null, "gallery", ".html"));
         }
 
+        Trace("search.parsed", new { page, galleries = results.Count, htmlCharacters = html.Length });
         var hasNextPage = System.Text.RegularExpressions.Regex.IsMatch(
             html, @"<a\b[^>]*\bid=[""']unext[""'][^>]*\bhref=[""']",
             System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.Singleline);
 
+        Trace("search.complete", new { page, galleries = results.Count, hasNextPage, elapsedMs = searchStarted.ElapsedMilliseconds });
         return new GallerySearchPage(results.Take(Math.Clamp(request.PageSize, 1, 100)).ToArray(), page, hasNextPage);
     }
 
@@ -393,6 +476,7 @@ public sealed class EHentaiGalleryProvider(HttpClient? client = null)
     /// <summary>Opens an E-Hentai image page (/s/...) and returns the URL of the full image on it.</summary>
     private async Task<IReadOnlyList<Uri>> ResolveImageUrisAsync(string imagePageUrl, CancellationToken cancellationToken)
     {
+        Trace("image.resolve.begin", new { imagePageUrl });
         var imageHtml = await GetEHtmlAsync(imagePageUrl, cancellationToken);
         var imageTag = System.Text.RegularExpressions.Regex.Match(
             imageHtml,
@@ -463,6 +547,7 @@ public sealed class EHentaiGalleryProvider(HttpClient? client = null)
     private async Task<Stream> OpenResolvedImageReadAsync(
         string imagePageUrl, IReadOnlyList<Uri> candidates, CancellationToken cancellationToken)
     {
+        Trace("image.download.begin", new { imagePageUrl, candidateCount = candidates.Count });
         Exception? lastError = null;
         foreach (var candidate in candidates)
         {
