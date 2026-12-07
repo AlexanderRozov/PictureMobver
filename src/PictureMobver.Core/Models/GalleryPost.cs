@@ -1,0 +1,38 @@
+namespace PictureMobver.Core.Models;
+
+/// <summary>Provider-neutral metadata for one remotely hosted gallery post.</summary>
+public sealed record GalleryPost(
+    string SourceId,
+    long Id,
+    string PreviewUrl,
+    string FileUrl,
+    IReadOnlyList<string> Tags,
+    int? Width,
+    int? Height,
+    long? FileSize,
+    string? Rating,
+    string FileExtension)
+{
+    /// <summary>Gelbooru sample URL used when the original file URL is unavailable.</summary>
+    public string? SampleUrl { get; init; }
+
+    /// <summary>True when <see cref="FileUrl"/> points at a reduced-size sample, not the original file.</summary>
+    public bool IsSample { get; init; }
+
+    /// <summary>Original X status URL when this media item came from an X post.</summary>
+    public string? SourcePostUrl { get; init; }
+
+    /// <summary>X account handle associated with the source post.</summary>
+    public string? SourceAuthor { get; init; }
+
+    /// <summary>Text content of the source X post.</summary>
+    public string? SourceText { get; init; }
+
+    /// <summary>Stable media key extracted from the X CDN URL.</summary>
+    public string? MediaKey { get; init; }
+
+    public string TagText => string.Join(" ", Tags);
+    public string DimensionsText => Width is > 0 && Height is > 0 ? $"{Width} × {Height}" : "Unknown dimensions";
+    public string FileSizeText => FileSize is > 0 ? $"{FileSize.Value / 1024d:N0} KB" : "Unknown size";
+    public string DisplayTitle => $"{SourceId} #{Id} · {DimensionsText} · {FileSizeText}";
+}
