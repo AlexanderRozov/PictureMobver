@@ -97,7 +97,7 @@ Audit evidence: project files, Core abstractions, `FileSortService.cs`, `ImageCa
 - [x] Establish the rule: one top-level type per file; file name matches the type name.
 - [x] Prohibit nested classes, records, structs, interfaces and enums.
 - [x] Allow generated source and framework-required partial declarations as narrowly scoped exceptions.
-- [ ] Audit existing C# files for multiple top-level types and nested types.
+- [~] Full repository inventory: 121 C# files across App, Application, Core, Infrastructure and tests. Detailed declaration audit is in progress; the first split batch is `GalleryDownloadQueue.cs`.
 - [ ] Split legacy multi-type files incrementally when the relevant code is next modified; avoid unrelated mass moves.
 
 ## Implementation notes
@@ -110,6 +110,7 @@ Audit evidence: project files, Core abstractions, `FileSortService.cs`, `ImageCa
 ## Change log
 
 | Date | Change | Commit |
+| 2026-12-08 | Started repository-wide C# type/file normalization; split queue status/order/item, concurrency controller/lease and JSON context into separate files | pending |
 |---|---|---|
 | 2026-12-08 | Documented one-type-per-file and no-nested-types rules; legacy file audit remains pending | `f4c57c988db63f26909c83fa83addfa276c1be45` |
 | 2026-12-08 | Outcome journal returns typed storage/validation failures while preserving cancellation; queue logs journal failures without exception-based flow control | `1db8f88138bf2296c83a7182e9a5ebfaecd9c4d2` |
