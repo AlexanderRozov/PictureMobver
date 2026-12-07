@@ -218,3 +218,20 @@ A reconnecting client must be able to query current operation/queue state from t
 - Preserve the existing E-Hentai and other provider behavior while introducing shared abstractions.
 - Keep secrets out of logs, URLs, fixtures and committed settings.
 
+## Implementation status
+
+Status is tracked here so the architecture document remains the source of truth for the migration.
+
+| Roadmap step | Status | Notes |
+|---|---|---|
+| 1. Architecture baseline | Done | Boundaries, provider contract direction, Wallhaven scope and source evaluation list are documented above. |
+| 2. Desktop composition root | Implemented, CI pending | Concrete gallery providers are now created by `DesktopComposition`, not by `MainWindow`. The X provider is passed in by the desktop host because its capture bridge is wired to the Avalonia WebView. |
+| 3. Wallhaven vertical slice | Implemented, CI pending | Added the JSON API adapter, SFW defaults, optional injected API key, structured query-token mapping, pagination metadata, media-host validation, rate-limit handling, resumable transfer integration, tests and source-selector registration. The API key is not yet persisted in UI settings; secure credential/settings integration remains separate work. |
+| 4. Capabilities and structured search | Not started | Existing `GallerySearchRequest` remains backward-compatible for now. |
+| 5. Application use cases | Not started | Search, queue and viewer orchestration still have UI-owned parts. |
+| 6. Shared progress and persistence | In progress elsewhere | Existing SQLite queue/outcome journal and transfer services remain the foundation; a unified cross-host operation event model is not implemented. |
+| 7. Web host proof | Not started | No ASP.NET Core host or web client has been added. |
+| 8. Additional providers | Evaluation only | Candidate list above; no additional provider is committed beyond Wallhaven. |
+
+Implementation commits are kept focused on `feature/reliable-download-pipeline`. CI status must be checked against the latest branch HEAD before declaring the Wallhaven slice complete.
+
