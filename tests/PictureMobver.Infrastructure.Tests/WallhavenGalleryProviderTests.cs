@@ -77,6 +77,42 @@ public sealed class WallhavenGalleryProviderTests
     }
 
     [Fact]
+    public async Task SearchAsync_ConsumesStructuredFiltersAndAdvertisesCapabilities()
+    {
+        string? requestQuery = null;
+        using var client = CreateClient(request =>
+        {
+            requestQuery = request.RequestUri!.Query;
+            return JsonResponse("""{"data":[],"meta":{"current_page":1,"last_page":1,"per_page":24,"total":0}}""");
+        });
+        using var provider = new WallhavenGalleryProvider(client, minimumRequestInterval: TimeSpan.Zero);
+
+        await provider.SearchAsync(new GallerySearchRequest(
+            "landscape",
+            Filters: new Dictionary<string, string>
+            {
+                ["category"] = "general",
+                ["rating"] = "safe",
+                ["atleast"] = "3840x2160",
+                ["sort"] = "toplist",
+                ["toprange"] = "1M"
+            }));
+
+        Assert.Contains("q=landscape", requestQuery);
+        Assert.Contains("categories=100", requestQuery);
+        Assert.Contains("purity=100", requestQuery);
+        Assert.Contains("sorting=toplist", requestQuery);
+        Assert.Contains("toplist_range=1M", requestQuery);
+        Assert.Contains("atleast=3840x2160", requestQuery);
+        Assert.True(provider.Capabilities.SupportsSearch);
+        Assert.True(provider.Capabilities.SupportsPagination);
+        Assert.True(provider.Capabilities.SupportsAuthentication);
+        Assert.True(provider.Capabilities.SupportsResumableDownloads);
+        Assert.Contains("category", provider.Capabilities.SupportedFilters);
+        Assert.Contains("rating", provider.Capabilities.SupportedFilters);
+    }
+
+    [Fact]
     public async Task SearchAsync_SendsApiKeyInHeaderAndNeverInUrl()
     {
         const string key = "secret-api-key";
