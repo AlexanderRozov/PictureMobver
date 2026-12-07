@@ -64,6 +64,7 @@ public sealed partial class MainWindow : Window
     private readonly XWebViewGalleryProvider _xProvider = new();
     private readonly YandereGalleryProvider _yandereProvider = new();
     private readonly Rule34GalleryProvider _rule34Provider = new();
+    private readonly WallhavenGalleryProvider _wallhavenProvider = new();
     private readonly EHentaiGalleryProvider _ehentaiProvider = new();
     private bool _updatingUiScale;
     private readonly HashSet<string> _selectedGallerySourceIds = new(StringComparer.OrdinalIgnoreCase) { "danbooru" };
@@ -121,7 +122,7 @@ public sealed partial class MainWindow : Window
         };
         _catalog = new StreamImageCatalog(new ImageSourceProviderRegistry([_sourceProvider]));
         _galleryProviders = new GallerySourceProviderRegistry([
-            _danbooruProvider, _gelbooruProvider, _e621Provider, _yandereProvider, _rule34Provider, _ehentaiProvider, _xProvider
+            _danbooruProvider, _gelbooruProvider, _e621Provider, _yandereProvider, _rule34Provider, _ehentaiProvider, _xProvider, _wallhavenProvider
         ]);
         var sourceOptions = _galleryProviders.Providers
             .Select(provider => new GallerySourceOption(provider.SourceId, provider.DisplayName))
