@@ -102,6 +102,7 @@ Audit evidence: project files, Core abstractions, `FileSortService.cs`, `ImageCa
 
 | Date | Change | Commit |
 |---|---|---|
+| 2026-12-08 | Fixed adapter metadata signature and source formatting after review | pending |
 | 2026-12-08 | Queue retry boundary now returns `Result<string>`; worker handles typed missing/failure outcomes; added 404 queue test | `68c60e4a4d94072dc98752e92f703433419e0e0b` |
 | 2026-12-08 | Completed Core source audit; mapped download failure taxonomy to Application Error; separated attempt timeout from caller cancellation; added timeout/cancellation tests | `d63f868bd2100eefb0c43479edd025989491dcce` |
 | 2026-12-08 | Moved file sorting behind `IFileSortService`, moved implementation/tests to Infrastructure, removed unused Core filesystem scanner | `a10e31b7b2fcbbfa5ea90f5b27d66dc5d136fdc6` |
