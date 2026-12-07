@@ -113,7 +113,8 @@ Audit evidence: project files, Core abstractions, `FileSortService.cs`, `ImageCa
 ## Change log
 
 | Date | Change | Commit |
-| 2026-12-08 | Fixed E-Hentai viewer page-count parsing for the gallery pagination summary ("Showing … of N pages"); added tests for standard and thousands-separated counts | `69f02f64aa14727740ec524820638ff2d00a7b65` |\n| 2026-12-08 | Added typed SQLite queue persistence boundary for worker state/hash writes; prevented provider requests when initial state persistence fails; persist state before mutating in-memory status and added failure-path test | pending |
+| 2026-12-08 | Fixed E-Hentai viewer page-count parsing for the gallery pagination summary ("Showing … of N pages"); added tests for standard and thousands-separated counts | `69f02f64aa14727740ec524820638ff2d00a7b65` |
+| 2026-12-08 | Added typed SQLite queue persistence boundary for worker state/hash writes; prevented provider requests when initial state persistence fails; persist state before mutating in-memory status and added failure-path test | pending |
 | 2026-12-08 | Kept the opt-in Danbooru xUnit fact attribute public after extracting it from the test class | `3a5968039d66ff3c6ec0cefd5e95b9e9f5cc7e0a` |
 | 2026-12-08 | Finished filename/type-name verification and renamed Pixiv, X WebView and Zerochan response stream types to match their dedicated files | `fb12269dd3c94a55cdb7dbc5bb493ebadd2d89c3` |
 | 2026-12-08 | Aligned extracted Danbooru helper type names with their file names and corrected the root live-test attribute references | `cb475f9c0c817eca115ac9ff98e7c0b0f78e3f8f` |
