@@ -5,24 +5,6 @@ using System.Text;
 
 namespace PictureMobver.Infrastructure.Downloads;
 
-public enum GalleryDownloadOutcomeStatus
-{
-    Success,
-    Failed,
-    Reduced
-}
-
-public sealed record GalleryDownloadOutcome(
-    string SourceId,
-    long PostId,
-    int MediaIndex,
-    GalleryDownloadOutcomeStatus Status,
-    string? FilePath,
-    long? ByteLength,
-    string? Sha256,
-    DateTimeOffset CheckedAtUtc,
-    string? Error);
-
 /// <summary>Durable per-media outcome and integrity journal shared by all gallery workflows.</summary>
 public sealed class GalleryDownloadOutcomeJournal
 {

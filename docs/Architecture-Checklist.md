@@ -110,6 +110,7 @@ Audit evidence: project files, Core abstractions, `FileSortService.cs`, `ImageCa
 ## Change log
 
 | Date | Change | Commit |
+| 2026-12-08 | Split the download outcome journal status enum and immutable outcome record into their own files | pending |
 | 2026-12-08 | Started repository-wide C# type/file normalization; extracted queue, Booru, Download All, E-Hentai and X browser helper types into separate files | pending |
 |---|---|---|
 | 2026-12-08 | Documented one-type-per-file and no-nested-types rules; legacy file audit remains pending | `f4c57c988db63f26909c83fa83addfa276c1be45` |
