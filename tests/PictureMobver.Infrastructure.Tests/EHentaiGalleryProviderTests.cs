@@ -89,6 +89,8 @@ public sealed class EHentaiGalleryProviderTests
     public async Task Viewer_prefers_original_src_over_lazy_data_src()
     {
         var requestedImageHost = string.Empty;
+        string? imageReferer = null;
+        string? imageAccept = null;
         using var client = new HttpClient(new StubHandler(request =>
         {
             var uri = request.RequestUri!;
@@ -104,6 +106,8 @@ public sealed class EHentaiGalleryProviderTests
             }
 
             requestedImageHost = uri.Host;
+            imageReferer = request.Headers.Referrer?.AbsoluteUri;
+            imageAccept = string.Join(",", request.Headers.Accept.Select(value => value.MediaType));
             return new HttpResponseMessage(HttpStatusCode.OK)
             {
                 Content = new ByteArrayContent([0xFF, 0xD8, 0xFF])
@@ -117,6 +121,9 @@ public sealed class EHentaiGalleryProviderTests
                 "https://e-hentai.org/g/79/token/", [], null, null, null, null, ".html"));
 
         Assert.Equal("cdn.example.test", requestedImageHost);
+        Assert.Equal("https://e-hentai.org/s/token/1-1", imageReferer);
+        Assert.Contains("image/*", imageAccept);
+        Assert.DoesNotContain("text/html", imageAccept);
         Assert.True(image.CanRead);
     }
 
