@@ -322,7 +322,10 @@ public sealed class EHentaiGalleryProvider(HttpClient? client = null)
                 }
             }
 
-            results.Add(new GalleryPost(SourceId, id, preview ?? galleryUrl, galleryUrl,
+            // A gallery URL is an HTML document, never a thumbnail.
+            // Leave PreviewUrl empty when no usable thumbnail exists; the viewer resolves
+            // the actual image through /g/ -> /s/ -> image CDN.
+            results.Add(new GalleryPost(SourceId, id, preview ?? string.Empty, galleryUrl,
                 [title], null, null, null, "gallery", ".html"));
         }
 
