@@ -63,6 +63,16 @@ public sealed class WallhavenGalleryProvider : IResumableGalleryDownloadProvider
 
     public string SourceId => "wallhaven";
     public string DisplayName => "Wallhaven";
+    public ProviderCapabilities Capabilities => new(
+        SupportsSearch: true,
+        SupportsTagSuggestions: false,
+        SupportsPagination: true,
+        SupportsAuthentication: true,
+        SupportsCollections: false,
+        SupportsMultipleMedia: false,
+        SupportsResumableDownloads: true,
+        SupportsOriginalMedia: true,
+        SupportedFilters: ["category", "rating", "purity", "sort", "sorting", "order", "toprange", "toplist_range", "atleast", "resolution", "resolutions", "ratio", "ratios", "color", "colors", "seed"]);
     public bool SupportsResumableTransfer => true;
 
     public async Task<GallerySearchPage> SearchAsync(
@@ -71,7 +81,7 @@ public sealed class WallhavenGalleryProvider : IResumableGalleryDownloadProvider
     {
         ArgumentNullException.ThrowIfNull(request);
         var pageNumber = Math.Max(1, request.Page);
-        var parsed = WallhavenQuery.Parse(request.Tags ?? string.Empty);
+        var parsed = WallhavenQuery.Parse(request.ToQueryText());
         if (parsed.RequiresApiKey && _apiKey is null)
             throw new InvalidOperationException(
                 "Wallhaven requires an API key for sketchy/NSFW searches. Configure a key before changing the purity filter.");

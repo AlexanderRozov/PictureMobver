@@ -227,7 +227,7 @@ Status is tracked here so the architecture document remains the source of truth 
 | 1. Architecture baseline | Done | Boundaries, provider contract direction, Wallhaven scope and source evaluation list are documented above. |
 | 2. Desktop composition root | Implemented, CI pending | Concrete gallery providers are now created by `DesktopComposition`, not by `MainWindow`. The X provider is passed in by the desktop host because its capture bridge is wired to the Avalonia WebView. |
 | 3. Wallhaven vertical slice | Implemented, CI pending | Added the JSON API adapter, SFW defaults, optional injected API key, structured query-token mapping, pagination metadata, media-host validation, rate-limit handling, resumable transfer integration, tests and source-selector registration. The API key is not yet persisted in UI settings; secure credential/settings integration remains separate work. |
-| 4. Capabilities and structured search | Not started | Existing `GallerySearchRequest` remains backward-compatible for now. |
+| 4. Capabilities and structured search | Core contract implemented; provider migration in progress | Added default capability metadata and backward-compatible structured filters. Wallhaven advertises its supported filters and consumes structured requests; legacy providers retain their existing query syntax. |
 | 5. Application use cases | Not started | Search, queue and viewer orchestration still have UI-owned parts. |
 | 6. Shared progress and persistence | In progress elsewhere | Existing SQLite queue/outcome journal and transfer services remain the foundation; a unified cross-host operation event model is not implemented. |
 | 7. Web host proof | Not started | No ASP.NET Core host or web client has been added. |

@@ -7,6 +7,7 @@ public interface IGallerySourceProvider
 {
     string SourceId { get; }
     string DisplayName { get; }
+    ProviderCapabilities Capabilities => ProviderCapabilities.Legacy;
     Task<GallerySearchPage> SearchAsync(GallerySearchRequest request, CancellationToken cancellationToken = default);
     Task<IReadOnlyList<string>> SuggestTagsAsync(string prefix, CancellationToken cancellationToken = default);
     Task<Stream> OpenReadAsync(Uri mediaUri, CancellationToken cancellationToken = default);
