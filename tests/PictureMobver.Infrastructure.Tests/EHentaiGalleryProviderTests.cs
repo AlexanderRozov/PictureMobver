@@ -89,6 +89,24 @@ public sealed class EHentaiGalleryProviderTests
     }
 
     [Fact]
+    public async Task Search_does_not_use_gallery_html_url_as_thumbnail_when_preview_is_missing()
+    {
+        using var client = new HttpClient(new StubHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent(
+                "<table><tr><td><a href=\"/g/4382802/e1d0c1e052/\"><div class=\"glink\">Fixture Gallery</div></a></td></tr></table>",
+                Encoding.UTF8, "text/html")
+        }));
+        using var provider = new EHentaiGalleryProvider(client);
+
+        var page = await provider.SearchAsync(new GallerySearchRequest("fixture", Page: 1));
+
+        var gallery = Assert.Single(page.Posts);
+        Assert.Equal(string.Empty, gallery.PreviewUrl);
+        Assert.Equal("https://e-hentai.org/g/4382802/e1d0c1e052/", gallery.FileUrl);
+    }
+
+    [Fact]
     public async Task Viewer_resolves_lazy_loaded_external_image_instead_of_page_url_in_src()
     {
         var requestedImageHost = string.Empty;
