@@ -489,7 +489,7 @@ public sealed class GalleryDownloadQueue
             catch (Exception ex) when (
                 DownloadFailureClassifier.Classify(ex).Category == DownloadFailureCategory.Missing)
             {
-                var message = $"Remote media is unavailable: {ex.Message}. URL: {item.Post.FileUrl}";
+                var statusLabel = ex is HttpRequestException { StatusCode: { } statusCode }\n                    ? $"HTTP {(int)statusCode}"\n                    : ex.Message;\n                var message = $"Remote media is unavailable: {statusLabel}. {ex.Message}. URL: {item.Post.FileUrl}";
                 await UpdateAsync(item, x => x with
                 {
                     Status = GalleryDownloadStatus.Unavailable,
