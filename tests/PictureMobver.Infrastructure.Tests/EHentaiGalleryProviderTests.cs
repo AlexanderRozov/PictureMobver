@@ -11,10 +11,15 @@ public sealed class EHentaiGalleryProviderTests
     public async Task Search_follows_next_page_and_parses_gallery_link()
     {
         var requested = new List<string>();
+        var requestsWithHeaders = 0;
         using var client = new HttpClient(new StubHandler(request =>
         {
             var url = request.RequestUri!;
             requested.Add(url.AbsoluteUri);
+            if (request.Headers.Referrer?.AbsoluteUri == "https://e-hentai.org/" &&
+                request.Headers.UserAgent.Any() &&
+                request.Headers.Accept.Any(value => value.MediaType == "text/html"))
+                requestsWithHeaders++;
             var html = url.Query.Contains("page=2", StringComparison.Ordinal)
                 ? "<table><tr><td><a href=\"/g/123/token/\"><div class=\"glink\">Fixture Gallery</div></a></td></tr></table>"
                 : "<a id=\"unext\" href=\"/?page=2\">Next</a>";
@@ -31,6 +36,7 @@ public sealed class EHentaiGalleryProviderTests
         Assert.Equal(123, gallery.Id);
         Assert.Equal("Fixture Gallery", gallery.Tags[0]);
         Assert.True(requested.Any(url => url.Contains("page=2", StringComparison.Ordinal)));
+        Assert.Equal(2, requestsWithHeaders);
     }
 
     [Fact]
