@@ -1,5 +1,6 @@
 using PictureMobver.Core.Abstractions;
 using PictureMobver.Core.Models;
+using PictureMobver.Application.Gallery;
 using PictureMobver.Infrastructure.Downloads;
 using System.Globalization;
 using System.Net;
@@ -111,6 +112,39 @@ public sealed class ZerochanGalleryProvider : IResumableGalleryDownloadProvider,
             EnsureImageResponse(response, mediaUri);
             var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
             return new ResponseOwnedStream(stream, response);
+        }
+        catch { response.Dispose(); throw; }
+    }
+
+    public async Task<GalleryMediaResponse> OpenDownloadAsync(
+        Uri mediaUri, long offset, string? entityTag, DateTimeOffset? lastModified,
+        CancellationToken cancellationToken = default)
+    {
+        ValidateMediaUri(mediaUri);
+        using var request = new HttpRequestMessage(HttpMethod.Get, mediaUri);
+        request.Headers.Referrer = _baseUri;
+        request.Headers.Accept.ParseAdd("image/avif,image/webp,image/apng,image/*,*/*;q=0.8");
+        if (offset > 0)
+        {
+            request.Headers.Range = new RangeHeaderValue(offset, null);
+            if (!string.IsNullOrWhiteSpace(entityTag) &&
+                !entityTag.StartsWith("W/", StringComparison.OrdinalIgnoreCase))
+                request.Headers.IfRange = new RangeConditionHeaderValue(EntityTagHeaderValue.Parse(entityTag));
+            else if (lastModified.HasValue)
+                request.Headers.IfRange = new RangeConditionHeaderValue(lastModified.Value);
+        }
+        var response = await _client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
+        try
+        {
+            var content = await response.Content.ReadAsStreamAsync(cancellationToken);
+            if (response.IsSuccessStatusCode)
+                EnsureImageResponse(response, mediaUri);
+            return new GalleryMediaResponse(
+                content, (int)response.StatusCode, response.Content.Headers.ContentLength,
+                response.Content.Headers.ContentRange?.From, response.Content.Headers.ContentRange?.Length,
+                response.Headers.ETag?.ToString(), response.Content.Headers.LastModified,
+                () => { response.Dispose(); return ValueTask.CompletedTask; },
+                response.Headers.RetryAfter?.Delta, response.Headers.RetryAfter?.Date);
         }
         catch { response.Dispose(); throw; }
     }
