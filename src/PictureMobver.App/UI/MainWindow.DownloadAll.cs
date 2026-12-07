@@ -101,7 +101,7 @@ public sealed partial class MainWindow
                 _galleryDestination.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
         }
 
-        _rule34Provider.SetCredentials(_downloadAllSettings.Rule34ApiKey, _downloadAllSettings.Rule34UserId);
+        _desktopComposition.Rule34Provider.SetCredentials(_downloadAllSettings.Rule34ApiKey, _downloadAllSettings.Rule34UserId);
         GalleryDownloadLanesList.ItemsSource = _downloadLanes;
         GalleryDownloadLanesSlider.Value = Math.Clamp(_downloadAllSettings.Lanes, 1, MaxDownloadLanes);
         UpdateDownloadLanesLabel();
@@ -259,9 +259,9 @@ public sealed partial class MainWindow
         _downloadAllSettings.Rule34UserId = string.IsNullOrWhiteSpace(userId.Text) ? null : userId.Text.Trim();
         _downloadAllSettings.DownloadExtensions = extensionRows.Where(row => row.Download.IsChecked == true).Select(row => row.Extension).ToList();
         _downloadAllSettings.IgnoredExtensions = extensionRows.Where(row => row.Ignore.IsChecked == true).Select(row => row.Extension).ToList();
-        _rule34Provider.SetCredentials(_downloadAllSettings.Rule34ApiKey, _downloadAllSettings.Rule34UserId);
+        _desktopComposition.Rule34Provider.SetCredentials(_downloadAllSettings.Rule34ApiKey, _downloadAllSettings.Rule34UserId);
         SaveDownloadAllSettings();
-        GalleryStatusLabel.Text = _rule34Provider.HasCredentials
+        GalleryStatusLabel.Text = _desktopComposition.Rule34Provider.HasCredentials
             ? "Rule34 API credentials saved"
             : "Rule34 credentials cleared · Rule34 search is disabled until credentials are entered";
     }

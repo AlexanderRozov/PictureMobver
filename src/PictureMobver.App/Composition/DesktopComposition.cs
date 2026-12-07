@@ -16,14 +16,17 @@ public sealed class DesktopComposition : IDisposable
 
     private DesktopComposition(
         GallerySourceProviderRegistry galleryProviders,
+        Rule34GalleryProvider rule34Provider,
         IDisposable[] ownedProviders)
     {
         GalleryProviders = galleryProviders;
+        Rule34Provider = rule34Provider;
         SearchGalleryPage = new SearchGalleryPageUseCase(galleryProviders);
         _ownedProviders = ownedProviders;
     }
 
     public GallerySourceProviderRegistry GalleryProviders { get; }
+    public Rule34GalleryProvider Rule34Provider { get; }
     public SearchGalleryPageUseCase SearchGalleryPage { get; }
 
     public static DesktopComposition Create(XWebViewGalleryProvider xProvider)
@@ -53,6 +56,7 @@ public sealed class DesktopComposition : IDisposable
         var registry = new GallerySourceProviderRegistry(providers);
         return new DesktopComposition(
             registry,
+            rule34,
             [danbooru, gelbooru, e621, yandere, rule34, ehentai, wallhaven]);
     }
 
