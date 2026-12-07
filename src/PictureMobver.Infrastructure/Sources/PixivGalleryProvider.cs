@@ -1,11 +1,9 @@
 using PictureMobver.Core.Abstractions;
 using PictureMobver.Core.Models;
-using PictureMobver.Application.Gallery;
 using PictureMobver.Infrastructure.Downloads;
 using System.Collections.Concurrent;
 using System.Globalization;
 using System.Net;
-using System.Net.Http.Headers;
 using System.Text.Json;
 
 namespace PictureMobver.Infrastructure.Sources;
@@ -139,41 +137,6 @@ public sealed class PixivGalleryProvider : IResumableGalleryDownloadProvider, ID
         catch { response.Dispose(); throw; }
     }
 
-    public async Task<GalleryMediaResponse> OpenDownloadAsync(
-        Uri mediaUri, long offset, string? entityTag, DateTimeOffset? lastModified,
-        CancellationToken cancellationToken = default)
-    {
-        ValidateMediaUri(mediaUri);
-        using var request = new HttpRequestMessage(HttpMethod.Get, mediaUri);
-        request.Headers.Referrer = SiteUri;
-        request.Headers.Accept.ParseAdd("image/avif,image/webp,image/apng,image/*,*/*;q=0.8");
-        if (offset > 0)
-        {
-            request.Headers.Range = new RangeHeaderValue(offset, null);
-            if (!string.IsNullOrWhiteSpace(entityTag) &&
-                !entityTag.StartsWith("W/", StringComparison.OrdinalIgnoreCase))
-                request.Headers.IfRange = new RangeConditionHeaderValue(EntityTagHeaderValue.Parse(entityTag));
-            else if (lastModified.HasValue)
-                request.Headers.IfRange = new RangeConditionHeaderValue(lastModified.Value);
-        }
-        if (_sessionId is not null)
-            request.Headers.TryAddWithoutValidation("Cookie", "PHPSESSID=" + _sessionId);
-        var response = await _client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
-        try
-        {
-            var content = await response.Content.ReadAsStreamAsync(cancellationToken);
-            if (response.IsSuccessStatusCode)
-                EnsureImageResponse(response, mediaUri);
-            return new GalleryMediaResponse(
-                content, (int)response.StatusCode, response.Content.Headers.ContentLength,
-                response.Content.Headers.ContentRange?.From, response.Content.Headers.ContentRange?.Length,
-                response.Headers.ETag?.ToString(), response.Content.Headers.LastModified,
-                () => { response.Dispose(); return ValueTask.CompletedTask; },
-                response.Headers.RetryAfter?.Delta, response.Headers.RetryAfter?.Date);
-        }
-        catch { response.Dispose(); throw; }
-    }
-
     public Task<string> DownloadAsync(
         GalleryPost post, string destinationDirectory, CancellationToken cancellationToken = default) =>
         DownloadResumableAsync(post, destinationDirectory, null, cancellationToken);
@@ -220,8 +183,6 @@ public sealed class PixivGalleryProvider : IResumableGalleryDownloadProvider, ID
         request.Headers.Referrer = SiteUri;
         request.Headers.Accept.ParseAdd("application/json");
         request.Headers.AcceptLanguage.ParseAdd("en-US,en;q=0.9");
-        if (_sessionId is not null)
-            request.Headers.TryAddWithoutValidation("Cookie", "PHPSESSID=" + _sessionId);
         return await _client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token);
     }
 
