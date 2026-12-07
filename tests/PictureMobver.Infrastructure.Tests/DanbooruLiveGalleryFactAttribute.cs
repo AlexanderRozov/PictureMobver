@@ -4,7 +4,7 @@ using System.Net;
 
 namespace PictureMobver.Infrastructure.Tests;
 
-internal sealed class DanbooruLiveGalleryFactAttribute : FactAttribute
+public sealed class DanbooruLiveGalleryFactAttribute : FactAttribute
 {
     public DanbooruLiveGalleryFactAttribute()
     {
