@@ -110,7 +110,7 @@ Audit evidence: project files, Core abstractions, `FileSortService.cs`, `ImageCa
 ## Change log
 
 | Date | Change | Commit |
-| 2026-12-08 | Started repository-wide C# type/file normalization; split queue types and separated the shared Booru base, Gelbooru, Rule34, e621, Yandere and owned-response stream into individual files | pending |
+| 2026-12-08 | Started repository-wide C# type/file normalization; split queue types, Booru provider types and Download All settings/session/context/work-item/result/state types into individual files | pending |
 |---|---|---|
 | 2026-12-08 | Documented one-type-per-file and no-nested-types rules; legacy file audit remains pending | `f4c57c988db63f26909c83fa83addfa276c1be45` |
 | 2026-12-08 | Outcome journal returns typed storage/validation failures while preserving cancellation; queue logs journal failures without exception-based flow control | `1db8f88138bf2296c83a7182e9a5ebfaecd9c4d2` |

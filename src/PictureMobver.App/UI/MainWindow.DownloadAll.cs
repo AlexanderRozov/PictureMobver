@@ -1,41 +1,3 @@
-using Avalonia.Controls;
-using PictureMobver.Application.Gallery;
-using PictureMobver.Core.Abstractions;
-using PictureMobver.Core.Models;
-using PictureMobver.Infrastructure.Downloads;
-using System.Collections.ObjectModel;
-using System.Text.Json;
-using System.Text.Json.Serialization;
-using System.Threading.Channels;
-
-namespace PictureMobver.App;
-
-/// <summary>Persisted UI state for "Download all": the download folder (asked once) and the running session.</summary>
-internal sealed class GalleryDownloadAllSettings
-{
-    public string? Destination { get; set; }
-    public string? Rule34ApiKey { get; set; }
-    public string? Rule34UserId { get; set; }
-    public int Lanes { get; set; } = 3;
-    public List<string> DownloadExtensions { get; set; } = [".jpg", ".jpeg", ".png", ".gif", ".webp", ".avif", ".bmp", ".tif", ".tiff"];
-    public List<string> IgnoredExtensions { get; set; } = [];
-    public GalleryDownloadAllSession? Session { get; set; }
-}
-
-internal sealed class GalleryDownloadAllSession
-{
-    public bool Active { get; set; }
-    public List<string> Tags { get; set; } = [];
-    public string? AdvancedQuery { get; set; }
-    public List<string> SourceIds { get; set; } = [];
-    public int Page { get; set; } = 1;
-    public int PageSize { get; set; } = 50;
-}
-
-[JsonSourceGenerationOptions(WriteIndented = true)]
-[JsonSerializable(typeof(GalleryDownloadAllSettings))]
-internal sealed partial class GalleryDownloadAllJsonContext : JsonSerializerContext { }
-
 /// <summary>
 /// "Download all" attaches bounded download workers to the live gallery discovery stream. Posts are
 /// queued as search pages arrive; thumbnail acquisition runs independently. A bounded channel applies
@@ -68,10 +30,6 @@ public sealed partial class MainWindow
     private bool _downloadAllDiscoveryFailed;
     private bool _downloadAllSearchCancellationRequested;
     private bool _downloadAllSeedingExistingPosts;
-
-    private sealed record DownloadWorkItem(GalleryPostPreview Preview, int Page);
-
-    private enum NextPageResult { Loaded, End, Failed }
 
     // ---- persistence -------------------------------------------------------------------------------
 
@@ -703,23 +661,6 @@ public sealed partial class MainWindow
     }
 
     // ---- parallel lanes ----------------------------------------------------------------------------
-
-    private sealed record PageDownloadResult(int Downloaded, int Skipped, int Reduced, int Failed);
-
-    private sealed class PageDownloadState
-    {
-        public int Cursor = -1;
-        public int AllowedLanes;
-        public long LastBackOffTick;
-        public int Total;
-        public int Downloaded;
-        public int Skipped;
-        public int Reduced;
-        public int Failed;
-        public int Completed =>
-            Volatile.Read(ref Downloaded) + Volatile.Read(ref Skipped) +
-            Volatile.Read(ref Reduced) + Volatile.Read(ref Failed);
-    }
 
     // How many lanes one source tolerates at the same time (politeness; adaptive back-off lowers it further).
     private static int LaneLimit(string sourceId) => sourceId.ToLowerInvariant() switch
