@@ -27,7 +27,7 @@ public sealed class SearchGalleryPageUseCaseTests
     [Fact]
     public async Task ExecuteAsync_HonorsRetryAfterWithoutLeakingRetryPolicyIntoUi()
     {
-        var provider = new RetryTestProvider(retryFirstRequest: true);
+        var provider = new RetryTestProvider();
         var useCase = new SearchGalleryPageUseCase(
             new GallerySourceProviderRegistry([provider]));
 
@@ -48,7 +48,7 @@ public sealed class SearchGalleryPageUseCaseTests
             useCase.ExecuteAsync("missing", new GallerySearchRequest("test")));
     }
 
-    private sealed class RetryTestProvider(bool retryFirstRequest = false) : IGallerySourceProvider
+    private sealed class RetryTestProvider : IGallerySourceProvider
     {
         public int Calls { get; private set; }
         public string SourceId => "retry-test";
