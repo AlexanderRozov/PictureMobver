@@ -203,6 +203,48 @@ public sealed class EHentaiGalleryProviderTests
     }
 
     [Fact]
+    public async Task Viewer_matches_rust_gallery_flow_with_single_quoted_links_and_reordered_pagination_attributes()
+    {
+        var requested = new List<string>();
+        using var client = new HttpClient(new StubHandler(request =>
+        {
+            var uri = request.RequestUri!;
+            requested.Add(uri.AbsoluteUri);
+            if (uri.Host == "e-hentai.org")
+            {
+                var html = uri.AbsolutePath.StartsWith("/s/", StringComparison.Ordinal)
+                    ? "<html><img src='https://cdn.example.test/original/page-2.jpg' id='img'></html>"
+                    : uri.Query.Contains("page=2", StringComparison.Ordinal)
+                        ? "<a href='/s/token/1-2'>2</a>"
+                        : "<div>2 pages</div><a href='/s/token/1-1'>1</a><a href='/?page=2' id='unext'>Next</a>";
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent(html, Encoding.UTF8, "text/html")
+                };
+            }
+
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new ByteArrayContent([0xFF, 0xD8, 0xFF])
+                { Headers = { ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("image/jpeg") } }
+            };
+        }));
+        using var provider = new EHentaiGalleryProvider(client);
+        var post = new GalleryPost("e-hentai", 80, "https://e-hentai.org/g/80/token/",
+            "https://e-hentai.org/g/80/token/", [], null, null, null, null, ".html");
+
+        await using var image = await provider.OpenViewerReadAsync(post, 1);
+
+        Assert.Contains("https://e-hentai.org/g/80/token/", requested);
+        Assert.Contains("https://e-hentai.org/?page=2", requested);
+        Assert.Contains("https://e-hentai.org/s/token/1-2", requested);
+        Assert.Contains("https://cdn.example.test/original/page-2.jpg", requested);
+        var bytes = new byte[3];
+        Assert.Equal(3, await image.ReadAsync(bytes));
+        Assert.Equal(new byte[] { 0xFF, 0xD8, 0xFF }, bytes);
+    }
+
+    [Fact]
     public void Archive_completion_handles_five_thousand_existing_images()
     {
         var root = Path.Combine(Path.GetTempPath(), "PictureMobverTests", Guid.NewGuid().ToString("N"));

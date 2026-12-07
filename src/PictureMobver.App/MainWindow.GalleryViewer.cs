@@ -221,8 +221,10 @@ public sealed partial class MainWindow
                 else
                 {
                     await using var requestPermit = await _galleryQueue.AcquireProviderRequestAsync(post.SourceId, token);
-                    await using var input = await _galleryProviders.GetRequired(post.SourceId)
-                        .OpenReadAsync(mediaUri, token);
+                    var provider = _galleryProviders.GetRequired(post.SourceId);
+                    await using var input = string.Equals(url, post.FileUrl, StringComparison.OrdinalIgnoreCase)
+                        ? await provider.OpenViewerReadAsync(post, token)
+                        : await provider.OpenReadAsync(mediaUri, token);
                     bytes = await ReadGalleryImageBytesAsync(input, 32 * 1024 * 1024, token);
                     if (LooksLikeHtmlResponse(bytes))
                         throw new InvalidDataException("The server returned HTML instead of an image (possible hotlink protection or access challenge).");

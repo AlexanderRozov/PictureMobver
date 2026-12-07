@@ -341,8 +341,15 @@ public sealed class EHentaiGalleryProvider(HttpClient? client = null)
     public async Task<int?> GetViewerMediaCountAsync(
         GalleryPost post, CancellationToken cancellationToken = default)
     {
+        Trace("viewer.media_count.begin", new { galleryId = post.Id, galleryUrl = post.FileUrl });
         var cache = await EnsureViewerGalleryCacheAsync(post, 0, cancellationToken);
-        return cache.ExpectedCount ?? (cache.IsComplete ? cache.ImagePageUrls.Count : null);
+        var result = cache.ExpectedCount ?? (cache.IsComplete ? cache.ImagePageUrls.Count : null);
+        Trace("viewer.media_count.complete", new
+        {
+            galleryId = post.Id, result,
+            discoveredImagePages = cache.ImagePageUrls.Count, cache.IsComplete
+        });
+        return result;
     }
 
     public async Task<Stream> OpenViewerReadAsync(
@@ -353,9 +360,16 @@ public sealed class EHentaiGalleryProvider(HttpClient? client = null)
         GalleryPost post, int mediaIndex, CancellationToken cancellationToken = default)
     {
         if (mediaIndex < 0) throw new ArgumentOutOfRangeException(nameof(mediaIndex));
+        Trace("viewer.read.begin", new { galleryId = post.Id, galleryUrl = post.FileUrl, mediaIndex });
         var cache = await EnsureViewerGalleryCacheAsync(post, mediaIndex, cancellationToken);
         if (mediaIndex >= cache.ImagePageUrls.Count)
             throw new InvalidDataException($"E-Hentai gallery has no image at index {mediaIndex + 1}.");
+        Trace("viewer.read.image_page", new
+        {
+            galleryId = post.Id, mediaIndex,
+            imagePageUrl = cache.ImagePageUrls[mediaIndex],
+            discoveredImagePages = cache.ImagePageUrls.Count
+        });
         return await OpenResolvedImageReadAsync(cache.ImagePageUrls[mediaIndex], cancellationToken);
     }
 
@@ -435,8 +449,9 @@ public sealed class EHentaiGalleryProvider(HttpClient? client = null)
     private void AppendViewerImagePages(ViewerGalleryCache cache, string html)
     {
         foreach (System.Text.RegularExpressions.Match match in System.Text.RegularExpressions.Regex.Matches(
-            html, @"href=""(?<url>(?:(?:https?:)?//[^""]+)?/s/[^""]+)""",
-            System.Text.RegularExpressions.RegexOptions.IgnoreCase))
+            html, @"href\s*=\s*[""'](?<url>(?:(?:https?:)?//[^""']+)?/s/[^""']+)[""']",
+            System.Text.RegularExpressions.RegexOptions.IgnoreCase |
+            System.Text.RegularExpressions.RegexOptions.Singleline))
         {
             var url = ResolveSitePage(System.Net.WebUtility.HtmlDecode(match.Groups["url"].Value)).AbsoluteUri;
             if (cache.ImagePageUrlSet.Add(url))
@@ -447,8 +462,9 @@ public sealed class EHentaiGalleryProvider(HttpClient? client = null)
     private string? GetNextGalleryPageUrl(string html)
     {
         var match = System.Text.RegularExpressions.Regex.Match(
-            html, @"<a\b[^>]*\bid=""unext""[^>]*\bhref=""(?<url>[^""]+)""",
-            System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+            html, @"<a\b(?=[^>]*\bid\s*=\s*[""']unext[""'])(?=[^>]*\bhref\s*=\s*[""'](?<url>[^""']+)[""'])[^>]*>",
+            System.Text.RegularExpressions.RegexOptions.IgnoreCase |
+            System.Text.RegularExpressions.RegexOptions.Singleline);
         return match.Success
             ? ResolveSitePage(System.Net.WebUtility.HtmlDecode(match.Groups["url"].Value)).AbsoluteUri
             : null;
