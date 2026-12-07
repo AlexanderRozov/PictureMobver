@@ -330,7 +330,7 @@ public sealed class EHentaiGalleryProvider(HttpClient? client = null)
         var imageHtml = await GetEHtmlAsync(imagePageUrl, cancellationToken);
         var imageTag = System.Text.RegularExpressions.Regex.Match(
             imageHtml,
-            @"<img\\b(?=[^>]*\\bid\\s*=\\s*[""']img[""'])[^>]*>",
+            @"<img\b(?=[^>]*\bid\s*=\s*[""']img[""'])[^>]*>",
             System.Text.RegularExpressions.RegexOptions.IgnoreCase |
             System.Text.RegularExpressions.RegexOptions.Singleline);
 
@@ -343,7 +343,7 @@ public sealed class EHentaiGalleryProvider(HttpClient? client = null)
             {
                 var match = System.Text.RegularExpressions.Regex.Match(
                     imageTag.Value,
-                    $@"(?<![\\w-]){attribute}\\s*=\\s*[""'](?<value>[^""']+)[""']",
+                    $@"(?<![\w-]){attribute}\s*=\s*[""'](?<value>[^""']+)[""']",
                     System.Text.RegularExpressions.RegexOptions.IgnoreCase);
                 if (!match.Success) continue;
 
@@ -359,7 +359,7 @@ public sealed class EHentaiGalleryProvider(HttpClient? client = null)
         // Some page variants expose the original through Open Graph metadata.
         var ogImage = System.Text.RegularExpressions.Regex.Match(
             imageHtml,
-            @"<meta\\b(?=[^>]*\\bproperty\\s*=\\s*[""']og:image[""'])(?=[^>]*\\bcontent\\s*=\\s*[""'](?<url>[^""']+)[""'])[^>]*>",
+            @"<meta\b(?=[^>]*\bproperty\s*=\s*[""']og:image[""'])(?=[^>]*\bcontent\s*=\s*[""'](?<url>[^""']+)[""'])[^>]*>",
             System.Text.RegularExpressions.RegexOptions.IgnoreCase |
             System.Text.RegularExpressions.RegexOptions.Singleline);
         if (ogImage.Success)
