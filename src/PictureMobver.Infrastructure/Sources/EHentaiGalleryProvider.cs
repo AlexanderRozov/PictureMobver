@@ -206,6 +206,14 @@ public sealed class EHentaiGalleryProvider(HttpClient? client = null)
                     }
 
                     var nextUrl = ResolveSitePage(System.Net.WebUtility.HtmlDecode(next.Groups["url"].Value)).AbsoluteUri;
+                    if (pageUrls.TryGetValue(currentPage + 1, out var knownNextUrl) &&
+                        !knownNextUrl.Equals(nextUrl, StringComparison.OrdinalIgnoreCase))
+                    {
+                        foreach (var stalePage in pageHtml.Keys.Where(key => key >= currentPage + 1))
+                            pageHtml.TryRemove(stalePage, out _);
+                        foreach (var stalePage in pageUrls.Keys.Where(key => key >= currentPage + 1))
+                            pageUrls.TryRemove(stalePage, out _);
+                    }
                     if (nextUrl.Equals(currentUrl, StringComparison.OrdinalIgnoreCase))
                         throw new InvalidDataException($"E-Hentai search returned a repeated cursor at page {currentPage}: {nextUrl}");
                     pageUrls[currentPage + 1] = nextUrl;
@@ -370,6 +378,8 @@ public sealed class EHentaiGalleryProvider(HttpClient? client = null)
             ? ResolveSitePage(System.Net.WebUtility.HtmlDecode(match.Groups["url"].Value)).AbsoluteUri
             : null;
     }
+
+    private sealed record SearchPageCacheEntry(string Html, DateTimeOffset FetchedAt);
 
     private sealed class ViewerGalleryCache
     {
