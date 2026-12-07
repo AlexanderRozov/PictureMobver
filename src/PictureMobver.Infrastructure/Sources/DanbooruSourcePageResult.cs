@@ -8,4 +8,4 @@ using System.Text.Json;
 
 namespace PictureMobver.Infrastructure.Sources;
 
-internal sealed record SourcePageResult(IReadOnlyList<GalleryPost> Posts, int RawCount);
+internal sealed record DanbooruSourcePageResult(IReadOnlyList<GalleryPost> Posts, int RawCount);

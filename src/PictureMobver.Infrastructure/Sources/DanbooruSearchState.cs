@@ -8,7 +8,7 @@ using System.Text.Json;
 
 namespace PictureMobver.Infrastructure.Sources;
 
-internal sealed class SearchState(string sourceQuery)
+internal sealed class DanbooruSearchState(string sourceQuery)
     {
         public string SourceQuery { get; } = sourceQuery;
         public Task<long?>? CountTask { get; set; }

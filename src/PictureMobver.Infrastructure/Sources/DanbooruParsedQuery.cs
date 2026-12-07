@@ -8,14 +8,14 @@ using System.Text.Json;
 
 namespace PictureMobver.Infrastructure.Sources;
 
-internal sealed class ParsedQuery
+internal sealed class DanbooruParsedQuery
     {
         private readonly string[] _requiredTags;
         private readonly string[] _excludedTags;
         private readonly string[] _orTags;
         private readonly (string Field, string Operator, string Value)[] _filters;
 
-        private ParsedQuery(string normalizedQuery, string sourceQuery, string[] requiredTags,
+        private DanbooruParsedQuery(string normalizedQuery, string sourceQuery, string[] requiredTags,
             string[] excludedTags, string[] orTags, (string Field, string Operator, string Value)[] filters)
         {
             NormalizedQuery = normalizedQuery;
@@ -29,7 +29,7 @@ internal sealed class ParsedQuery
         public string NormalizedQuery { get; }
         public string SourceQuery { get; }
 
-        public static ParsedQuery Parse(string query)
+        public static DanbooruParsedQuery Parse(string query)
         {
             var tokens = query.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
                 .Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
@@ -82,7 +82,7 @@ internal sealed class ParsedQuery
             }));
             var sourceQuery = string.Join(' ', sourceTerms.Distinct(StringComparer.OrdinalIgnoreCase));
 
-            return new ParsedQuery(string.Join(' ', tokens), sourceQuery,
+            return new DanbooruParsedQuery(string.Join(' ', tokens), sourceQuery,
                 required.ToArray(), excluded.ToArray(), orTags.ToArray(), filters.ToArray());
         }
 

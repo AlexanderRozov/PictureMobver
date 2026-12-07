@@ -15,7 +15,7 @@ Status legend: [x] verified complete, [~] partially implemented / audit incomple
 | 3 | Result integration in download workflows | [~] Legacy provider exceptions are isolated by a typed Infrastructure adapter; outcome-journal storage failures now return typed results; queue database and filesystem failure paths remain to migrate |
 | 4 | Application use cases and MainWindow orchestration | [ ] Pending |
 | 5 | CancellationToken coverage | [~] Some contracts already support cancellation; systematic audit pending |
-| 6 | MVVM, naming, immutable models and type organization | [~] Type-per-file / no-nested-types rule documented; existing source-file audit and gradual cleanup pending |
+| 6 | MVVM, naming, immutable models and type organization | [~] Recursive one-type-per-file / no-nested-types audit completed; MVVM and naming migration remain |
 | 7 | Structured logging and final verification | [~] Logging exists in parts; audit and final validation pending |
 
 ## 1. Architecture
@@ -97,8 +97,8 @@ Audit evidence: project files, Core abstractions, `FileSortService.cs`, `ImageCa
 - [x] Establish the rule: one top-level type per file; file name matches the type name.
 - [x] Prohibit nested classes, records, structs, interfaces and enums.
 - [x] Allow generated source and framework-required partial declarations as narrowly scoped exceptions.
-- [~] Full repository inventory: 121 C# files across App, Application, Core, Infrastructure and tests. Detailed declaration audit is in progress; the first split batch is `GalleryDownloadQueue.cs`.
-- [ ] Split legacy multi-type files incrementally when the relevant code is next modified; avoid unrelated mass moves.
+- [x] Full recursive declaration audit completed: 168 C# files under `src/` and 60 under `tests/` (228 total). Every file contains at most one top-level type; no nested classes, records, structs, interfaces or enums remain. `MainWindow` partial declarations are intentionally kept in separate UI partial files.
+- [x] Split all discovered multi-type files incrementally without changing runtime behavior; keep future additions compliant with this rule.
 
 ## Implementation notes
 
@@ -110,12 +110,12 @@ Audit evidence: project files, Core abstractions, `FileSortService.cs`, `ImageCa
 ## Change log
 
 | Date | Change | Commit |
-| 2026-12-08 | Completed recursive source-tree declaration audit (168 C# files); split the final Result/Error/progress contract files so each declaration has its own file | pending |
-| 2026-12-08 | Follow-up audit removed remaining nested Danbooru stream and viewer-cache entry types; normalized extracted BK-tree type formatting | pending |
-| 2026-12-08 | Split the remaining integration-test live attribute into its own file; continued one-type-per-file audit across tests | pending |
-| 2026-12-08 | Extracted nested test providers, stream fakes, HTTP handlers and live-test attributes into standalone test files; test classes now contain only test cases | pending |
-| 2026-12-08 | Split application failure/download DTOs, gallery post/search models, provider settings, JSON log DTO/context and structured logger implementation helpers into one-type-per-file layout | pending |
-| 2026-12-08 | Split Danbooru, Konachan/Safebooru, cache, viewer-media, animated-image and duplicate-matcher helper types; extracted gallery download state and local-file records | pending |
+| 2026-12-08 | Completed recursive source-tree declaration audit (168 C# files); split the final Result/Error/progress contract files so each declaration has its own file | `3340344a13478253a7629bb75f72520f891a77c7` |
+| 2026-12-08 | Follow-up audit removed remaining nested Danbooru stream and viewer-cache entry types; normalized extracted BK-tree type formatting | `82344e48969ba9c3e29c62670ed0eff9c0cd24dd` |
+| 2026-12-08 | Split the remaining integration-test live attribute into its own file; continued one-type-per-file audit across tests | `a7a64826792c7e1d1e44f76678f0742d6aadfd3d` |
+| 2026-12-08 | Extracted nested test providers, stream fakes, HTTP handlers and live-test attributes into standalone test files; test classes now contain only test cases | `bee91cf1ac6ee3e9193d8bec7f1a4a5e642315cd` |
+| 2026-12-08 | Split application failure/download DTOs, gallery post/search models, provider settings, JSON log DTO/context and structured logger implementation helpers into one-type-per-file layout | `e212d0d7f6281713c9be75054edfdebcd154bede` |
+| 2026-12-08 | Split Danbooru, Konachan/Safebooru, cache, viewer-media, animated-image and duplicate-matcher helper types; extracted gallery download state and local-file records | `726b61d498152742807daffe419c9efc7d93a092` |
 | 2026-12-08 | Continued one-type-per-file cleanup: split Core sort/duplicate/retouch models and Infrastructure compression models; extracted RetouchCanvas mask stroke; removed unused nested adaptive lease | pending |
 | 2026-12-08 | Extracted EHentai, Wallhaven and gallery HTTP pipeline test doubles into separate top-level test files | pending |
 | 2026-12-08 | Moved five GalleryBrowserTests fake providers/HTTP handler out of the test class into individually named files | pending |

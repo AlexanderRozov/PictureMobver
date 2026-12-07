@@ -23,7 +23,7 @@ public sealed class DanbooruGalleryProvider : IGalleryProgressSourceProvider, IR
     private readonly bool _ownsClient;
     private readonly Uri _baseUri;
     private readonly SemaphoreSlim _searchGate = new(1, 1);
-    private readonly Dictionary<string, SearchState> _searchCache = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, DanbooruSearchState> _searchCache = new(StringComparer.OrdinalIgnoreCase);
 
     public DanbooruGalleryProvider(HttpClient? httpClient = null, string baseUrl = "https://danbooru.donmai.us")
     {
@@ -99,7 +99,7 @@ public sealed class DanbooruGalleryProvider : IGalleryProgressSourceProvider, IR
     {
         var requestedPage = Math.Max(1, request.Page);
         var pageSize = Math.Clamp(request.PageSize, 1, 200);
-        var parsed = ParsedQuery.Parse(request.Tags ?? string.Empty);
+        var parsed = DanbooruParsedQuery.Parse(request.Tags ?? string.Empty);
         var cacheKey = parsed.NormalizedQuery;
 
         await _searchGate.WaitAsync(cancellationToken);
@@ -109,7 +109,7 @@ public sealed class DanbooruGalleryProvider : IGalleryProgressSourceProvider, IR
             {
                 if (_searchCache.Count >= 12)
                     _searchCache.Remove(_searchCache.Keys.First());
-                state = new SearchState(parsed.SourceQuery);
+                state = new DanbooruSearchState(parsed.SourceQuery);
                 state.CountTask = FetchPostCountAsync(parsed.SourceQuery, cancellationToken);
                 _searchCache[cacheKey] = state;
             }
@@ -184,7 +184,7 @@ public sealed class DanbooruGalleryProvider : IGalleryProgressSourceProvider, IR
         return null;
     }
 
-    private async Task<SourcePageResult> FetchSourcePageAsync(
+    private async Task<DanbooruSourcePageResult> FetchSourcePageAsync(
         string sourceQuery, int sourcePage, CancellationToken cancellationToken)
     {
         var query = $"posts.json?limit={ApiPageSize}&page={sourcePage}&tags={Uri.EscapeDataString(sourceQuery)}";
@@ -205,7 +205,7 @@ public sealed class DanbooruGalleryProvider : IGalleryProgressSourceProvider, IR
             if (post is not null) posts.Add(post);
         }
 
-        return new SourcePageResult(posts, rawCount);
+        return new DanbooruSourcePageResult(posts, rawCount);
     }
 
     public async Task<IReadOnlyList<string>> SuggestTagsAsync(string prefix, CancellationToken cancellationToken = default)
