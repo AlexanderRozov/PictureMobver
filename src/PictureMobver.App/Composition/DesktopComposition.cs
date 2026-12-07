@@ -40,6 +40,8 @@ public sealed class DesktopComposition : IDisposable
         var rule34 = new Rule34GalleryProvider();
         var ehentai = new EHentaiGalleryProvider();
         var wallhaven = new WallhavenGalleryProvider();
+        var pixiv = new PixivGalleryProvider();
+        var zerochan = new ZerochanGalleryProvider();
 
         IGallerySourceProvider[] providers =
         [
@@ -50,14 +52,16 @@ public sealed class DesktopComposition : IDisposable
             rule34,
             ehentai,
             xProvider,
-            wallhaven
+            wallhaven,
+            pixiv,
+            zerochan
         ];
 
         var registry = new GallerySourceProviderRegistry(providers);
         return new DesktopComposition(
             registry,
             rule34,
-            [danbooru, gelbooru, e621, yandere, rule34, ehentai, wallhaven]);
+            [danbooru, gelbooru, e621, yandere, rule34, ehentai, wallhaven, pixiv, zerochan]);
     }
 
     public void Dispose()
