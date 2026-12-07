@@ -28,4 +28,6 @@ internal sealed record EHentaiArchiveManifest(
 [JsonSourceGenerationOptions(GenerationMode = JsonSourceGenerationMode.Metadata)]
 [JsonSerializable(typeof(PictureMobverLogRecord))]
 [JsonSerializable(typeof(EHentaiArchiveManifest))]
-internal partial class PictureMobverJsonContext : JsonSerializerContext;
+internal partial class PictureMobverJsonContext : JsonSerializerContext
+{
+}
