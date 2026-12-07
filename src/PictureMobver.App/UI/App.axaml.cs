@@ -3,7 +3,7 @@ using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
 using Avalonia.Platform;
 
-namespace PictureMobver.App;
+namespace PictureMobver.App.UI;
 
 public sealed partial class App : Avalonia.Application
 {
