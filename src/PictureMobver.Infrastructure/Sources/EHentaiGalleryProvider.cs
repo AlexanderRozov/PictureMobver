@@ -203,6 +203,10 @@ public sealed class EHentaiGalleryProvider(HttpClient? client = null)
                     {
                         html = await GetEHtmlAsync(currentUrl, cancellationToken);
                     }
+                    catch (GalleryHttpException)
+                    {
+                        throw;
+                    }
                     catch (HttpRequestException ex)
                     {
                         throw new HttpRequestException(

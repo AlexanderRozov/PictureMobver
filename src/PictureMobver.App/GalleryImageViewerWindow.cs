@@ -10,6 +10,9 @@ using PictureMobver.Application.Gallery;
 using PictureMobver.Application.Sources;
 using PictureMobver.Core.Models;
 using PictureMobver.Infrastructure.Imaging;
+using PictureMobver.Infrastructure.Caching;
+using Microsoft.Extensions.Logging;
+using PictureMobver.Infrastructure.Diagnostics;
 using PictureMobver.Infrastructure.Downloads;
 using SkiaSharp;
 
@@ -48,6 +51,8 @@ public sealed class GalleryImageViewerWindow : Window
     private readonly string? _destinationDirectory;
     private LoadedMedia? _loadedMedia;
     private readonly IMediaFileStore _mediaFileStore;
+    private readonly ViewerMediaDiskCache _viewerMediaCache;
+    private readonly ILogger<GalleryImageViewerWindow> _logger = PictureMobverLogging.CreateLogger<GalleryImageViewerWindow>();
     private readonly GalleryDownloadOutcomeJournal? _outcomeJournal;
     private string? _lastSavedPath;
     private bool _preserveOriginalOnly;
@@ -75,6 +80,7 @@ public sealed class GalleryImageViewerWindow : Window
     {
         _providers = providers;
         _mediaFileStore = mediaFileStore ?? throw new ArgumentNullException(nameof(mediaFileStore));
+        _viewerMediaCache = new ViewerMediaDiskCache(_mediaFileStore, 768L * 1024 * 1024);
         _outcomeJournal = outcomeJournal;
         _posts = posts;
         _localFiles = localFiles ?? new Dictionary<(string SourceId, long Id), LocalGalleryFile>();
@@ -203,15 +209,17 @@ public sealed class GalleryImageViewerWindow : Window
                 await SaveCurrentAsync(useDestination: false);
             }
         };
-        Closed += (_, _) =>
+        Closed += async (_, _) =>
         {
             StopAnimation();
             _loadCancellation?.Cancel();
             _loadCancellation?.Dispose();
-            if (_loadedMedia is { } loaded) _ = _mediaFileStore.DeleteStagedAsync(loaded.StagedFilePath);
+            if (_sequentialMode && _loadedMedia is { } loaded)
+                await _mediaFileStore.DeleteStagedAsync(loaded.StagedFilePath);
             _loadedMedia = null;
             _bitmap?.Dispose();
             _bitmap = null;
+            await _viewerMediaCache.DisposeAsync();
         };
         UpdateNavigationButtons();
     }
@@ -241,7 +249,7 @@ public sealed class GalleryImageViewerWindow : Window
         _loadCancellation?.Dispose();
         _loadCancellation = new CancellationTokenSource();
         var token = _loadCancellation.Token;
-        if (_loadedMedia is { } previousMedia)
+        if (_sequentialMode && _loadedMedia is { } previousMedia)
             await _mediaFileStore.DeleteStagedAsync(previousMedia.StagedFilePath);
         _loadedMedia = null;
         StagedMediaFile? stagedMedia = null;
@@ -272,8 +280,17 @@ public sealed class GalleryImageViewerWindow : Window
                 $" · {post.DimensionsText} · {post.FileExtension}";
             UpdateNavigationButtons();
             Exception? lastError = null;
+            var cacheKey = new ViewerMediaCacheKey(post.SourceId, post.Id, _currentMediaIndex);
             var loadedFromLocal = false;
-            if (_currentMediaIndex == 0 &&
+            var isSample = post.IsSample;
+            if (!_sequentialMode && _viewerMediaCache.TryGet(cacheKey, out var cachedMedia))
+            {
+                stagedMedia = cachedMedia.File;
+                loadedFromLocal = cachedMedia.IsLocal;
+                isSample = cachedMedia.IsSample;
+                _status.Text = $"Opening cached original · {_index + 1}/{_posts.Count}";
+            }
+            else if (_currentMediaIndex == 0 &&
                 _localFiles.TryGetValue((post.SourceId, post.Id), out var localFile) &&
                 File.Exists(localFile.Path))
             {
@@ -288,6 +305,7 @@ public sealed class GalleryImageViewerWindow : Window
                     stagedMedia = await _mediaFileStore.StageAsync(localStream, post.FileExtension,
                         512L * 1024 * 1024, token);
                     loadedFromLocal = true;
+                    isSample = localFile.IsSample;
                     _status.Text = $"Opening local {(localFile.IsSample ? "sample" : "original")} · {_index + 1}/{_posts.Count}";
                 }
                 catch (OperationCanceledException) { throw; }
@@ -346,11 +364,10 @@ public sealed class GalleryImageViewerWindow : Window
             if (stagedMedia is null)
                 throw lastError ?? new HttpRequestException("No usable original media URL was found.");
             var extension = await GetImageExtensionAsync(stagedMedia.Path, post.FileExtension, token);
-            var isSample = loadedFromLocal
-                ? _localFiles.TryGetValue((post.SourceId, post.Id), out var loadedLocalFile) && loadedLocalFile.IsSample
-                : post.IsSample;
             _loadedMedia = new LoadedMedia(post, _currentMediaIndex, _currentMediaCount,
                 stagedMedia.Path, stagedMedia.ByteLength, stagedMedia.Sha256, extension.TrimStart('.'), isSample);
+            if (!_sequentialMode)
+                await _viewerMediaCache.StoreAsync(cacheKey, new CachedViewerMedia(stagedMedia, loadedFromLocal, isSample));
             var isGifOrWebp = extension.Equals(".gif", StringComparison.OrdinalIgnoreCase) ||
                               extension.Equals(".webp", StringComparison.OrdinalIgnoreCase);
             byte[]? animationBytes = null;
@@ -426,6 +443,8 @@ public sealed class GalleryImageViewerWindow : Window
                 _animationButton.IsEnabled = true;
                 StartAnimation();
             }
+            _logger.LogDebug("Viewer media opened. Source={SourceId} PostId={PostId} MediaIndex={MediaIndex} Bytes={Bytes} CacheHit={CacheHit}",
+                post.SourceId, post.Id, _currentMediaIndex, stagedMedia.ByteLength, _viewerMediaCache.Contains(cacheKey));
             return true;
         }
         catch (OperationCanceledException)
