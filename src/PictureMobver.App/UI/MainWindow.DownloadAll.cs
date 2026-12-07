@@ -163,8 +163,9 @@ public sealed partial class MainWindow
         {
             Title = "Gallery source settings",
             Width = 560,
-            Height = 680,
+            Height = 820,
             MinWidth = 540,
+            MinHeight = 650,
             CanResize = true,
             WindowStartupLocation = WindowStartupLocation.CenterOwner,
             Background = new Avalonia.Media.SolidColorBrush(Avalonia.Media.Color.Parse("#1C1F25")),

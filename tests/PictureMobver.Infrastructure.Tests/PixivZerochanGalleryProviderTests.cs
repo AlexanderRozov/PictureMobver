@@ -114,6 +114,7 @@ public sealed class PixivZerochanGalleryProviderTests
 
         Assert.Equal(128, captured!.Headers.Range!.Ranges.Single().From);
         Assert.Equal("https://www.zerochan.net/", captured.Headers.Referrer!.ToString());
+        Assert.Contains("PictureMobver", string.Join(" ", captured.Headers.UserAgent));
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
             provider.OpenReadAsync(new Uri("https://attacker.example/image.jpg")));
     }
