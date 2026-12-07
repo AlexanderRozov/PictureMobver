@@ -418,6 +418,7 @@ public sealed class EHentaiGalleryProvider(HttpClient? client = null)
                     NextGalleryPageUrl = galleryUrl,
                     ExpectedCount = expectedCount
                 };
+                cache.VisitedGalleryPageUrls.Add(galleryUrl);
                 _viewerGalleryCache[key] = cache;
                 AppendViewerImagePages(cache, html);
                 cache.NextGalleryPageUrl = GetNextGalleryPageUrl(html);
@@ -441,6 +442,19 @@ public sealed class EHentaiGalleryProvider(HttpClient? client = null)
                    cache.NextGalleryPageUrl is { } nextUrl)
             {
                 cancellationToken.ThrowIfCancellationRequested();
+                if (!cache.VisitedGalleryPageUrls.Add(nextUrl))
+                {
+                    Trace("viewer.gallery_page.repeated_cursor", new
+                    {
+                        galleryId = post.Id,
+                        url = nextUrl,
+                        discoveredImagePages = cache.ImagePageUrls.Count,
+                        expectedCount = cache.ExpectedCount
+                    });
+                    throw new InvalidDataException(
+                        $"E-Hentai gallery pagination returned a repeated page URL: {nextUrl}");
+                }
+
                 Trace("viewer.gallery_page.fetch", new { galleryId = post.Id, url = nextUrl });
                 var html = await GetEHtmlAsync(nextUrl, cancellationToken);
                 var previousCount = cache.ImagePageUrls.Count;
@@ -494,6 +508,7 @@ public sealed class EHentaiGalleryProvider(HttpClient? client = null)
     {
         public List<string> ImagePageUrls { get; } = [];
         public HashSet<string> ImagePageUrlSet { get; } = new(StringComparer.OrdinalIgnoreCase);
+        public HashSet<string> VisitedGalleryPageUrls { get; } = new(StringComparer.OrdinalIgnoreCase);
         public string? NextGalleryPageUrl { get; set; }
         public int? ExpectedCount { get; set; }
         public bool IsComplete { get; set; }
