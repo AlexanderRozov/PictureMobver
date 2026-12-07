@@ -49,6 +49,78 @@ public sealed class EHentaiGalleryProviderTests
     }
 
     [Fact]
+    public async Task Viewer_resolves_lazy_loaded_external_image_instead_of_page_url_in_src()
+    {
+        var requestedImageHost = string.Empty;
+        using var client = new HttpClient(new StubHandler(request =>
+        {
+            var uri = request.RequestUri!;
+            if (uri.Host == "e-hentai.org")
+            {
+                var html = uri.AbsolutePath.StartsWith("/s/", StringComparison.Ordinal)
+                    ? "<html><img src=\"/s/token/1-1\" id=\"img\" data-src=\"//images.example.test/full/image.jpg\"></html>"
+                    : "<div>1 pages</div><a href=\"/s/token/1-1\">1</a>";
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent(html, Encoding.UTF8, "text/html")
+                };
+            }
+
+            requestedImageHost = uri.Host;
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new ByteArrayContent([0xFF, 0xD8, 0xFF])
+                { Headers = { ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("image/jpeg") } }
+            };
+        }));
+        using var provider = new EHentaiGalleryProvider(client);
+
+        await using var image = await provider.OpenViewerReadAsync(
+            new GalleryPost("e-hentai", 77, "https://e-hentai.org/g/77/token/",
+                "https://e-hentai.org/g/77/token/", [], null, null, null, null, ".html"));
+
+        Assert.Equal("images.example.test", requestedImageHost);
+        var bytes = new byte[3];
+        Assert.Equal(3, await image.ReadAsync(bytes));
+        Assert.Equal(new byte[] { 0xFF, 0xD8, 0xFF }, bytes);
+    }
+
+    [Fact]
+    public async Task Viewer_resolves_src_when_img_id_appears_after_src()
+    {
+        var requestedImageHost = string.Empty;
+        using var client = new HttpClient(new StubHandler(request =>
+        {
+            var uri = request.RequestUri!;
+            if (uri.Host == "e-hentai.org")
+            {
+                var html = uri.AbsolutePath.StartsWith("/s/", StringComparison.Ordinal)
+                    ? "<html><img src=\"https://cdn.example.test/full/image.webp\" class=\"fit\" id=\"img\"></html>"
+                    : "<div>1 pages</div><a href=\"/s/token/1-1\">1</a>";
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent(html, Encoding.UTF8, "text/html")
+                };
+            }
+
+            requestedImageHost = uri.Host;
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new ByteArrayContent([0x52, 0x49, 0x46])
+                { Headers = { ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("image/webp") } }
+            };
+        }));
+        using var provider = new EHentaiGalleryProvider(client);
+
+        await using var image = await provider.OpenViewerReadAsync(
+            new GalleryPost("e-hentai", 78, "https://e-hentai.org/g/78/token/",
+                "https://e-hentai.org/g/78/token/", [], null, null, null, null, ".html"));
+
+        Assert.Equal("cdn.example.test", requestedImageHost);
+        Assert.True(image.CanRead);
+    }
+
+    [Fact]
     public void Archive_completion_handles_five_thousand_existing_images()
     {
         var root = Path.Combine(Path.GetTempPath(), "PictureMobverTests", Guid.NewGuid().ToString("N"));

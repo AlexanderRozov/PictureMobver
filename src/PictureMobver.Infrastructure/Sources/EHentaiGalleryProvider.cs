@@ -328,13 +328,59 @@ public sealed class EHentaiGalleryProvider(HttpClient? client = null)
     private async Task<Uri> ResolveImageUriAsync(string imagePageUrl, CancellationToken cancellationToken)
     {
         var imageHtml = await GetEHtmlAsync(imagePageUrl, cancellationToken);
-        var sourceMatch = System.Text.RegularExpressions.Regex.Match(imageHtml,
-            "<img[^>]+id=\"img\"[^>]+src=\"(?<url>[^\"]+)\"|<img[^>]+src=\"(?<url2>[^\"]+)\"[^>]+id=\"img\"",
-            System.Text.RegularExpressions.RegexOptions.IgnoreCase);
-        var imageUrl = sourceMatch.Groups["url"].Success ? sourceMatch.Groups["url"].Value : sourceMatch.Groups["url2"].Value;
-        if (string.IsNullOrWhiteSpace(imageUrl))
-            throw new InvalidDataException($"E-Hentai image URL was not found for {imagePageUrl}");
-        return new Uri(System.Net.WebUtility.HtmlDecode(imageUrl), UriKind.Absolute);
+        var imageTag = System.Text.RegularExpressions.Regex.Match(
+            imageHtml,
+            @"<img\\b(?=[^>]*\\bid\\s*=\\s*[""']img[""'])[^>]*>",
+            System.Text.RegularExpressions.RegexOptions.IgnoreCase |
+            System.Text.RegularExpressions.RegexOptions.Singleline);
+
+        var candidates = new List<string>();
+        if (imageTag.Success)
+        {
+            // E-Hentai markup changes attribute order and may leave a page URL in src
+            // while the actual image is lazy-loaded through data-src or srcset.
+            foreach (var attribute in new[] { "data-src", "srcset", "src" })
+            {
+                var match = System.Text.RegularExpressions.Regex.Match(
+                    imageTag.Value,
+                    $@"(?<![\\w-]){attribute}\\s*=\\s*[""'](?<value>[^""']+)[""']",
+                    System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+                if (!match.Success) continue;
+
+                var value = System.Net.WebUtility.HtmlDecode(match.Groups["value"].Value).Trim();
+                if (attribute == "srcset")
+                    value = value.Split(',', StringSplitOptions.RemoveEmptyEntries)
+                        .Select(item => item.Trim().Split(' ', StringSplitOptions.RemoveEmptyEntries).FirstOrDefault())
+                        .FirstOrDefault(item => !string.IsNullOrWhiteSpace(item)) ?? string.Empty;
+                if (!string.IsNullOrWhiteSpace(value)) candidates.Add(value);
+            }
+        }
+
+        // Some page variants expose the original through Open Graph metadata.
+        var ogImage = System.Text.RegularExpressions.Regex.Match(
+            imageHtml,
+            @"<meta\\b(?=[^>]*\\bproperty\\s*=\\s*[""']og:image[""'])(?=[^>]*\\bcontent\\s*=\\s*[""'](?<url>[^""']+)[""'])[^>]*>",
+            System.Text.RegularExpressions.RegexOptions.IgnoreCase |
+            System.Text.RegularExpressions.RegexOptions.Singleline);
+        if (ogImage.Success)
+            candidates.Add(System.Net.WebUtility.HtmlDecode(ogImage.Groups["url"].Value).Trim());
+
+        foreach (var candidate in candidates.Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            if (!Uri.TryCreate(new Uri(imagePageUrl), candidate, out var mediaUri))
+                continue;
+            if (mediaUri.Scheme != Uri.UriSchemeHttps ||
+                mediaUri.Host.Equals(BaseUri.Host, StringComparison.OrdinalIgnoreCase) ||
+                mediaUri.AbsolutePath.Contains("/s/", StringComparison.OrdinalIgnoreCase) ||
+                mediaUri.AbsolutePath.Contains("/g/", StringComparison.OrdinalIgnoreCase))
+                continue;
+
+            return mediaUri;
+        }
+
+        throw new InvalidDataException(
+            $"E-Hentai did not expose a usable external image URL on {imagePageUrl}. " +
+            "The image page may be showing a login, access, or hotlink challenge.");
     }
 
     /// <summary>
