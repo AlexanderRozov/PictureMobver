@@ -218,23 +218,29 @@ public sealed class GalleryDownloadQueue
             {
                 if (indexedPaths.Contains(completed.DownloadedPath!)) continue;
                 cancellationToken.ThrowIfCancellationRequested();
-                try
+                var hashResult = await _fileHashService.ComputeSha256Async(
+                    completed.DownloadedPath!, cancellationToken);
+                if (hashResult.IsFailure)
                 {
-                    var hashResult = await _fileHashService.ComputeSha256Async(
-                        completed.DownloadedPath!, cancellationToken);
-                    if (hashResult.IsFailure)
-                    {
-                        _logger.LogWarning(
-                            "Could not rebuild gallery content hash. Path={Path} ErrorCode={ErrorCode} Error={Error}",
-                            completed.DownloadedPath, hashResult.Error!.Code, hashResult.Error.Message);
-                        continue;
-                    }
-
-                    var hash = hashResult.Value!;
-                    _contentHashPaths.TryAdd(hash, completed.DownloadedPath!);
-                    await UpsertHashAsync(connection, hash, completed.DownloadedPath!, cancellationToken);
-                    indexedPaths.Add(completed.DownloadedPath!);
+                    _logger.LogWarning(
+                        "Could not rebuild gallery content hash. Path={Path} ErrorCode={ErrorCode} Error={Error}",
+                        completed.DownloadedPath, hashResult.Error!.Code, hashResult.Error.Message);
+                    continue;
                 }
+
+                var hash = hashResult.Value!;
+                var persistHashResult = await PersistHashAsync(
+                    hash, completed.DownloadedPath!, cancellationToken);
+                if (persistHashResult.IsFailure)
+                {
+                    _logger.LogWarning(
+                        "Could not persist rebuilt gallery content hash. Path={Path} ErrorCode={ErrorCode} Error={Error}",
+                        completed.DownloadedPath, persistHashResult.Error!.Code, persistHashResult.Error.Message);
+                    continue;
+                }
+
+                _contentHashPaths.TryAdd(hash, completed.DownloadedPath!);
+                indexedPaths.Add(completed.DownloadedPath!);
             }
             _initialized = true;
         }
@@ -911,20 +917,6 @@ public sealed class GalleryDownloadQueue
     private Task<OperationResult> PersistHashAsync(
         string hash, string path, CancellationToken cancellationToken) =>
         _persistence.PersistHashAsync(hash, path, cancellationToken);
-
-    private static async Task UpsertHashAsync(
-        SqliteConnection connection, string hash, string path, CancellationToken cancellationToken)
-    {
-        await using var command = connection.CreateCommand();
-        command.CommandText = """
-            INSERT INTO gallery_content_hashes(content_sha256, file_path)
-            VALUES ($hash, $path)
-            ON CONFLICT(content_sha256) DO UPDATE SET file_path=excluded.file_path;
-            """;
-        command.Parameters.AddWithValue("$hash", hash);
-        command.Parameters.AddWithValue("$path", path);
-        await command.ExecuteNonQueryAsync(cancellationToken);
-    }
 
     private Task<OperationResult> PersistItemAsync(
         GalleryDownloadQueueItem item, CancellationToken cancellationToken) =>
