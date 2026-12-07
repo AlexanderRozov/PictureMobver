@@ -40,6 +40,14 @@ An immutable `LoadedMedia` (source ID, post ID, media index, candidate, path, by
 - Reduced/sample output is distinct from original completion and can be explicitly upgraded.
 - Duplicate detection never silently deletes a just-downloaded file or a whole gallery directory.
 
+## Code organization
+
+- Keep one top-level type per source file. Each `class`, `record`, `struct`, `interface` and `enum` must have its own file named after that type.
+- Do not declare nested types. A helper class, record, enum or struct belongs in its own file, even when it is used by only one containing type.
+- Keep partial declarations in separate files only when partial types are required by source generation or a framework convention; each file must still contain only that one logical type.
+- Do not introduce new multi-type files or nested types. Split existing files incrementally when touching the relevant code; avoid unrelated bulk file moves.
+- Generated source is exempt because its layout is controlled by the generator.
+
 ## Performance rules
 
 1. Enumerate sources as streams; do not block first paint on a complete recursive scan.

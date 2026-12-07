@@ -15,7 +15,7 @@ Status legend: [x] verified complete, [~] partially implemented / audit incomple
 | 3 | Result integration in download workflows | [~] Legacy provider exceptions are isolated by a typed Infrastructure adapter; outcome-journal storage failures now return typed results; queue database and filesystem failure paths remain to migrate |
 | 4 | Application use cases and MainWindow orchestration | [ ] Pending |
 | 5 | CancellationToken coverage | [~] Some contracts already support cancellation; systematic audit pending |
-| 6 | MVVM, naming and immutable models | [ ] Pending |
+| 6 | MVVM, naming, immutable models and type organization | [~] Type-per-file / no-nested-types rule documented; existing source-file audit and gradual cleanup pending |
 | 7 | Structured logging and final verification | [~] Logging exists in parts; audit and final validation pending |
 
 ## 1. Architecture
@@ -92,6 +92,14 @@ Audit evidence: project files, Core abstractions, `FileSortService.cs`, `ImageCa
 - [ ] Audit remaining DTOs and domain models; convert only immutable data carriers.
 - [ ] Keep mutable lifecycle/stateful services as classes.
 
+### 2.5 Type and file organization
+
+- [x] Establish the rule: one top-level type per file; file name matches the type name.
+- [x] Prohibit nested classes, records, structs, interfaces and enums.
+- [x] Allow generated source and framework-required partial declarations as narrowly scoped exceptions.
+- [ ] Audit existing C# files for multiple top-level types and nested types.
+- [ ] Split legacy multi-type files incrementally when the relevant code is next modified; avoid unrelated mass moves.
+
 ## Implementation notes
 
 - Do not convert caller-requested cancellation into a retryable transient error. Attempt timeout is explicitly translated to `TimeoutException` and remains retryable; caller cancellation propagates unchanged.
@@ -103,6 +111,7 @@ Audit evidence: project files, Core abstractions, `FileSortService.cs`, `ImageCa
 
 | Date | Change | Commit |
 |---|---|---|
+| 2026-12-08 | Documented one-type-per-file and no-nested-types rules; legacy file audit remains pending | pending |
 | 2026-12-08 | Outcome journal returns typed storage/validation failures while preserving cancellation; queue logs journal failures without exception-based flow control | `1db8f88138bf2296c83a7182e9a5ebfaecd9c4d2` |
 | 2026-12-08 | Fixed adapter metadata signature and source formatting after review | `e39018e09d3d5cc60d4dcea13970b44396e4ab9a` |
 | 2026-12-08 | Queue retry boundary now returns `Result<string>`; worker handles typed missing/failure outcomes; added 404 queue test | `68c60e4a4d94072dc98752e92f703433419e0e0b` |
