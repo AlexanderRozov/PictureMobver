@@ -23,67 +23,10 @@ public sealed class EHentaiGalleryProvider(HttpClient? client = null)
     private readonly SemaphoreSlim _viewerCacheGate = new(1, 1);
     private readonly SemaphoreSlim _requestGate = new(1, 1);
     private long _lastRequestTimestamp;
-    private static readonly object DiagnosticLogSync = new();
-    private static readonly string[] DiagnosticLogPaths =
-    [
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "PictureMobver", "logs", "e-hentai-diagnostics.jsonl"),
-        Path.Combine(Path.GetTempPath(), "PictureMobver", "logs", "e-hentai-diagnostics.jsonl"),
-        Path.Combine(AppContext.BaseDirectory, "logs", "e-hentai-diagnostics.jsonl")
-    ];
-
-    static EHentaiGalleryProvider()
-    {
-        Trace("diagnostics.initialized", new
-        {
-            paths = DiagnosticLogPaths,
-            processId = Environment.ProcessId,
-            baseDirectory = AppContext.BaseDirectory,
-            tempDirectory = Path.GetTempPath()
-        });
-    }
-
     private static void Trace(string stage, object? data = null)
     {
-        var line = JsonSerializer.Serialize(new
-        {
-            timestampUtc = DateTimeOffset.UtcNow,
-            processId = Environment.ProcessId,
-            stage,
-            data
-        }) + Environment.NewLine;
-
-        lock (DiagnosticLogSync)
-        {
-            var successfulPaths = new List<string>();
-            var failures = new List<object>();
-            foreach (var path in DiagnosticLogPaths.Distinct(StringComparer.OrdinalIgnoreCase))
-            {
-                try
-                {
-                    var directory = Path.GetDirectoryName(path);
-                    if (!string.IsNullOrWhiteSpace(directory))
-                        Directory.CreateDirectory(directory);
-                    File.AppendAllText(path, line);
-                    successfulPaths.Add(path);
-                }
-                catch (Exception ex)
-                {
-                    failures.Add(new
-                    {
-                        path,
-                        exception = ex.GetType().FullName,
-                        message = ex.Message
-                    });
-                }
-            }
-
-            if (successfulPaths.Count == 0)
-            {
-                System.Diagnostics.Trace.WriteLine(
-                    $"E-Hentai diagnostics could not write '{stage}'. Failures: {JsonSerializer.Serialize(failures)}");
-            }
-        }
+        var details = data is null ? string.Empty : $" | {JsonSerializer.Serialize(data)}";
+        Console.WriteLine($"[E-Hentai] {DateTimeOffset.Now:HH:mm:ss.fff} {stage}{details}");
     }
 
     protected override void OnHttpRequestStarting(HttpRequestMessage request) =>
