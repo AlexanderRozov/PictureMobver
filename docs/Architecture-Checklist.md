@@ -35,7 +35,7 @@ Status legend: [x] verified complete, [~] partially implemented / audit incomple
 - [x] Queue worker state/hash persistence is isolated behind `IGalleryDownloadQueuePersistence`; SQLite write failures become `OperationResult` storage errors.
 - [x] SHA-256 file and archive hashing is isolated behind `IGalleryFileHashService`; expected local I/O failures return `Result<string>` storage errors.
 - [x] A hash/read failure after a successful download preserves the file and marks the queue item Completed; no network retry is triggered.
-- [x] Add tests for hash storage failure and local provider storage failure without retry.
+- [~] Added tests for hash storage failure and local provider storage failure without retry; execution is pending.
 - [x] A failed initial `Downloading` state write requeues the item and prevents the provider/network request from starting.
 - [x] Queue state transitions persist before changing the in-memory item; failed writes return the item to `Pending` for safe recovery.
 - [~] End-to-end workflow tests for timeout vs user cancellation remain pending.
@@ -94,7 +94,7 @@ Audit evidence: project files, Core abstractions, `FileSortService.cs`, `ImageCa
 
 ### 2.4 Records and immutable models
 
-- [x] `GalleryPost`, `GallerySearchRequest` and `GallerySearchPage` are records in Core.
+- [~] `GalleryPost`, `GallerySearchRequest` and `GallerySearchPage` already use records; this is existing baseline, not completion of the planned DTO/model migration.
 - [ ] Audit remaining DTOs and domain models; convert only immutable data carriers.
 - [ ] Keep mutable lifecycle/stateful services as classes.
 
@@ -116,7 +116,7 @@ Audit evidence: project files, Core abstractions, `FileSortService.cs`, `ImageCa
 ## Change log
 
 | Date | Change | Commit |
-| 2026-12-08 | Isolated queue SHA-256 hashing behind a typed storage result; preserve successfully downloaded files when local hashing fails; added no-retry tests for hash and provider storage failures | pending |
+| 2026-12-08 | Isolated queue SHA-256 hashing behind a typed storage result; preserve successfully downloaded files when local hashing fails; added no-retry tests for hash and provider storage failures | `e3a015fbf54deb5938201dfdca02c221b9ce60b9`, `dac2b4fcb6134b710c3ee7c5042fe157a55405d5` |
 | 2026-12-08 | Fixed E-Hentai viewer page-count parsing for the gallery pagination summary ("Showing … of N pages"); added tests for standard and thousands-separated counts | `69f02f64aa14727740ec524820638ff2d00a7b65` |
 | 2026-12-08 | Added typed SQLite queue persistence boundary for worker state/hash writes; prevented provider requests when initial state persistence fails; persist state before mutating in-memory status and added failure-path test | pending |
 | 2026-12-08 | Kept the opt-in Danbooru xUnit fact attribute public after extracting it from the test class | `3a5968039d66ff3c6ec0cefd5e95b9e9f5cc7e0a` |
