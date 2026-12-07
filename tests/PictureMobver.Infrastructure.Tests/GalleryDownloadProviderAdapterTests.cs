@@ -17,7 +17,7 @@ public sealed class GalleryDownloadProviderAdapterTests
     public async Task Converts_provider_http_failure_to_typed_result_and_preserves_retry_metadata()
     {
         var retryAfter = TimeSpan.FromSeconds(12);
-        var provider = new FakeProvider(new GalleryHttpException(
+        var provider = new AdapterTestFakeProvider(new GalleryHttpException(
             "rate limited", HttpStatusCode.TooManyRequests, retryAfter));
         var adapter = new GalleryDownloadProviderAdapter();
 
@@ -33,7 +33,7 @@ public sealed class GalleryDownloadProviderAdapterTests
     [Fact]
     public async Task Converts_not_found_to_not_found_error()
     {
-        var provider = new FakeProvider(new HttpRequestException("not found", null, HttpStatusCode.NotFound));
+        var provider = new AdapterTestFakeProvider(new HttpRequestException("not found", null, HttpStatusCode.NotFound));
         var adapter = new GalleryDownloadProviderAdapter();
 
         var attempt = await adapter.DownloadAsync(provider, Post, Path.GetTempPath(), null);
@@ -48,31 +48,12 @@ public sealed class GalleryDownloadProviderAdapterTests
     {
         using var cancellation = new CancellationTokenSource();
         cancellation.Cancel();
-        var provider = new FakeProvider(new OperationCanceledException(cancellation.Token));
+        var provider = new AdapterTestFakeProvider(new OperationCanceledException(cancellation.Token));
         var adapter = new GalleryDownloadProviderAdapter();
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
             adapter.DownloadAsync(provider, Post, Path.GetTempPath(), null, cancellation.Token));
     }
 
-    private sealed class FakeProvider(Exception failure) : IGallerySourceProvider
-    {
-        public string SourceId => "fake";
-        public string DisplayName => "Fake";
-
-        public Task<GallerySearchPage> SearchAsync(
-            GallerySearchRequest request, CancellationToken cancellationToken = default) =>
-            Task.FromResult(new GallerySearchPage([], request.Page, false));
-
-        public Task<IReadOnlyList<string>> SuggestTagsAsync(
-            string prefix, CancellationToken cancellationToken = default) =>
-            Task.FromResult<IReadOnlyList<string>>([]);
-
-        public Task<Stream> OpenReadAsync(Uri mediaUri, CancellationToken cancellationToken = default) =>
-            Task.FromResult<Stream>(new MemoryStream());
-
-        public Task<string> DownloadAsync(
-            GalleryPost post, string destinationDirectory, CancellationToken cancellationToken = default) =>
-            Task.FromException<string>(failure);
-    }
+    
 }

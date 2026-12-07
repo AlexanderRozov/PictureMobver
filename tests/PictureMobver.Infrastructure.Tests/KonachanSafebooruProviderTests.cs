@@ -25,7 +25,7 @@ public sealed class KonachanSafebooruProviderTests
         }]
         """;
         string? requestedUrl = null;
-        using var client = new HttpClient(new StubHandler(request =>
+        using var client = new HttpClient(new KonachanTestStubHandler(request =>
         {
             requestedUrl = request.RequestUri!.AbsoluteUri;
             return JsonResponse(json);
@@ -50,7 +50,7 @@ public sealed class KonachanSafebooruProviderTests
     [Fact]
     public async Task Konachan_UsesTagAutocompleteEndpoint()
     {
-        using var client = new HttpClient(new StubHandler(_ => JsonResponse(
+        using var client = new HttpClient(new KonachanTestStubHandler(_ => JsonResponse(
             """[{"name":"blue_hair"},{"name":"blue_eyes"},{"name":"blue_hair"}]""")));
         using var provider = new KonachanGalleryProvider(client);
 
@@ -62,7 +62,7 @@ public sealed class KonachanSafebooruProviderTests
     [Fact]
     public async Task Konachan_RejectsMediaOnUntrustedHost()
     {
-        using var client = new HttpClient(new StubHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)
+        using var client = new HttpClient(new KonachanTestStubHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)
         {
             Content = new ByteArrayContent([1, 2, 3])
         }));
@@ -92,7 +92,7 @@ public sealed class KonachanSafebooruProviderTests
         ]}
         """;
         string? requestedUrl = null;
-        using var client = new HttpClient(new StubHandler(request =>
+        using var client = new HttpClient(new KonachanTestStubHandler(request =>
         {
             requestedUrl = request.RequestUri!.AbsoluteUri;
             return JsonResponse(json);
@@ -117,7 +117,7 @@ public sealed class KonachanSafebooruProviderTests
     [Fact]
     public async Task Safebooru_UsesDapiTagAutocomplete()
     {
-        using var client = new HttpClient(new StubHandler(_ => JsonResponse(
+        using var client = new HttpClient(new KonachanTestStubHandler(_ => JsonResponse(
             """[{"name":"cat"},{"name":"cat_ears"}]""")));
         using var provider = new SafebooruGalleryProvider(client);
 
@@ -130,7 +130,7 @@ public sealed class KonachanSafebooruProviderTests
     public async Task Safebooru_RejectsMediaOnUntrustedHostAndSupportsRangeOnTrustedHost()
     {
         HttpRequestMessage? captured = null;
-        using var client = new HttpClient(new StubHandler(request =>
+        using var client = new HttpClient(new KonachanTestStubHandler(request =>
         {
             captured = request;
             var response = new HttpResponseMessage(HttpStatusCode.PartialContent)
@@ -155,7 +155,7 @@ public sealed class KonachanSafebooruProviderTests
     [Fact]
     public async Task Safebooru_TreatsAnEmptyDapiBodyAsAnEmptyPage()
     {
-        using var client = new HttpClient(new StubHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)
+        using var client = new HttpClient(new KonachanTestStubHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)
         {
             Content = new StringContent(string.Empty, Encoding.UTF8, "application/json")
         }));
@@ -173,11 +173,5 @@ public sealed class KonachanSafebooruProviderTests
             Content = new StringContent(json, Encoding.UTF8, "application/json")
         };
 
-    private sealed class StubHandler(Func<HttpRequestMessage, HttpResponseMessage> responseFactory)
-        : HttpMessageHandler
-    {
-        protected override Task<HttpResponseMessage> SendAsync(
-            HttpRequestMessage request, CancellationToken cancellationToken) =>
-            Task.FromResult(responseFactory(request));
-    }
+    
 }

@@ -30,7 +30,7 @@ public sealed class AtomicMediaFileStoreTests
         var store = new AtomicMediaFileStore();
         var directory = Path.Combine(Path.GetTempPath(), "PictureMobver", "staging");
         var before = Directory.Exists(directory) ? Directory.GetFiles(directory, "*.part").ToHashSet() : new HashSet<string>();
-        await using var source = new FaultAfterBytesStream(8);
+        await using var source = new AtomicStoreFaultAfterBytesStream(8);
         await Assert.ThrowsAsync<IOException>(() => store.StageAsync(source, ".jpg", 1024));
         var after = Directory.Exists(directory) ? Directory.GetFiles(directory, "*.part").ToHashSet() : new HashSet<string>();
         Assert.Equal(before, after);
@@ -43,7 +43,7 @@ public sealed class AtomicMediaFileStoreTests
         var directory = Path.Combine(Path.GetTempPath(), "PictureMobver", "staging");
         var before = Directory.Exists(directory) ? Directory.GetFiles(directory, "*.part").ToHashSet() : new HashSet<string>();
         using var cancellation = new CancellationTokenSource();
-        await using var source = new CancellingStream(cancellation);
+        await using var source = new AtomicStoreCancellingStream(cancellation);
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
             store.StageAsync(source, ".png", 1024, cancellation.Token));
         var after = Directory.Exists(directory) ? Directory.GetFiles(directory, "*.part").ToHashSet() : new HashSet<string>();
@@ -109,46 +109,7 @@ public sealed class AtomicMediaFileStoreTests
         finally { Directory.Delete(directory, recursive: true); }
     }
 
-    private sealed class FaultAfterBytesStream(int allowedBytes) : Stream
-    {
-        private int _sent;
-        public override bool CanRead => true;
-        public override bool CanSeek => false;
-        public override bool CanWrite => false;
-        public override long Length => allowedBytes;
-        public override long Position { get => _sent; set => throw new NotSupportedException(); }
-        public override void Flush() { }
-        public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
-        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
-        public override void SetLength(long value) => throw new NotSupportedException();
-        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
-        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
-        {
-            if (_sent >= allowedBytes) throw new IOException("Simulated interrupted transfer.");
-            var count = Math.Min(buffer.Length, allowedBytes - _sent);
-            buffer.Span[..count].Fill(0x5A);
-            _sent += count;
-            return ValueTask.FromResult(count);
-        }
-    }
+    
 
-    private sealed class CancellingStream(CancellationTokenSource cancellation) : Stream
-    {
-        public override bool CanRead => true;
-        public override bool CanSeek => false;
-        public override bool CanWrite => false;
-        public override long Length => 0;
-        public override long Position { get => 0; set => throw new NotSupportedException(); }
-        public override void Flush() { }
-        public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
-        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
-        public override void SetLength(long value) => throw new NotSupportedException();
-        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
-        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
-        {
-            cancellation.Cancel();
-            await Task.Delay(Timeout.Infinite, cancellation.Token);
-            return 0;
-        }
-    }
+    
 }

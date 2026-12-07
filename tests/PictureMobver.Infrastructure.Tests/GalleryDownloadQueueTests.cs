@@ -21,7 +21,7 @@ public sealed class GalleryDownloadQueueTests
         {
             var samplePath = Path.Combine(directory, "fake_1_sample.png");
             await File.WriteAllBytesAsync(samplePath, PngBytes);
-            var provider = new FakeProvider(PngBytes);
+            var provider = new QueueTestFakeProvider(PngBytes);
 
             GalleryDownloadQueue galleryDownloadQueue = new(Path.Combine(directory, "queue.db"));
             
@@ -48,7 +48,7 @@ public sealed class GalleryDownloadQueueTests
         var directory = CreateTemporaryDirectory();
         try
         {
-            var provider = new FakeProvider(PngBytes, HttpStatusCode.NotFound);
+            var provider = new QueueTestFakeProvider(PngBytes, HttpStatusCode.NotFound);
             GalleryDownloadQueue queue = new(Path.Combine(directory, "queue.db"));
             await queue.LoadAsync();
             Assert.Equal(1, await queue.EnqueueAsync([CreatePost(77)], directory));
@@ -74,7 +74,7 @@ public sealed class GalleryDownloadQueueTests
         var directory = CreateTemporaryDirectory();
         try
         {
-            var provider = new FakeProvider(PngBytes);
+            var provider = new QueueTestFakeProvider(PngBytes);
             GalleryDownloadQueue queue = new(Path.Combine(directory, "queue.db"));
             var posts = new[] { CreatePost(10), CreatePost(11) };
 
@@ -109,34 +109,5 @@ public sealed class GalleryDownloadQueueTests
         return path;
     }
 
-    private sealed class FakeProvider(byte[] bytes, HttpStatusCode? failureStatusCode = null) : IGallerySourceProvider
-    {
-        private int _downloadCalls;
-        public int DownloadCalls => Volatile.Read(ref _downloadCalls);
-        public string SourceId => "fake";
-        public string DisplayName => "Fake";
-
-        public Task<GallerySearchPage> SearchAsync(
-            GallerySearchRequest request, CancellationToken cancellationToken = default) =>
-            Task.FromResult(new GallerySearchPage([], request.Page, false));
-
-        public Task<IReadOnlyList<string>> SuggestTagsAsync(
-            string prefix, CancellationToken cancellationToken = default) =>
-            Task.FromResult<IReadOnlyList<string>>([]);
-
-        public Task<Stream> OpenReadAsync(Uri mediaUri, CancellationToken cancellationToken = default) =>
-            Task.FromResult<Stream>(new MemoryStream(bytes, writable: false));
-
-        public async Task<string> DownloadAsync(
-            GalleryPost post, string destinationDirectory, CancellationToken cancellationToken = default)
-        {
-            Interlocked.Increment(ref _downloadCalls);
-            if (failureStatusCode.HasValue)
-                throw new HttpRequestException("Remote media not found.", null, failureStatusCode.Value);
-            Directory.CreateDirectory(destinationDirectory);
-            var path = Path.Combine(destinationDirectory, $"fake_{post.Id}.png");
-            await File.WriteAllBytesAsync(path, bytes, cancellationToken);
-            return path;
-        }
-    }
+    
 }

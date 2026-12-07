@@ -11,7 +11,7 @@ public sealed class SkiaImagePreviewProviderTests
     public async Task DecodesTransparentPngToPremultipliedBgra()
     {
         var bytes = CreatePng(SKAlphaType.Unpremul, SKColors.Transparent, new SKColor(200, 100, 50, 128));
-        var provider = new SkiaImagePreviewProvider(new MemoryImageSource(bytes));
+        var provider = new SkiaImagePreviewProvider(new SkiaPreviewMemoryImageSource(bytes));
         var preview = await provider.LoadAsync(CreateAsset("transparent.png"), 2560, 1600);
 
         Assert.Equal(2, preview.Width);
@@ -31,7 +31,7 @@ public sealed class SkiaImagePreviewProviderTests
     public async Task DownscalesLargeImageWithoutExceedingRequestedBounds()
     {
         var bytes = CreatePng(SKAlphaType.Opaque, SKColors.White, SKColors.Black, width: 4000, height: 2000);
-        var provider = new SkiaImagePreviewProvider(new MemoryImageSource(bytes));
+        var provider = new SkiaImagePreviewProvider(new SkiaPreviewMemoryImageSource(bytes));
         var preview = await provider.LoadAsync(CreateAsset("large.png"), 2560, 1600);
 
         Assert.Equal(2560, preview.Width);
@@ -51,23 +51,5 @@ public sealed class SkiaImagePreviewProviderTests
         return data.ToArray();
     }
 
-    private sealed class MemoryImageSource(byte[] bytes) : IImageSourceProvider
-    {
-        public string ProviderId => "test";
-
-        public async IAsyncEnumerable<ImageAsset> EnumerateAsync(
-            ImageSourceRequest request,
-            [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellationToken = default)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            yield return CreateAsset("test.png");
-            await Task.CompletedTask;
-        }
-
-        public ValueTask<Stream> OpenReadAsync(ImageAsset asset, CancellationToken cancellationToken = default)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            return ValueTask.FromResult<Stream>(new MemoryStream(bytes, writable: false));
-        }
-    }
+    
 }

@@ -11,7 +11,7 @@ public sealed class PixivZerochanGalleryProviderTests
     public async Task Pixiv_SearchAsync_MapsArtworkAndUsesSafeSearchByDefault()
     {
         string? requestUrl = null;
-        using var client = new HttpClient(new StubHandler(request =>
+        using var client = new HttpClient(new PixivZerochanTestStubHandler(request =>
         {
             requestUrl = request.RequestUri!.ToString();
             return JsonResponse("""
@@ -36,7 +36,7 @@ public sealed class PixivZerochanGalleryProviderTests
     public async Task Pixiv_ViewerLoadsAllOriginalPagesAndSendsReferer()
     {
         var requests = new List<HttpRequestMessage>();
-        using var client = new HttpClient(new StubHandler(request =>
+        using var client = new HttpClient(new PixivZerochanTestStubHandler(request =>
         {
             requests.Add(CloneRequest(request));
             if (request.RequestUri!.AbsolutePath.EndsWith("/pages", StringComparison.Ordinal))
@@ -64,7 +64,7 @@ public sealed class PixivZerochanGalleryProviderTests
     [Fact]
     public async Task Pixiv_RejectsUntrustedMediaHosts()
     {
-        using var client = new HttpClient(new StubHandler(_ => throw new InvalidOperationException("Unexpected request.")));
+        using var client = new HttpClient(new PixivZerochanTestStubHandler(_ => throw new InvalidOperationException("Unexpected request.")));
         using var provider = new PixivGalleryProvider(client);
 
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
@@ -76,7 +76,7 @@ public sealed class PixivZerochanGalleryProviderTests
     {
         string? requestUrl = null;
         string? requestUserAgent = null;
-        using var client = new HttpClient(new StubHandler(request =>
+        using var client = new HttpClient(new PixivZerochanTestStubHandler(request =>
         {
             requestUrl = request.RequestUri!.ToString();
             requestUserAgent = string.Join(" ", request.Headers.UserAgent);
@@ -102,7 +102,7 @@ public sealed class PixivZerochanGalleryProviderTests
     public async Task Zerochan_OpenDownloadAsyncSupportsRangeAndRejectsUntrustedHost()
     {
         HttpRequestMessage? captured = null;
-        using var client = new HttpClient(new StubHandler(request =>
+        using var client = new HttpClient(new PixivZerochanTestStubHandler(request =>
         {
             captured = CloneRequest(request);
             return ImageResponse();
@@ -123,7 +123,7 @@ public sealed class PixivZerochanGalleryProviderTests
     public async Task Pixiv_SessionCookieIsSentOnlyToApiRequests()
     {
         var requests = new List<HttpRequestMessage>();
-        using var client = new HttpClient(new StubHandler(request =>
+        using var client = new HttpClient(new PixivZerochanTestStubHandler(request =>
         {
             requests.Add(CloneRequest(request));
             if (request.RequestUri!.Host.Equals("www.pixiv.net", StringComparison.OrdinalIgnoreCase))
@@ -147,7 +147,7 @@ public sealed class PixivZerochanGalleryProviderTests
     public async Task Zerochan_SetUserNameUpdatesRequestUserAgent()
     {
         HttpRequestMessage? captured = null;
-        using var client = new HttpClient(new StubHandler(request =>
+        using var client = new HttpClient(new PixivZerochanTestStubHandler(request =>
         {
             captured = CloneRequest(request);
             return JsonResponse("""{"items":[],"total":0,"page":1,"limit":20}""");
@@ -182,10 +182,5 @@ public sealed class PixivZerochanGalleryProviderTests
         return clone;
     }
 
-    private sealed class StubHandler(Func<HttpRequestMessage, HttpResponseMessage> responseFactory) : HttpMessageHandler
-    {
-        protected override Task<HttpResponseMessage> SendAsync(
-            HttpRequestMessage request, CancellationToken cancellationToken) =>
-            Task.FromResult(responseFactory(request));
-    }
+    
 }
