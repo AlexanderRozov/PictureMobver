@@ -39,7 +39,8 @@ public sealed class GalleryDownloadQueue
 {
     private readonly string _databasePath;
     private readonly string? _legacyJsonPath;
-    private readonly GalleryDownloadOutcomeJournal _outcomeJournal;\n    private static readonly GalleryDownloadProviderAdapter ProviderAdapter = new();
+    private readonly GalleryDownloadOutcomeJournal _outcomeJournal;
+    private static readonly GalleryDownloadProviderAdapter ProviderAdapter = new();
     private readonly string _connectionString;
     private readonly ILogger<GalleryDownloadQueue> _logger = PictureMobverLogging.CreateLogger<GalleryDownloadQueue>();
     private readonly SemaphoreSlim _gate = new(1, 1);

@@ -1,4 +1,5 @@
-using System.Net;\nusing PictureMobver.Application.Gallery;
+using System.Net;
+using PictureMobver.Application.Gallery;
 using PictureMobver.Application.Results;
 using PictureMobver.Core.Abstractions;
 using PictureMobver.Core.Models;
@@ -42,7 +43,13 @@ public sealed class GalleryDownloadProviderAdapter
         {
             var failure = DownloadFailureClassifier.Classify(
                 exception, DownloadFailureStage.Transport);
-            var statusCode = exception switch\n            {\n                GalleryHttpException galleryHttp => galleryHttp.StatusCode,\n                HttpRequestException http => http.StatusCode,\n                _ => null\n            };\n            return GalleryDownloadAttempt.Failure(failure, statusCode);
+            var statusCode = exception switch
+            {
+                GalleryHttpException galleryHttp => galleryHttp.StatusCode,
+                HttpRequestException http => http.StatusCode,
+                _ => null
+            };
+            return GalleryDownloadAttempt.Failure(failure, statusCode);
         }
     }
 }
@@ -53,11 +60,12 @@ public sealed class GalleryDownloadProviderAdapter
 /// </summary>
 public sealed record GalleryDownloadAttempt(
     Result<string> Result,
-    DownloadFailureInfo? FailureInfo,\n    HttpStatusCode? StatusCode)
+    DownloadFailureInfo? FailureInfo,
+    HttpStatusCode? StatusCode)
 {
     public static GalleryDownloadAttempt Success(string path) =>
         new(Result<string>.Success(path), null, null);
 
-    public static GalleryDownloadAttempt Failure(DownloadFailureInfo failure) =>
-        new(Result<string>.Failure(failure.ToError()), failure);
+    public static GalleryDownloadAttempt Failure(DownloadFailureInfo failure, HttpStatusCode? statusCode = null) =>
+        new(Result<string>.Failure(failure.ToError()), failure, statusCode);
 }
