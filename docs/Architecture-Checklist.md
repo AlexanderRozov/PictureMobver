@@ -110,6 +110,7 @@ Audit evidence: project files, Core abstractions, `FileSortService.cs`, `ImageCa
 ## Change log
 
 | Date | Change | Commit |
+| 2026-12-08 | Follow-up audit removed remaining nested Danbooru stream and viewer-cache entry types; normalized extracted BK-tree type formatting | pending |
 | 2026-12-08 | Split the remaining integration-test live attribute into its own file; continued one-type-per-file audit across tests | pending |
 | 2026-12-08 | Extracted nested test providers, stream fakes, HTTP handlers and live-test attributes into standalone test files; test classes now contain only test cases | pending |
 | 2026-12-08 | Split application failure/download DTOs, gallery post/search models, provider settings, JSON log DTO/context and structured logger implementation helpers into one-type-per-file layout | pending |

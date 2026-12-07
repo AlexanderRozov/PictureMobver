@@ -5,12 +5,10 @@ namespace PictureMobver.Infrastructure.Caching;
 /// <summary>Bounded LRU cache for verified viewer originals stored on disk, never as byte arrays.</summary>
 public sealed class ViewerMediaDiskCache : IAsyncDisposable
 {
-    private sealed record Entry(CachedViewerMedia Media, LinkedListNode<ViewerMediaCacheKey> Node);
-
     private readonly object _sync = new();
     private readonly IMediaFileStore _fileStore;
     private readonly long _capacityBytes;
-    private readonly Dictionary<ViewerMediaCacheKey, Entry> _entries = [];
+    private readonly Dictionary<ViewerMediaCacheKey, ViewerMediaDiskCacheEntry> _entries = [];
     private readonly LinkedList<ViewerMediaCacheKey> _lru = [];
     private long _currentBytes;
     private bool _disposed;
@@ -65,7 +63,7 @@ public sealed class ViewerMediaDiskCache : IAsyncDisposable
             }
 
             var node = _lru.AddLast(key);
-            _entries.Add(key, new Entry(media, node));
+            _entries.Add(key, new ViewerMediaDiskCacheEntry(media, node));
             _currentBytes = checked(_currentBytes + media.File.ByteLength);
 
             while (_currentBytes > _capacityBytes && _entries.Count > 1)
@@ -100,7 +98,7 @@ public sealed class ViewerMediaDiskCache : IAsyncDisposable
             await TryDeleteAsync(path).ConfigureAwait(false);
     }
 
-    private void RemoveEntry(ViewerMediaCacheKey key, Entry entry)
+    private void RemoveEntry(ViewerMediaCacheKey key, ViewerMediaDiskCacheEntry entry)
     {
         _entries.Remove(key);
         _lru.Remove(entry.Node);
