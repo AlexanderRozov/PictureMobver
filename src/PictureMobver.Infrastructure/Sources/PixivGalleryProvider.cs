@@ -147,7 +147,7 @@ public sealed class PixivGalleryProvider : IResumableGalleryDownloadProvider, ID
         {
             EnsureImageResponse(response, mediaUri);
             var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
-            return new ResponseOwnedStream(stream, response);
+            return new PixivResponseOwnedStream(stream, response);
         }
         catch { response.Dispose(); throw; }
     }

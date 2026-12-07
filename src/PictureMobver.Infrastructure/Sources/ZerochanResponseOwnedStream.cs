@@ -9,7 +9,7 @@ using System.Text.Json;
 
 namespace PictureMobver.Infrastructure.Sources;
 
-internal sealed class ResponseOwnedStream(Stream inner, HttpResponseMessage response) : Stream
+internal sealed class ZerochanResponseOwnedStream(Stream inner, HttpResponseMessage response) : Stream
 {
     public override bool CanRead => inner.CanRead;
     public override bool CanSeek => false;

@@ -10,7 +10,7 @@ using System.Text.Json;
 
 namespace PictureMobver.Infrastructure.Sources;
 
-internal sealed class ResponseOwnedStream(Stream stream, HttpResponseMessage response) : Stream
+internal sealed class XWebViewResponseOwnedStream(Stream stream, HttpResponseMessage response) : Stream
 {
     public override bool CanRead => stream.CanRead;
     public override bool CanSeek => stream.CanSeek;

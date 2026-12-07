@@ -121,7 +121,7 @@ public sealed class ZerochanGalleryProvider : IResumableGalleryDownloadProvider,
         {
             EnsureImageResponse(response, mediaUri);
             var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
-            return new ResponseOwnedStream(stream, response);
+            return new ZerochanResponseOwnedStream(stream, response);
         }
         catch { response.Dispose(); throw; }
     }
