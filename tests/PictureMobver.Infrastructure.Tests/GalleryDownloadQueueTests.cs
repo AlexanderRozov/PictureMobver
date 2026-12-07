@@ -41,6 +41,56 @@ public sealed class GalleryDownloadQueueTests
     }
 
     [Fact]
+    public async Task Hash_storage_failure_keeps_downloaded_file_completed_without_retry()
+    {
+        var directory = CreateTemporaryDirectory();
+        try
+        {
+            var provider = new QueueTestFakeProvider(PngBytes);
+            var queue = new GalleryDownloadQueue(
+                Path.Combine(directory, "queue.db"),
+                fileHashService: new FailingGalleryFileHashService());
+
+            await queue.LoadAsync();
+            Assert.Equal(1, await queue.EnqueueAsync([CreatePost(92)], directory));
+            await queue.ProcessPendingAsync(provider);
+
+            var item = Assert.Single(queue.Items, item => item.PostId == 92);
+            Assert.Equal(GalleryDownloadStatus.Completed, item.Status);
+            Assert.Contains("integrity check failed", item.Error!, StringComparison.OrdinalIgnoreCase);
+            Assert.Equal(1, provider.DownloadCalls);
+            Assert.True(File.Exists(Path.Combine(directory, "fake_92.png")));
+        }
+        finally
+        {
+            if (Directory.Exists(directory)) Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task Local_provider_storage_error_is_not_retried()
+    {
+        var directory = CreateTemporaryDirectory();
+        try
+        {
+            var provider = new QueueTestFakeProvider(
+                PngBytes, downloadException: new UnauthorizedAccessException("Destination is not writable."));
+            var queue = new GalleryDownloadQueue(Path.Combine(directory, "queue.db"));
+
+            await queue.LoadAsync();
+            Assert.Equal(1, await queue.EnqueueAsync([CreatePost(93)], directory));
+            await queue.ProcessPendingAsync(provider);
+
+            Assert.Equal(1, provider.DownloadCalls);
+            Assert.Equal(1, queue.GetStatusCounts("fake").Failed);
+        }
+        finally
+        {
+            if (Directory.Exists(directory)) Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [Fact]
     public async Task Existing_sample_does_not_satisfy_an_original_download()
     {
         var directory = CreateTemporaryDirectory();

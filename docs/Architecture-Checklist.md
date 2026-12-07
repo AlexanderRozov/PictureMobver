@@ -12,7 +12,7 @@ Status legend: [x] verified complete, [~] partially implemented / audit incomple
 |---|---|---|
 | 1 | Architecture audit and Result foundation | [~] Result primitives and failure mapping exist; queue/provider contract migration remains |
 | 2 | Core / Infrastructure boundary cleanup | [x] File sorting moved behind a Core contract; Core source audit found no concrete filesystem, HTTP, SQLite or imaging adapters |
-| 3 | Result integration in download workflows | [~] Provider and outcome-journal failures are typed; queue worker state/hash writes now use a typed persistence boundary; queue initialization, enqueue/edit operations and remaining filesystem paths still need migration |
+| 3 | Result integration in download workflows | [~] Provider, outcome journal, queue persistence and file hashing now expose typed failures; queue initialization, enqueue/edit operations and remaining filesystem paths still need migration |
 | 4 | Application use cases and MainWindow orchestration | [ ] Pending |
 | 5 | CancellationToken coverage | [~] Some contracts already support cancellation; systematic audit pending |
 | 6 | MVVM and immutable Records | [ ] Systematic MVVM migration and DTO/model immutability audit have not started; the separate one-type-per-file cleanup is completed |
@@ -27,12 +27,15 @@ Status legend: [x] verified complete, [~] partially implemented / audit incomple
 - [x] Keep caller-requested cancellation outside Result; it continues to propagate as cancellation rather than becoming a normal failure.
 - [x] Map `DownloadFailureInfo` categories to provider-neutral Application `Error` values and expose the typed error on failed sequential download results.
 - [x] Queue retry boundary converts expected provider failures into `Result<string>` and the worker maps typed errors to `Unavailable` / `Failed` states without exception-based flow control.
-- [~] Provider contracts still throw exceptions; queue initialization, enqueue/remove/order operations and filesystem hashing still contain exception-based failure paths. Worker state/hash writes now return typed storage results.
+- [~] Provider contracts still throw exceptions; queue initialization, enqueue/remove/order operations and some filesystem paths still contain exception-based failure paths. Worker state/hash writes and file integrity hashing now return typed storage results.
 - [x] Outcome journal exposes `RecordResultAsync`, mapping expected SQLite/filesystem failures to `ErrorKind.Storage` and invalid output to validation errors; caller cancellation propagates unchanged.
 - [x] Add focused tests for success, failure, null error rejection and value/error invariants.
 - [x] Add tests for category-to-Error mapping and ensure cancellation is never classified as retryable.
 - [x] Queue workflow test verifies a 404 becomes `Unavailable`, retains the media URL in the diagnostic and is not retried.
 - [x] Queue worker state/hash persistence is isolated behind `IGalleryDownloadQueuePersistence`; SQLite write failures become `OperationResult` storage errors.
+- [x] SHA-256 file and archive hashing is isolated behind `IGalleryFileHashService`; expected local I/O failures return `Result<string>` storage errors.
+- [x] A hash/read failure after a successful download preserves the file and marks the queue item Completed; no network retry is triggered.
+- [x] Add tests for hash storage failure and local provider storage failure without retry.
 - [x] A failed initial `Downloading` state write requeues the item and prevents the provider/network request from starting.
 - [x] Queue state transitions persist before changing the in-memory item; failed writes return the item to `Pending` for safe recovery.
 - [~] End-to-end workflow tests for timeout vs user cancellation remain pending.
@@ -113,6 +116,7 @@ Audit evidence: project files, Core abstractions, `FileSortService.cs`, `ImageCa
 ## Change log
 
 | Date | Change | Commit |
+| 2026-12-08 | Isolated queue SHA-256 hashing behind a typed storage result; preserve successfully downloaded files when local hashing fails; added no-retry tests for hash and provider storage failures | pending |
 | 2026-12-08 | Fixed E-Hentai viewer page-count parsing for the gallery pagination summary ("Showing … of N pages"); added tests for standard and thousands-separated counts | `69f02f64aa14727740ec524820638ff2d00a7b65` |
 | 2026-12-08 | Added typed SQLite queue persistence boundary for worker state/hash writes; prevented provider requests when initial state persistence fails; persist state before mutating in-memory status and added failure-path test | pending |
 | 2026-12-08 | Kept the opt-in Danbooru xUnit fact attribute public after extracting it from the test class | `3a5968039d66ff3c6ec0cefd5e95b9e9f5cc7e0a` |

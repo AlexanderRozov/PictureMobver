@@ -4,7 +4,10 @@ using PictureMobver.Core.Models;
 
 namespace PictureMobver.Infrastructure.Tests;
 
-internal sealed class QueueTestFakeProvider(byte[] bytes, HttpStatusCode? failureStatusCode = null) : IGallerySourceProvider
+internal sealed class QueueTestFakeProvider(
+    byte[] bytes,
+    HttpStatusCode? failureStatusCode = null,
+    Exception? downloadException = null) : IGallerySourceProvider
     {
         private int _downloadCalls;
         public int DownloadCalls => Volatile.Read(ref _downloadCalls);
@@ -26,6 +29,8 @@ internal sealed class QueueTestFakeProvider(byte[] bytes, HttpStatusCode? failur
             GalleryPost post, string destinationDirectory, CancellationToken cancellationToken = default)
         {
             Interlocked.Increment(ref _downloadCalls);
+            if (downloadException is not null)
+                throw downloadException;
             if (failureStatusCode.HasValue)
                 throw new HttpRequestException("Remote media not found.", null, failureStatusCode.Value);
             Directory.CreateDirectory(destinationDirectory);

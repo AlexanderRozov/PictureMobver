@@ -1,6 +1,4 @@
 using System.Collections.Concurrent;
-using System.Security.Cryptography;
-using System.Text;
 using System.Text.Json;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Logging;
@@ -23,6 +21,7 @@ public sealed class GalleryDownloadQueue
     private readonly string? _legacyJsonPath;
     private readonly GalleryDownloadOutcomeJournal _outcomeJournal;
     private readonly IGalleryDownloadQueuePersistence _persistence;
+    private readonly IGalleryFileHashService _fileHashService;
     private static readonly GalleryDownloadProviderAdapter ProviderAdapter = new();
     private readonly string _connectionString;
     private readonly ILogger<GalleryDownloadQueue> _logger = PictureMobverLogging.CreateLogger<GalleryDownloadQueue>();
@@ -40,7 +39,8 @@ public sealed class GalleryDownloadQueue
 
     public GalleryDownloadQueue(
         string? storagePath = null,
-        IGalleryDownloadQueuePersistence? persistence = null)
+        IGalleryDownloadQueuePersistence? persistence = null,
+        IGalleryFileHashService? fileHashService = null)
     {
         var defaultDirectory = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "PictureMobver");
@@ -71,6 +71,7 @@ public sealed class GalleryDownloadQueue
             Pooling = true
         }.ToString();
         _persistence = persistence ?? new SqliteGalleryDownloadQueuePersistence(_connectionString);
+        _fileHashService = fileHashService ?? new GalleryFileHashService();
     }
 
     public IReadOnlyList<GalleryDownloadQueueItem> Items => _items.Values
@@ -219,13 +220,21 @@ public sealed class GalleryDownloadQueue
                 cancellationToken.ThrowIfCancellationRequested();
                 try
                 {
-                    var hash = await ComputeSha256Async(completed.DownloadedPath!, cancellationToken);
+                    var hashResult = await _fileHashService.ComputeSha256Async(
+                        completed.DownloadedPath!, cancellationToken);
+                    if (hashResult.IsFailure)
+                    {
+                        _logger.LogWarning(
+                            "Could not rebuild gallery content hash. Path={Path} ErrorCode={ErrorCode} Error={Error}",
+                            completed.DownloadedPath, hashResult.Error!.Code, hashResult.Error.Message);
+                        continue;
+                    }
+
+                    var hash = hashResult.Value!;
                     _contentHashPaths.TryAdd(hash, completed.DownloadedPath!);
                     await UpsertHashAsync(connection, hash, completed.DownloadedPath!, cancellationToken);
                     indexedPaths.Add(completed.DownloadedPath!);
                 }
-                catch (IOException) { }
-                catch (UnauthorizedAccessException) { }
             }
             _initialized = true;
         }
@@ -531,30 +540,44 @@ public sealed class GalleryDownloadQueue
                 }
 
                 var path = downloadResult.Value!;
-                var hash = await ComputeSha256Async(path, cancellationToken);
-                string? duplicateOfPath;
-                await _gate.WaitAsync(cancellationToken);
-                try
-                {
-                    duplicateOfPath = _contentHashPaths.TryGetValue(hash, out existingPath) &&
-                        !string.Equals(existingPath, path, StringComparison.OrdinalIgnoreCase) &&
-                        (File.Exists(existingPath) || Directory.Exists(existingPath))
-                            ? existingPath
-                            : null;
-                    if (duplicateOfPath is null)
-                        _contentHashPaths[hash] = path;
-                }
-                finally { _gate.Release(); }
+                var hashResult = await _fileHashService.ComputeSha256Async(path, cancellationToken);
+                var hash = hashResult.IsSuccess ? hashResult.Value : null;
+                string? duplicateOfPath = null;
 
+                if (hash is not null)
+                {
+                    await _gate.WaitAsync(cancellationToken);
+                    try
+                    {
+                        duplicateOfPath = _contentHashPaths.TryGetValue(hash, out existingPath) &&
+                            !string.Equals(existingPath, path, StringComparison.OrdinalIgnoreCase) &&
+                            (File.Exists(existingPath) || Directory.Exists(existingPath))
+                                ? existingPath
+                                : null;
+                        if (duplicateOfPath is null)
+                            _contentHashPaths[hash] = path;
+                    }
+                    finally { _gate.Release(); }
+                }
+                else
+                {
+                    _logger.LogWarning(
+                        "Downloaded file is present, but its content hash could not be calculated. Source={SourceId} PostId={PostId} ErrorCode={ErrorCode} Error={Error}",
+                        item.SourceId, item.PostId, hashResult.Error!.Code, hashResult.Error.Message);
+                }
+
+                // A local hash/read failure must not invalidate a completed network transfer.
                 // Keep both physical files. A content match is metadata, not permission
                 // to delete a newly downloaded file or an entire gallery directory.
                 var updateResult = await UpdateAsync(item, current => current with
                 {
                     Status = GalleryDownloadStatus.Completed,
                     DownloadedPath = path,
-                    Error = duplicateOfPath is null
-                        ? null
-                        : $"Duplicate content of {Path.GetFileName(duplicateOfPath)}; both files were retained."
+                    Error = hash is null
+                        ? $"Downloaded; local integrity check failed: {hashResult.Error!.Message}"
+                        : duplicateOfPath is null
+                            ? null
+                            : $"Duplicate content of {Path.GetFileName(duplicateOfPath)}; both files were retained."
                 }, cancellationToken);
                 if (updateResult.IsFailure)
                 {
@@ -564,18 +587,23 @@ public sealed class GalleryDownloadQueue
                     return;
                 }
 
-                var hashResult = await PersistHashAsync(hash, _contentHashPaths[hash], cancellationToken);
-                if (hashResult.IsFailure)
+                if (hash is not null)
                 {
-                    _logger.LogWarning(
-                        "Could not persist gallery content hash; it will be rebuilt during queue recovery. Source={SourceId} PostId={PostId} ErrorCode={ErrorCode} Error={Error}",
-                        item.SourceId, item.PostId, hashResult.Error!.Code, hashResult.Error.Message);
-                }
+                    var hashPersistenceResult = await PersistHashAsync(
+                        hash, _contentHashPaths[hash], cancellationToken);
+                    if (hashPersistenceResult.IsFailure)
+                    {
+                        _logger.LogWarning(
+                            "Could not persist gallery content hash; it will be rebuilt during queue recovery. Source={SourceId} PostId={PostId} ErrorCode={ErrorCode} Error={Error}",
+                            item.SourceId, item.PostId,
+                            hashPersistenceResult.Error!.Code, hashPersistenceResult.Error.Message);
+                    }
 
-                await RecordOutcomeSafelyAsync(item, path,
-                    GalleryFileNaming.IsSampleFile(path)
-                        ? GalleryDownloadOutcomeStatus.Reduced
-                        : GalleryDownloadOutcomeStatus.Success, null, cancellationToken);
+                    await RecordOutcomeSafelyAsync(item, path,
+                        GalleryFileNaming.IsSampleFile(path)
+                            ? GalleryDownloadOutcomeStatus.Reduced
+                            : GalleryDownloadOutcomeStatus.Success, null, cancellationToken);
+                }
                 progress?.Report(new GalleryDownloadProgress(item.Post.FileSize ?? 0,
                     item.Post.FileSize, 0, item.SourceId, item.PostId, true));
             }
@@ -956,31 +984,4 @@ public sealed class GalleryDownloadQueue
         command.Parameters.AddWithValue("$added", item.AddedAtUtc.ToUnixTimeMilliseconds());
     }
 
-    private static async Task<string> ComputeSha256Async(string path, CancellationToken cancellationToken)
-    {
-        if (Directory.Exists(path))
-        {
-            using var aggregate = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-            foreach (var file in Directory.EnumerateFiles(path, "*", SearchOption.AllDirectories)
-                         .OrderBy(x => Path.GetRelativePath(path, x), StringComparer.Ordinal))
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-                var relativePath = Encoding.UTF8.GetBytes(Path.GetRelativePath(path, file));
-                aggregate.AppendData(relativePath);
-                aggregate.AppendData(new byte[] { 0 });
-                await using var fileStream = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read,
-                    128 * 1024, FileOptions.Asynchronous | FileOptions.SequentialScan);
-                var buffer = new byte[128 * 1024];
-                int read;
-                while ((read = await fileStream.ReadAsync(buffer, cancellationToken)) > 0)
-                    aggregate.AppendData(buffer.AsSpan(0, read));
-            }
-            return Convert.ToHexString(aggregate.GetHashAndReset());
-        }
-
-        await using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read,
-            128 * 1024, FileOptions.Asynchronous | FileOptions.SequentialScan);
-        var hash = await SHA256.HashDataAsync(stream, cancellationToken);
-        return Convert.ToHexString(hash);
-    }
 }
