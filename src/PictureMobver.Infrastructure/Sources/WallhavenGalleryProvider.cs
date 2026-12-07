@@ -294,7 +294,7 @@ public sealed class WallhavenGalleryProvider : IResumableGalleryDownloadProvider
             "image/webp" => ".webp",
             "image/gif" => ".gif",
             "image/avif" => ".avif",
-            _ => Path.GetExtension(new Uri(fileUrl).AbsolutePath)
+            _ => Path.GetExtension(new Uri(fileUrl!, UriKind.Absolute).AbsolutePath)
         };
         if (string.IsNullOrWhiteSpace(extension))
             extension = ".img";
