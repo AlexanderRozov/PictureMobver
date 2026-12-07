@@ -9,6 +9,7 @@ using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using PictureMobver.App.Composition;
+using PictureMobver.App.Configuration;
 using PictureMobver.App.Features.Duplicates;
 using PictureMobver.App.Features.Retouch.Views;
 using PictureMobver.Application.Catalog;
@@ -61,6 +62,7 @@ public sealed partial class MainWindow : Window
     private bool _sortInProgress;
     private readonly XWebViewGalleryProvider _xProvider = new();
     private readonly DesktopComposition _desktopComposition;
+    private readonly GalleryProviderSettingsStore _providerSettingsStore = new();
     private bool _updatingUiScale;
     private readonly HashSet<string> _selectedGallerySourceIds = new(StringComparer.OrdinalIgnoreCase) { "danbooru" };
     private readonly GallerySourceProviderRegistry _galleryProviders;
@@ -116,7 +118,8 @@ public sealed partial class MainWindow : Window
             Hide();
         };
         _catalog = new StreamImageCatalog(new ImageSourceProviderRegistry([_sourceProvider]));
-        _desktopComposition = DesktopComposition.Create(_xProvider);
+        var providerSettings = _providerSettingsStore.Load();
+        _desktopComposition = DesktopComposition.Create(_xProvider, providerSettings.PixivSessionId, providerSettings.ZerochanUserName);
         _galleryProviders = _desktopComposition.GalleryProviders;
         var sourceOptions = _galleryProviders.Providers
             .Select(provider => new GallerySourceOption(provider.SourceId, provider.DisplayName))

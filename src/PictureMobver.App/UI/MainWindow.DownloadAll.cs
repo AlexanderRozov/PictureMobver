@@ -194,6 +194,30 @@ public sealed partial class MainWindow
             FontSize = 10
         });
 
+        content.Children.Add(new TextBlock { Text = "PIXIV ACCOUNT", FontSize = 15, FontWeight = Avalonia.Media.FontWeight.Bold, Margin = new Avalonia.Thickness(0, 10, 0, 0) });
+        content.Children.Add(new TextBlock
+        {
+            Text = "Optional PHPSESSID enables account-gated Pixiv results. It is encrypted with Windows DPAPI for the current Windows user and is never written to logs. Leave it blank to keep the saved session.",
+            TextWrapping = Avalonia.Media.TextWrapping.Wrap,
+            Foreground = new Avalonia.Media.SolidColorBrush(Avalonia.Media.Color.Parse("#AAB0BC")),
+            FontSize = 10
+        });
+        var pixivSession = new TextBox { Watermark = _providerSettingsStore.Current.PixivSessionId is null ? "PHPSESSID (optional)" : "Session configured · leave blank to keep", PasswordChar = '●', MinHeight = 36 };
+        var clearPixivSession = new CheckBox { Content = "Clear saved Pixiv session" };
+        content.Children.Add(pixivSession);
+        content.Children.Add(clearPixivSession);
+
+        content.Children.Add(new TextBlock { Text = "ZEROCHAN API IDENTITY", FontSize = 15, FontWeight = Avalonia.Media.FontWeight.Bold, Margin = new Avalonia.Thickness(0, 8, 0, 0) });
+        content.Children.Add(new TextBlock
+        {
+            Text = "Zerochan asks API clients to identify the project and the user in the User-Agent.",
+            TextWrapping = Avalonia.Media.TextWrapping.Wrap,
+            Foreground = new Avalonia.Media.SolidColorBrush(Avalonia.Media.Color.Parse("#AAB0BC")),
+            FontSize = 10
+        });
+        var zerochanUserName = new TextBox { Text = _providerSettingsStore.Current.ZerochanUserName, Watermark = "Zerochan username", MinHeight = 36 };
+        content.Children.Add(zerochanUserName);
+
         content.Children.Add(new TextBlock { Text = "DOWNLOAD EXTENSIONS", FontSize = 15, FontWeight = Avalonia.Media.FontWeight.Bold, Margin = new Avalonia.Thickness(0, 10, 0, 0) });
         content.Children.Add(new TextBlock { Text = "Download is enabled only for checked extensions. Ignore takes priority if both are checked.", FontSize = 10, Foreground = new Avalonia.Media.SolidColorBrush(Avalonia.Media.Color.Parse("#9299A6")), TextWrapping = Avalonia.Media.TextWrapping.Wrap });
         var extensionRows = new List<(string Extension, CheckBox Download, CheckBox Ignore)>();
@@ -255,15 +279,32 @@ public sealed partial class MainWindow
         dialog.Content = content;
 
         if (!await dialog.ShowDialog<bool>(this)) return;
+        var pixivSessionValue = clearPixivSession.IsChecked == true
+            ? null
+            : string.IsNullOrWhiteSpace(pixivSession.Text)
+                ? _providerSettingsStore.Current.PixivSessionId
+                : pixivSession.Text.Trim();
+        var zerochanNameValue = string.IsNullOrWhiteSpace(zerochanUserName.Text) ? "PictureMobver" : zerochanUserName.Text.Trim();
+        try
+        {
+            _providerSettingsStore.Save(pixivSessionValue, zerochanNameValue);
+            _desktopComposition.PixivProvider.SetSessionId(pixivSessionValue);
+            _desktopComposition.ZerochanProvider.SetUserName(zerochanNameValue);
+        }
+        catch (Exception ex) when (ex is ArgumentException or IOException or UnauthorizedAccessException or
+                                   System.Security.Cryptography.CryptographicException or PlatformNotSupportedException)
+        {
+            GalleryStatusLabel.Text = $"Provider settings were not saved: {ex.Message}";
+            return;
+        }
+
         _downloadAllSettings.Rule34ApiKey = string.IsNullOrWhiteSpace(apiKey.Text) ? null : apiKey.Text.Trim();
         _downloadAllSettings.Rule34UserId = string.IsNullOrWhiteSpace(userId.Text) ? null : userId.Text.Trim();
         _downloadAllSettings.DownloadExtensions = extensionRows.Where(row => row.Download.IsChecked == true).Select(row => row.Extension).ToList();
         _downloadAllSettings.IgnoredExtensions = extensionRows.Where(row => row.Ignore.IsChecked == true).Select(row => row.Extension).ToList();
         _desktopComposition.Rule34Provider.SetCredentials(_downloadAllSettings.Rule34ApiKey, _downloadAllSettings.Rule34UserId);
         SaveDownloadAllSettings();
-        GalleryStatusLabel.Text = _desktopComposition.Rule34Provider.HasCredentials
-            ? "Rule34 API credentials saved"
-            : "Rule34 credentials cleared · Rule34 search is disabled until credentials are entered";
+        GalleryStatusLabel.Text = "Pixiv and Zerochan settings saved; provider configuration updated.";
     }
 
     private GalleryDownloadAllSession CaptureDownloadAllSession(bool active) => new()
