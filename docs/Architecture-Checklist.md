@@ -110,6 +110,7 @@ Audit evidence: project files, Core abstractions, `FileSortService.cs`, `ImageCa
 ## Change log
 
 | Date | Change | Commit |
+| 2026-12-08 | Completed recursive source-tree declaration audit (168 C# files); split the final Result/Error/progress contract files so each declaration has its own file | pending |
 | 2026-12-08 | Follow-up audit removed remaining nested Danbooru stream and viewer-cache entry types; normalized extracted BK-tree type formatting | pending |
 | 2026-12-08 | Split the remaining integration-test live attribute into its own file; continued one-type-per-file audit across tests | pending |
 | 2026-12-08 | Extracted nested test providers, stream fakes, HTTP handlers and live-test attributes into standalone test files; test classes now contain only test cases | pending |
