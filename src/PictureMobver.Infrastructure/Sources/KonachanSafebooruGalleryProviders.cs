@@ -108,7 +108,7 @@ public abstract class SimpleBooruGalleryProviderBase : BooruGalleryProviderBase
         }
 
         if (root.ValueKind == JsonValueKind.Object &&
-            root.TryGetProperty("post", out posts) &&
+            (root.TryGetProperty("post", out posts) || root.TryGetProperty("tag", out posts)) &&
             posts.ValueKind == JsonValueKind.Array)
             return true;
 
@@ -187,7 +187,11 @@ public sealed class SafebooruGalleryProvider : SimpleBooruGalleryProviderBase
         // Safebooru's DAPI pid is zero-based, unlike the page number exposed by the application.
         var pid = page - 1;
         var url = $"index.php?page=dapi&s=post&q=index&json=1&limit={limit}&pid={pid}&tags={BuildTagQuery(request.Tags ?? string.Empty)}";
-        using var document = await GetJsonAsync(url, cancellationToken);
+        var json = await GetTextAsync(url, cancellationToken);
+        if (string.IsNullOrWhiteSpace(json))
+            return new GallerySearchPage([], page, false);
+
+        using var document = JsonDocument.Parse(json);
         var root = document.RootElement;
 
         if (root.ValueKind == JsonValueKind.Object &&
@@ -198,16 +202,8 @@ public sealed class SafebooruGalleryProvider : SimpleBooruGalleryProviderBase
             throw new InvalidDataException(message);
         }
 
-        if (root.ValueKind == JsonValueKind.String && string.IsNullOrWhiteSpace(root.GetString()))
-            return new GallerySearchPage([], page, false);
-
         if (!TryGetArray(root, out var posts))
-        {
-            // The DAPI may return an empty response for an empty page.
-            if (root.ValueKind == JsonValueKind.Null || root.ValueKind == JsonValueKind.Undefined)
-                return new GallerySearchPage([], page, false);
             throw new InvalidDataException("Safebooru returned an unexpected DAPI post list response.");
-        }
 
         var rawCount = posts.GetArrayLength();
         var results = posts.EnumerateArray()
@@ -227,7 +223,10 @@ public sealed class SafebooruGalleryProvider : SimpleBooruGalleryProviderBase
 
         var pattern = Uri.EscapeDataString(prefix.Trim() + "%");
         var url = $"index.php?page=dapi&s=tag&q=index&json=1&limit=12&name_pattern={pattern}&orderby=count&order=DESC";
-        using var document = await GetJsonAsync(url, cancellationToken);
+        var json = await GetTextAsync(url, cancellationToken);
+        if (string.IsNullOrWhiteSpace(json))
+            return [];
+        using var document = JsonDocument.Parse(json);
         if (!TryGetArray(document.RootElement, out var tags))
             return [];
 

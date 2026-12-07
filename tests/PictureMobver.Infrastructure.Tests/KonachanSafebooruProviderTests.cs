@@ -152,6 +152,21 @@ public sealed class KonachanSafebooruProviderTests
             provider.OpenReadAsync(new Uri("https://attacker.example/image.jpg")));
     }
 
+    [Fact]
+    public async Task Safebooru_TreatsAnEmptyDapiBodyAsAnEmptyPage()
+    {
+        using var client = new HttpClient(new StubHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent(string.Empty, Encoding.UTF8, "application/json")
+        }));
+        using var provider = new SafebooruGalleryProvider(client);
+
+        var page = await provider.SearchAsync(new GallerySearchRequest("no_such_tag"));
+
+        Assert.Empty(page.Posts);
+        Assert.False(page.HasMore);
+    }
+
     private static HttpResponseMessage JsonResponse(string json) =>
         new(HttpStatusCode.OK)
         {
