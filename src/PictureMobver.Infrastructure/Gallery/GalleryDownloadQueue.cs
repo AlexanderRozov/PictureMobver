@@ -148,6 +148,10 @@ public sealed class GalleryDownloadQueue
         try
         {
             if (_initialized) return OperationResult.Success();
+            var databaseDirectory = Path.GetDirectoryName(_databasePath);
+            if (!string.IsNullOrWhiteSpace(databaseDirectory))
+                Directory.CreateDirectory(databaseDirectory);
+
             var snapshotResult = await _persistence.LoadSnapshotAsync(cancellationToken);
             if (snapshotResult.IsFailure)
                 return OperationResult.Failure(snapshotResult.Error!);

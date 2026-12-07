@@ -120,7 +120,7 @@ Audit evidence: project files, Core abstractions, `FileSortService.cs`, `ImageCa
 ## Change log
 
 | Date | Change | Commit |
-| 2026-12-08 | Isolated SQLite queue initialization and recovery snapshot loading behind the persistence adapter; separated legacy JSON/file checks from database operations and added typed startup failure coverage | pending |
+| 2026-12-08 | Isolated SQLite queue initialization and recovery snapshot loading behind the persistence adapter; separated legacy JSON/file checks from database operations and added typed startup failure coverage | `238a443de7ba5c3835e0c575094e595414e2f17f` |
 | 2026-12-08 | Migrated gallery queue UI actions to typed Result methods and display storage errors instead of allowing SQLite exceptions to escape UI handlers | `59ec77991676bc6012ca42661488dcf2674cb3d5` |
 | 2026-12-08 | Added typed queue mutation entry points and deferred in-memory enqueue/remove/order changes until SQLite persistence succeeds; legacy methods remain for compatibility | `6281c956e02dfe3275a4100e8639f132fed8b896` |
 | 2026-12-08 | Isolated queue SHA-256 hashing behind a typed storage result; preserve successfully downloaded files when local hashing fails; added no-retry tests for hash and provider storage failures | `e3a015fbf54deb5938201dfdca02c221b9ce60b9`, `dac2b4fcb6134b710c3ee7c5042fe157a55405d5` |
