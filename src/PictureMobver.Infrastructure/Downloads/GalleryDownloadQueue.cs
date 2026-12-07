@@ -39,7 +39,7 @@ public sealed class GalleryDownloadQueue
 {
     private readonly string _databasePath;
     private readonly string? _legacyJsonPath;
-    private readonly GalleryDownloadOutcomeJournal _outcomeJournal;
+    private readonly GalleryDownloadOutcomeJournal _outcomeJournal;\n    private static readonly GalleryDownloadProviderAdapter ProviderAdapter = new();
     private readonly string _connectionString;
     private readonly ILogger<GalleryDownloadQueue> _logger = PictureMobverLogging.CreateLogger<GalleryDownloadQueue>();
     private readonly SemaphoreSlim _gate = new(1, 1);
@@ -664,40 +664,30 @@ public sealed class GalleryDownloadQueue
         {
             await using var lease = await controller.AcquireAsync(cancellationToken);
             await using var globalLease = await _globalDownloadController.AcquireAsync(cancellationToken);
-            try
+            var downloadAttempt = await ProviderAdapter.DownloadAsync(
+                provider, item.Post, item.DestinationDirectory, progress, cancellationToken);
+            if (downloadAttempt.Result.IsSuccess)
             {
-                var path = provider is IResumableGalleryDownloadProvider resumableProvider &&
-                           resumableProvider.SupportsResumableTransfer
-                    ? await resumableProvider.DownloadResumableAsync(item.Post, item.DestinationDirectory, progress, cancellationToken)
-                    : provider is IGalleryProgressSourceProvider progressProvider
-                        ? await progressProvider.DownloadWithProgressAsync(item.Post, item.DestinationDirectory, progress, cancellationToken)
-                        : await provider.DownloadAsync(item.Post, item.DestinationDirectory, cancellationToken);
                 controller.ReportSuccess();
-                return Result<string>.Success(path);
+                return downloadAttempt.Result;
             }
-            catch (OperationCanceledException)
-            {
-                throw;
-            }
-            catch (Exception ex)
-            {
-                var failure = DownloadFailureClassifier.Classify(ex, DownloadFailureStage.Transport);
-                if (!failure.IsRetryable || attempt == maxAttempts)
-                {
-                    if (failure.IsRetryable)
-                        controller.ReportFailure(failure.Category == DownloadFailureCategory.RateLimited);
-                    return Result<string>.Failure(failure.ToError());
-                }
 
-                controller.ReportFailure(failure.Category == DownloadFailureCategory.RateLimited);
-                // Release both concurrency slots while waiting for the shared retry policy.
-                await globalLease.DisposeAsync();
-                await lease.DisposeAsync();
-                var fallbackDelay = GetRetryDelay(attempt, ex is HttpRequestException http ? http.StatusCode : null);
-                var delay = failure.GetRetryDelay(fallbackDelay, DateTimeOffset.UtcNow);
-                if (delay > TimeSpan.Zero)
-                    await Task.Delay(delay, cancellationToken);
+            var failure = downloadAttempt.FailureInfo!;
+            if (!failure.IsRetryable || attempt == maxAttempts)
+            {
+                if (failure.IsRetryable)
+                    controller.ReportFailure(failure.Category == DownloadFailureCategory.RateLimited);
+                return downloadAttempt.Result;
             }
+
+            controller.ReportFailure(failure.Category == DownloadFailureCategory.RateLimited);
+            // Release both concurrency slots while waiting for the shared retry policy.
+            await globalLease.DisposeAsync();
+            await lease.DisposeAsync();
+            var fallbackDelay = GetRetryDelay(attempt, null);
+            var delay = failure.GetRetryDelay(fallbackDelay, DateTimeOffset.UtcNow);
+            if (delay > TimeSpan.Zero)
+                await Task.Delay(delay, cancellationToken);
         }
 
         return Result<string>.Failure(Error.Transient("download.retry_exhausted", "Download retry loop exited without a result."));

@@ -12,7 +12,7 @@ Status legend: [x] verified complete, [~] partially implemented / audit incomple
 |---|---|---|
 | 1 | Architecture audit and Result foundation | [~] Result primitives and failure mapping exist; queue/provider contract migration remains |
 | 2 | Core / Infrastructure boundary cleanup | [x] File sorting moved behind a Core contract; Core source audit found no concrete filesystem, HTTP, SQLite or imaging adapters |
-| 3 | Result integration in download workflows | [~] Sequential downloader and queue retry boundary return typed Application errors; provider contracts still throw and broader queue/storage Result migration remains |
+| 3 | Result integration in download workflows | [~] Legacy provider exceptions are isolated by a typed Infrastructure adapter; retry metadata and cancellation are preserved; provider contracts and queue/storage failures remain to migrate |
 | 4 | Application use cases and MainWindow orchestration | [ ] Pending |
 | 5 | CancellationToken coverage | [~] Some contracts already support cancellation; systematic audit pending |
 | 6 | MVVM, naming and immutable models | [ ] Pending |
