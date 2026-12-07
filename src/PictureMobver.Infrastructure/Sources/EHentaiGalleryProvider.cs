@@ -23,40 +23,75 @@ public sealed class EHentaiGalleryProvider(HttpClient? client = null)
     private readonly SemaphoreSlim _viewerCacheGate = new(1, 1);
     private readonly SemaphoreSlim _requestGate = new(1, 1);
     private long _lastRequestTimestamp;
-    private static readonly SemaphoreSlim DiagnosticLogGate = new(1, 1);
+    private static readonly object DiagnosticLogSync = new();
     private static readonly string DiagnosticLogPath = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
         "PictureMobver", "logs", "e-hentai-diagnostics.jsonl");
+    private static readonly string FallbackDiagnosticLogPath = Path.Combine(
+        AppContext.BaseDirectory, "logs", "e-hentai-diagnostics.jsonl");
+
+    static EHentaiGalleryProvider()
+    {
+        Trace("diagnostics.initialized", new
+        {
+            primaryLogPath = DiagnosticLogPath,
+            fallbackLogPath = FallbackDiagnosticLogPath,
+            processId = Environment.ProcessId
+        });
+    }
 
     private static void Trace(string stage, object? data = null)
     {
-        _ = WriteDiagnosticAsync(stage, data);
-    }
-
-    private static async Task WriteDiagnosticAsync(string stage, object? data)
-    {
-        try
+        var line = JsonSerializer.Serialize(new
         {
-            await DiagnosticLogGate.WaitAsync();
+            timestampUtc = DateTimeOffset.UtcNow,
+            processId = Environment.ProcessId,
+            stage,
+            data
+        }) + Environment.NewLine;
+
+        lock (DiagnosticLogSync)
+        {
             try
             {
-                var directory = Path.GetDirectoryName(DiagnosticLogPath)!;
-                Directory.CreateDirectory(directory);
-                var line = JsonSerializer.Serialize(new
-                {
-                    timestampUtc = DateTimeOffset.UtcNow,
-                    processId = Environment.ProcessId,
-                    stage,
-                    data
-                });
-                await File.AppendAllTextAsync(DiagnosticLogPath, line + Environment.NewLine);
+                AppendDiagnosticLine(DiagnosticLogPath, line);
+                return;
             }
-            finally { DiagnosticLogGate.Release(); }
+            catch (Exception primaryError)
+            {
+                try
+                {
+                    var fallbackLine = JsonSerializer.Serialize(new
+                    {
+                        timestampUtc = DateTimeOffset.UtcNow,
+                        processId = Environment.ProcessId,
+                        stage = "diagnostics.primary_write_failed",
+                        data = new
+                        {
+                            requestedStage = stage,
+                            primaryPath = DiagnosticLogPath,
+                            exception = primaryError.GetType().FullName,
+                            message = primaryError.Message
+                        }
+                    }) + Environment.NewLine;
+                    AppendDiagnosticLine(FallbackDiagnosticLogPath, fallbackLine);
+                    AppendDiagnosticLine(FallbackDiagnosticLogPath, line);
+                }
+                catch
+                {
+                    System.Diagnostics.Trace.WriteLine(
+                        $"E-Hentai diagnostics write failed for '{stage}': {primaryError}");
+                }
+            }
         }
-        catch
-        {
-            // Diagnostics must never break gallery browsing or downloads.
-        }
+    }
+
+    private static void AppendDiagnosticLine(string path, string line)
+    {
+        var directory = Path.GetDirectoryName(path);
+        if (!string.IsNullOrWhiteSpace(directory))
+            Directory.CreateDirectory(directory);
+        File.AppendAllText(path, line);
     }
 
     protected override void OnHttpRequestStarting(HttpRequestMessage request) =>
