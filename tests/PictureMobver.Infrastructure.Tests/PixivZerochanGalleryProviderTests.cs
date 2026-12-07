@@ -11,11 +11,9 @@ public sealed class PixivZerochanGalleryProviderTests
     public async Task Pixiv_SearchAsync_MapsArtworkAndUsesSafeSearchByDefault()
     {
         string? requestUrl = null;
-        string? requestUserAgent = null;
         using var client = new HttpClient(new StubHandler(request =>
         {
             requestUrl = request.RequestUri!.ToString();
-            requestUserAgent = string.Join(" ", request.Headers.UserAgent);
             return JsonResponse("""
                 {"error":false,"body":{"illustManga":{"data":[
                   {"id":"123","title":"Artwork","userName":"Artist","url":"https://i.pximg.net/c/250x250_80_a2/img-master/img/2025/01/01/00/00/00/123_p0_master1200.jpg","width":1200,"height":1600,"tags":{"tags":[{"tag":"original"}]}}
@@ -77,9 +75,11 @@ public sealed class PixivZerochanGalleryProviderTests
     public async Task Zerochan_SearchAsyncMapsOriginalAndMetadata()
     {
         string? requestUrl = null;
+        string? requestUserAgent = null;
         using var client = new HttpClient(new StubHandler(request =>
         {
             requestUrl = request.RequestUri!.ToString();
+            requestUserAgent = string.Join(" ", request.Headers.UserAgent);
             return JsonResponse("""
                 {"items":[
                   {"id":42,"url":"https://static.zerochan.net/Character.600.123456.jpg","full":"https://static.zerochan.net/Character.full.123456.jpg","width":1920,"height":1080,"size":12345,"tags":[{"name":"Character"},{"name":"Series"}]}

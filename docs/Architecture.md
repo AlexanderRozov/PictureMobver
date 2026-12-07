@@ -142,13 +142,13 @@ Both providers are independent Infrastructure adapters and do not inherit the Bo
 - Defaults to safe search. An optional PHPSESSID can be injected for account-gated AJAX requests; the cookie is never forwarded to the image CDN.
 - Resolves original page URLs lazily through the illustration pages endpoint and exposes multi-page works through the viewer contract.
 - Sends the Pixiv site Referer for CDN media and validates HTTPS URLs on i.pximg.net.
-- The web AJAX API is reverse-engineered, not a stable official public API. Keep parsing isolated and fixture-tested. Session settings UI and secure credential persistence remain follow-up work.
+- The web AJAX API is reverse-engineered, not a stable official public API. Keep parsing isolated and fixture-tested. The desktop settings dialog accepts an optional PHPSESSID; it is stored separately as a Windows DPAPI-protected value scoped to the current user. The cookie is attached only to Pixiv AJAX requests, never image CDN requests or logs.
 
 **Zerochan**
 - Uses the read-only JSON endpoints, maps original and preview URLs separately, and supports pagination and documented tag/sort/time/dimension/color filters.
 - Sends an identifying User-Agent and throttles search requests below the documented 60 requests/minute limit.
 - Validates HTTPS media URLs on Zerochan domains and sends the site Referer for media.
-- The API documentation asks clients to include the project name and Zerochan username in User-Agent. The current composition uses the application identity; configurable account name remains follow-up work.
+- The API documentation asks clients to include the project name and Zerochan username in User-Agent. The desktop settings dialog exposes the Zerochan username and applies it to search and media request User-Agent headers.
 
 ### Wallhaven provider: first non-Booru adapter
 
@@ -248,7 +248,7 @@ Status is tracked here so the architecture document remains the source of truth 
 | 5. Application use cases | Search page use case implemented; queue/viewer extraction pending | Provider lookup, transient HTTP retry policy and Retry-After handling live in Application. Desktop delegates page searches through composition. Gallery-wide aggregation, thumbnail scheduling, queue and viewer orchestration remain in the UI. |
 | 6. Shared progress and persistence | In progress elsewhere | Existing SQLite queue/outcome journal and transfer services remain the foundation; a unified cross-host operation event model is not implemented. |
 | 7. Web host proof | Not started | No ASP.NET Core host or web client has been added. |
-| 8. Additional providers | Pixiv and Zerochan implemented; CI pending | Independent adapters, composition registration and fake-HTTP tests added. No other candidates added. |
+| 8. Additional providers | Pixiv and Zerochan implemented; settings wired; CI pending | Pixiv session is DPAPI-protected on Windows and scoped to AJAX requests; Zerochan username is configurable. No other candidates added. |
 
 Implementation commits are kept focused on `feature/reliable-download-pipeline`. CI status must be checked against the latest branch HEAD before declaring the Wallhaven slice complete.
 
