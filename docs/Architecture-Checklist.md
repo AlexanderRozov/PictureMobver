@@ -110,6 +110,7 @@ Audit evidence: project files, Core abstractions, `FileSortService.cs`, `ImageCa
 ## Change log
 
 | Date | Change | Commit |
+| 2026-12-08 | Moved resumable-transfer checkpoint model and JSON source-generation context into their own files | pending |
 | 2026-12-08 | Extracted Wallhaven query parser and response-owning stream into separate top-level files | pending |
 | 2026-12-08 | Extracted Pixiv, Zerochan and X WebView response-owning stream wrappers into separate top-level types | pending |
 | 2026-12-08 | Split the download outcome journal status enum and immutable outcome record into their own files | pending |
