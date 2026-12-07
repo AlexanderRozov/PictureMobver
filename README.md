@@ -33,6 +33,7 @@ Current gallery providers:
 - yande.re
 - Rule34
 - E-Hentai
+- Wallhaven
 
 The Gallery Browser includes:
 

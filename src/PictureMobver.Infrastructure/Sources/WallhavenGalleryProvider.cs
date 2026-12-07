@@ -6,8 +6,9 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Net;
 using System.Net.Http.Headers;
-using System.Text;
 using System.Text.Json;
+using Microsoft.Extensions.Logging;
+using PictureMobver.Infrastructure.Diagnostics;
 
 namespace PictureMobver.Infrastructure.Sources;
 
@@ -20,6 +21,7 @@ public sealed class WallhavenGalleryProvider : IResumableGalleryDownloadProvider
         new(StringComparer.OrdinalIgnoreCase) { "1d", "3d", "1w", "1M", "3M", "6M", "1y" };
 
     private readonly HttpClient _httpClient;
+    private readonly ILogger<WallhavenGalleryProvider> _logger = PictureMobverLogging.CreateLogger<WallhavenGalleryProvider>();
     private readonly bool _ownsClient;
     private readonly Uri _baseUri;
     private readonly string? _apiKey;
@@ -72,6 +74,7 @@ public sealed class WallhavenGalleryProvider : IResumableGalleryDownloadProvider
                 "Wallhaven requires an API key for sketchy/NSFW searches. Configure a key before changing the purity filter.");
 
         var query = BuildSearchQuery(parsed, pageNumber);
+        _logger.LogDebug("Wallhaven search started. Page={Page} QueryLength={QueryLength}", pageNumber, parsed.SearchText.Length);
         using var message = new HttpRequestMessage(HttpMethod.Get, new Uri(_baseUri, "api/v1/search?" + query));
         AddApiKey(message);
 
@@ -79,7 +82,10 @@ public sealed class WallhavenGalleryProvider : IResumableGalleryDownloadProvider
         using var response = await _httpClient.SendAsync(
             message, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
         if (response.StatusCode == HttpStatusCode.TooManyRequests)
+        {
+            _logger.LogWarning("Wallhaven API rate limit reached. RetryAfter={RetryAfter}", response.Headers.RetryAfter?.Delta);
             throw CreateHttpException("Wallhaven API rate limit reached.", response);
+        }
         if (response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
             throw new InvalidOperationException(
                 "Wallhaven rejected the request. Check the API key and the account's allowed content settings.");
@@ -105,6 +111,7 @@ public sealed class WallhavenGalleryProvider : IResumableGalleryDownloadProvider
         var currentPage = ReadInt(meta, "current_page") ?? pageNumber;
         var lastPage = ReadInt(meta, "last_page");
         var total = ReadLong(meta, "total");
+        _logger.LogDebug("Wallhaven search completed. Page={Page} Items={ItemCount} Total={Total}", currentPage, posts.Count, total);
         return new GallerySearchPage(
             posts,
             currentPage,
