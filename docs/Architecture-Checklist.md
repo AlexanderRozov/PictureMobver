@@ -110,6 +110,7 @@ Audit evidence: project files, Core abstractions, `FileSortService.cs`, `ImageCa
 ## Change log
 
 | Date | Change | Commit |
+| 2026-12-08 | Extracted EHentai, Wallhaven and gallery HTTP pipeline test doubles into separate top-level test files | pending |
 | 2026-12-08 | Moved five GalleryBrowserTests fake providers/HTTP handler out of the test class into individually named files | pending |
 | 2026-12-08 | Extracted the compression result row model from the Avalonia view into its own file | pending |
 | 2026-12-08 | Moved resumable-transfer checkpoint model and JSON source-generation context into their own files | pending |

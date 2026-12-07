@@ -12,7 +12,7 @@ public sealed class EHentaiGalleryProviderTests
     {
         var requested = new List<string>();
         var requestsWithHeaders = 0;
-        using var client = new HttpClient(new StubHandler(request =>
+        using var client = new HttpClient(new EHentaiTestHttpMessageHandler(request =>
         {
             var url = request.RequestUri!;
             requested.Add(url.AbsoluteUri);
@@ -43,7 +43,7 @@ public sealed class EHentaiGalleryProviderTests
     public async Task Search_concurrent_page_requests_reuse_cached_cursor_pages()
     {
         var requested = new System.Collections.Concurrent.ConcurrentBag<string>();
-        using var client = new HttpClient(new StubHandler(request =>
+        using var client = new HttpClient(new EHentaiTestHttpMessageHandler(request =>
         {
             var uri = request.RequestUri!;
             requested.Add(uri.AbsoluteUri);
@@ -76,7 +76,7 @@ public sealed class EHentaiGalleryProviderTests
     [Fact]
     public async Task Search_rejects_509_bandwidth_placeholder_page()
     {
-        using var client = new HttpClient(new StubHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)
+        using var client = new HttpClient(new EHentaiTestHttpMessageHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)
         {
             Content = new StringContent("<html>509 Bandwidth Limit Exceeded</html>", Encoding.UTF8, "text/html")
         }));
@@ -91,7 +91,7 @@ public sealed class EHentaiGalleryProviderTests
     [Fact]
     public async Task Search_does_not_use_gallery_html_url_as_thumbnail_when_preview_is_missing()
     {
-        using var client = new HttpClient(new StubHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)
+        using var client = new HttpClient(new EHentaiTestHttpMessageHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)
         {
             Content = new StringContent(
                 "<table><tr><td><a href=\"/g/4382802/e1d0c1e052/\"><div class=\"glink\">Fixture Gallery</div></a></td></tr></table>",
@@ -111,7 +111,7 @@ public sealed class EHentaiGalleryProviderTests
     {
         var requested = new List<string>();
         var galleryUrl = "https://e-hentai.org/g/3852941/d37144fb96/";
-        using var client = new HttpClient(new StubHandler(request =>
+        using var client = new HttpClient(new EHentaiTestHttpMessageHandler(request =>
         {
             var uri = request.RequestUri!;
             requested.Add(uri.AbsoluteUri);
@@ -150,7 +150,7 @@ public sealed class EHentaiGalleryProviderTests
         var root = Path.Combine(Path.GetTempPath(), "PictureMobverTests", Guid.NewGuid().ToString("N"));
         var requested = new List<string>();
         Directory.CreateDirectory(root);
-        using var client = new HttpClient(new StubHandler(request =>
+        using var client = new HttpClient(new EHentaiTestHttpMessageHandler(request =>
         {
             var uri = request.RequestUri!;
             requested.Add(uri.AbsoluteUri);
@@ -200,7 +200,7 @@ public sealed class EHentaiGalleryProviderTests
     public async Task Viewer_stops_when_gallery_pagination_repeats_a_page_instead_of_hanging()
     {
         var requestedPages = new List<string>();
-        using var client = new HttpClient(new StubHandler(request =>
+        using var client = new HttpClient(new EHentaiTestHttpMessageHandler(request =>
         {
             var uri = request.RequestUri!;
             requestedPages.Add(uri.AbsoluteUri);
@@ -233,7 +233,7 @@ public sealed class EHentaiGalleryProviderTests
     public async Task Viewer_resolves_lazy_loaded_external_image_instead_of_page_url_in_src()
     {
         var requestedImageHost = string.Empty;
-        using var client = new HttpClient(new StubHandler(request =>
+        using var client = new HttpClient(new EHentaiTestHttpMessageHandler(request =>
         {
             var uri = request.RequestUri!;
             if (uri.Host == "e-hentai.org")
@@ -272,7 +272,7 @@ public sealed class EHentaiGalleryProviderTests
         var requestedImageHost = string.Empty;
         string? imageReferer = null;
         string? imageAccept = null;
-        using var client = new HttpClient(new StubHandler(request =>
+        using var client = new HttpClient(new EHentaiTestHttpMessageHandler(request =>
         {
             var uri = request.RequestUri!;
             if (uri.Host == "e-hentai.org")
@@ -312,7 +312,7 @@ public sealed class EHentaiGalleryProviderTests
     public async Task Viewer_resolves_src_when_img_id_appears_after_src()
     {
         var requestedImageHost = string.Empty;
-        using var client = new HttpClient(new StubHandler(request =>
+        using var client = new HttpClient(new EHentaiTestHttpMessageHandler(request =>
         {
             var uri = request.RequestUri!;
             if (uri.Host == "e-hentai.org")
@@ -347,7 +347,7 @@ public sealed class EHentaiGalleryProviderTests
     public async Task Viewer_matches_rust_gallery_flow_with_single_quoted_links_and_reordered_pagination_attributes()
     {
         var requested = new List<string>();
-        using var client = new HttpClient(new StubHandler(request =>
+        using var client = new HttpClient(new EHentaiTestHttpMessageHandler(request =>
         {
             var uri = request.RequestUri!;
             requested.Add(uri.AbsoluteUri);
@@ -401,7 +401,7 @@ public sealed class EHentaiGalleryProviderTests
             File.WriteAllText(Path.Combine(destination, "e-hentai_9001.manifest.json"),
                 """{"completed":true,"expectedImages":5000,"processedImages":5000}""");
 
-            using var client = new HttpClient(new StubHandler(_ =>
+            using var client = new HttpClient(new EHentaiTestHttpMessageHandler(_ =>
                 new HttpResponseMessage(HttpStatusCode.NotFound)));
             using var provider = new EHentaiGalleryProvider(client);
             var post = new GalleryPost("e-hentai", 9001, "https://e-hentai.org/g/9001/token/",
@@ -429,7 +429,7 @@ public sealed class EHentaiGalleryProviderTests
             File.WriteAllText(Path.Combine(destination, "e-hentai_9002.manifest.json"),
                 """{"completed":true,"expectedImages":2,"processedImages":2}""");
 
-            using var client = new HttpClient(new StubHandler(_ =>
+            using var client = new HttpClient(new EHentaiTestHttpMessageHandler(_ =>
                 new HttpResponseMessage(HttpStatusCode.NotFound)));
             using var provider = new EHentaiGalleryProvider(client);
             var post = new GalleryPost("e-hentai", 9002, "https://e-hentai.org/g/9002/token/",
@@ -443,11 +443,5 @@ public sealed class EHentaiGalleryProviderTests
         }
     }
 
-    private sealed class StubHandler(Func<HttpRequestMessage, HttpResponseMessage> responseFactory)
-        : HttpMessageHandler
-    {
-        protected override Task<HttpResponseMessage> SendAsync(
-            HttpRequestMessage request, CancellationToken cancellationToken) =>
-            Task.FromResult(responseFactory(request));
-    }
+
 }
