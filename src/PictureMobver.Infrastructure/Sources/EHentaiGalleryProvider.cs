@@ -399,6 +399,7 @@ public sealed class EHentaiGalleryProvider(HttpClient? client = null)
             if (!_viewerGalleryCache.TryGetValue(key, out var cache))
             {
                 var galleryUrl = ResolveSitePage(post.FileUrl).AbsoluteUri;
+                Trace("viewer.gallery_cache.miss", new { galleryId = post.Id, galleryUrl, targetIndex });
                 var html = await GetEHtmlAsync(galleryUrl, cancellationToken);
                 var countMatch = System.Text.RegularExpressions.Regex.Match(
                     html, @">(?<count>[0-9,]+) pages?</",
@@ -414,6 +415,19 @@ public sealed class EHentaiGalleryProvider(HttpClient? client = null)
                 _viewerGalleryCache[key] = cache;
                 AppendViewerImagePages(cache, html);
                 cache.NextGalleryPageUrl = GetNextGalleryPageUrl(html);
+                Trace("viewer.gallery_cache.initialized", new
+                {
+                    galleryId = post.Id, expectedCount = cache.ExpectedCount,
+                    discoveredImagePages = cache.ImagePageUrls.Count, nextPageUrl = cache.NextGalleryPageUrl
+                });
+            }
+            else
+            {
+                Trace("viewer.gallery_cache.hit", new
+                {
+                    galleryId = post.Id, targetIndex,
+                    discoveredImagePages = cache.ImagePageUrls.Count, nextPageUrl = cache.NextGalleryPageUrl
+                });
             }
 
             while (cache.ImagePageUrls.Count <= targetIndex &&
@@ -421,8 +435,16 @@ public sealed class EHentaiGalleryProvider(HttpClient? client = null)
                    cache.NextGalleryPageUrl is { } nextUrl)
             {
                 cancellationToken.ThrowIfCancellationRequested();
+                Trace("viewer.gallery_page.fetch", new { galleryId = post.Id, url = nextUrl });
                 var html = await GetEHtmlAsync(nextUrl, cancellationToken);
+                var previousCount = cache.ImagePageUrls.Count;
                 AppendViewerImagePages(cache, html);
+                Trace("viewer.gallery_page.parsed", new
+                {
+                    galleryId = post.Id, url = nextUrl,
+                    addedImagePages = cache.ImagePageUrls.Count - previousCount,
+                    totalImagePages = cache.ImagePageUrls.Count
+                });
                 var next = GetNextGalleryPageUrl(html);
                 cache.NextGalleryPageUrl = next;
                 if (next is null) cache.IsComplete = true;
@@ -531,9 +553,17 @@ public sealed class EHentaiGalleryProvider(HttpClient? client = null)
         }
 
         if (resolved.Count == 0)
+        {
+            Trace("image.resolve.failed", new { imagePageUrl, htmlCharacters = imageHtml.Length, rawCandidates = candidates });
             throw new InvalidDataException(
                 $"E-Hentai did not expose a usable external image URL on {imagePageUrl}. " +
                 "The image page may be showing a login, access, or hotlink challenge.");
+        }
+        Trace("image.resolve.complete", new
+        {
+            imagePageUrl, htmlCharacters = imageHtml.Length,
+            rawCandidates = candidates, resolvedCandidates = resolved.Select(x => x.AbsoluteUri).ToArray()
+        });
         return resolved;
     }
 
@@ -554,11 +584,19 @@ public sealed class EHentaiGalleryProvider(HttpClient? client = null)
             cancellationToken.ThrowIfCancellationRequested();
             try
             {
-                return await OpenReadWithRefererAsync(candidate, new Uri(imagePageUrl), cancellationToken);
+                Trace("image.download.candidate", new { imagePageUrl, candidate = candidate.AbsoluteUri });
+                var stream = await OpenReadWithRefererAsync(candidate, new Uri(imagePageUrl), cancellationToken);
+                Trace("image.download.opened", new { imagePageUrl, candidate = candidate.AbsoluteUri });
+                return stream;
             }
             catch (Exception ex) when (ex is InvalidDataException or HttpRequestException)
             {
                 lastError = ex;
+                Trace("image.download.candidate_failed", new
+                {
+                    imagePageUrl, candidate = candidate.AbsoluteUri,
+                    exception = ex.GetType().Name, message = ex.Message
+                });
             }
         }
 
@@ -620,6 +658,8 @@ public sealed class EHentaiGalleryProvider(HttpClient? client = null)
         GalleryPost post, string destinationDirectory,
         IProgress<GalleryDownloadProgress>? progress, CancellationToken cancellationToken = default)
     {
+        var archiveStarted = System.Diagnostics.Stopwatch.StartNew();
+        Trace("archive.begin", new { galleryId = post.Id, galleryUrl = post.FileUrl, destinationDirectory });
         var galleryDirectory = Path.Combine(destinationDirectory, $"e-hentai_{post.Id}");
         Directory.CreateDirectory(galleryDirectory);
         var galleryUrl = ResolveSitePage(post.FileUrl).AbsoluteUri;
@@ -630,6 +670,7 @@ public sealed class EHentaiGalleryProvider(HttpClient? client = null)
         var expectedCount = int.TryParse(
             countMatch.Groups["count"].Value.Replace(",", string.Empty),
             out var count) ? count : (int?)null;
+        Trace("archive.gallery_page.loaded", new { galleryId = post.Id, galleryUrl, expectedCount, htmlCharacters = pageHtml.Length });
 
         var imageLinkRegex = new System.Text.RegularExpressions.Regex(
             @"href=""(?<url>(?:(?:https?:)?//[^""]+)?/s/[^""]+)""",
@@ -685,17 +726,26 @@ public sealed class EHentaiGalleryProvider(HttpClient? client = null)
             cancellationToken.ThrowIfCancellationRequested();
             if (!seenGalleryPages.Add(galleryUrl))
                 throw new InvalidDataException("E-Hentai gallery pagination returned a repeated page URL.");
+            Trace("archive.gallery_page.processing", new { galleryId = post.Id, galleryUrl, imageIndex, discoveredPages = seenImagePages.Count });
 
             foreach (System.Text.RegularExpressions.Match link in imageLinkRegex.Matches(pageHtml))
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 var imagePageUrl = ResolveSitePage(
                     System.Net.WebUtility.HtmlDecode(link.Groups["url"].Value)).AbsoluteUri;
-                if (!seenImagePages.Add(imagePageUrl)) continue;
+                if (!seenImagePages.Add(imagePageUrl))
+                {
+                    Trace("archive.image_page.duplicate", new { galleryId = post.Id, imagePageUrl });
+                    continue;
+                }
 
                 imageIndex++;
                 if (existingImageIndices.Contains(imageIndex))
+                {
+                    Trace("archive.image.skipped_existing", new { galleryId = post.Id, imageIndex, imagePageUrl });
                     continue;
+                }
+                Trace("archive.image.begin", new { galleryId = post.Id, imageIndex, imagePageUrl });
 
                 var imageCandidates = await ResolveImageUrisAsync(imagePageUrl, cancellationToken);
                 var extension = Path.GetExtension(imageCandidates[0].AbsolutePath);
@@ -729,6 +779,7 @@ public sealed class EHentaiGalleryProvider(HttpClient? client = null)
                     throw new InvalidDataException($"E-Hentai returned an empty image at page {imageIndex}.");
                 File.Move(temporary, destination, overwrite: true);
                 existingImageIndices.Add(imageIndex);
+                Trace("archive.image.saved", new { galleryId = post.Id, imageIndex, destination, bytes = new FileInfo(destination).Length, totalBytes });
                 if (imageIndex - lastCheckpointIndex >= 25)
                 {
                     await SaveCheckpointAsync(completed: false);
@@ -752,6 +803,7 @@ public sealed class EHentaiGalleryProvider(HttpClient? client = null)
             if (seenGalleryPages.Contains(nextUrl))
                 throw new InvalidDataException("E-Hentai gallery pagination loop detected.");
 
+            Trace("archive.pagination.next", new { galleryId = post.Id, from = galleryUrl, to = nextUrl, imageIndex });
             pageHtml = await GetEHtmlAsync(nextUrl, cancellationToken);
             galleryUrl = nextUrl;
         }
@@ -763,6 +815,11 @@ public sealed class EHentaiGalleryProvider(HttpClient? client = null)
                 $"E-Hentai gallery ended after {imageIndex} of {expectedCount.Value} image pages.");
 
         await SaveCheckpointAsync(completed: true);
+        Trace("archive.complete", new
+        {
+            galleryId = post.Id, images = imageIndex, totalBytes,
+            elapsedMs = archiveStarted.ElapsedMilliseconds, galleryDirectory
+        });
         progress?.Report(new GalleryDownloadProgress(
             totalBytes, totalBytes,
             totalBytes / Math.Max(started.Elapsed.TotalSeconds, 0.001),
