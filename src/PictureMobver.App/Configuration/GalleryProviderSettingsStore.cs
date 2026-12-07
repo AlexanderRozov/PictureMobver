@@ -59,7 +59,5 @@ public sealed class GalleryProviderSettingsStore
     }
 
     private static string NormalizeUserName(string? value) => string.IsNullOrWhiteSpace(value) ? "PictureMobver" : value.Trim();
-    private sealed class StoredSettings { public string? ProtectedPixivSession { get; set; } public string ZerochanUserName { get; set; } = "PictureMobver"; }
-}
 
-public sealed record GalleryProviderSettings(string? PixivSessionId = null, string ZerochanUserName = "PictureMobver");
+}
