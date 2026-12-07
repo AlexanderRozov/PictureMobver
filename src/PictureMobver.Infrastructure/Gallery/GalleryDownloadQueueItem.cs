@@ -1,6 +1,6 @@
 using PictureMobver.Core.Models;
 
-namespace PictureMobver.Infrastructure.Downloads;
+namespace PictureMobver.Infrastructure.Gallery;
 
 public sealed record GalleryDownloadQueueItem(
     string SourceId,

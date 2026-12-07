@@ -1,5 +1,5 @@
 using PictureMobver.Application.Results;
-using PictureMobver.Infrastructure.Downloads;
+using PictureMobver.Infrastructure.Gallery;
 
 namespace PictureMobver.Infrastructure.Tests;
 

@@ -22,6 +22,7 @@ using PictureMobver.Infrastructure.Sources;
 using PictureMobver.Infrastructure.Duplicates;
 using System.Collections.ObjectModel;
 using System.Runtime.InteropServices;
+using PictureMobver.Infrastructure.Gallery;
 
 namespace PictureMobver.App;
 

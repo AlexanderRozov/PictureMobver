@@ -3,7 +3,7 @@ using PictureMobver.Application.Results;
 using System.Security.Cryptography;
 using System.Text;
 
-namespace PictureMobver.Infrastructure.Downloads;
+namespace PictureMobver.Infrastructure.Gallery;
 
 /// <summary>Durable per-media outcome and integrity journal shared by all gallery workflows.</summary>
 public sealed class GalleryDownloadOutcomeJournal

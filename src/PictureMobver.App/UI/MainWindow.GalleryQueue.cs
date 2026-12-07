@@ -3,7 +3,7 @@ using Avalonia.Controls;
 using Avalonia.Media;
 using PictureMobver.Core.Abstractions;
 using PictureMobver.Core.Models;
-using PictureMobver.Infrastructure.Downloads;
+using PictureMobver.Infrastructure.Gallery;
 
 namespace PictureMobver.App;
 
@@ -408,8 +408,8 @@ public sealed partial class MainWindow
         await _galleryQueueInitialization;
         if (!await EnsureGalleryDestinationAsync()) return;
         var failed = _galleryQueue.Items
-            .Where(x => x.Status is global::PictureMobver.Infrastructure.Downloads.GalleryDownloadStatus.Failed
-                or global::PictureMobver.Infrastructure.Downloads.GalleryDownloadStatus.Unavailable)
+            .Where(x => x.Status is global::PictureMobver.Infrastructure.Gallery.GalleryDownloadStatus.Failed
+                or global::PictureMobver.Infrastructure.Gallery.GalleryDownloadStatus.Unavailable)
             .Select(x => x.Post)
             .ToArray();
         if (failed.Length == 0) { GalleryStatusLabel.Text = "No failed or unavailable downloads to retry"; return; }
@@ -423,10 +423,10 @@ public sealed partial class MainWindow
     {
         var items = _galleryQueue.Items;
         GalleryQueueList.ItemsSource = items;
-        var pending = items.Count(x => x.Status is global::PictureMobver.Infrastructure.Downloads.GalleryDownloadStatus.Pending or global::PictureMobver.Infrastructure.Downloads.GalleryDownloadStatus.Downloading);
-        var completed = items.Count(x => x.Status == global::PictureMobver.Infrastructure.Downloads.GalleryDownloadStatus.Completed);
-        var failed = items.Count(x => x.Status == global::PictureMobver.Infrastructure.Downloads.GalleryDownloadStatus.Failed);
-        var unavailable = items.Count(x => x.Status == global::PictureMobver.Infrastructure.Downloads.GalleryDownloadStatus.Unavailable);
+        var pending = items.Count(x => x.Status is global::PictureMobver.Infrastructure.Gallery.GalleryDownloadStatus.Pending or global::PictureMobver.Infrastructure.Gallery.GalleryDownloadStatus.Downloading);
+        var completed = items.Count(x => x.Status == global::PictureMobver.Infrastructure.Gallery.GalleryDownloadStatus.Completed);
+        var failed = items.Count(x => x.Status == global::PictureMobver.Infrastructure.Gallery.GalleryDownloadStatus.Failed);
+        var unavailable = items.Count(x => x.Status == global::PictureMobver.Infrastructure.Gallery.GalleryDownloadStatus.Unavailable);
         GalleryQueueSummaryLabel.Text = $"{pending} pending · {completed} completed · {failed} failed · {unavailable} unavailable";
         GalleryInlineQueueSummaryLabel.Text = $"{pending} pending · {completed} completed · {failed} failed · {unavailable} unavailable";
         GalleryQueueFooterLabel.Text = $"{items.Count} total · {completed + failed + unavailable} processed · queue is saved automatically";

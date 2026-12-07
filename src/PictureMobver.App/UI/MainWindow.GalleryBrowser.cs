@@ -6,7 +6,7 @@ using Avalonia.Media.Imaging;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using PictureMobver.Core.Models;
-using PictureMobver.Infrastructure.Downloads;
+using PictureMobver.Infrastructure.Gallery;
 using System.Threading.Channels;
 
 namespace PictureMobver.App;
@@ -437,8 +437,8 @@ public sealed partial class MainWindow
     private void UpdateGalleryQueueControlState()
     {
         var hasPendingItems = _galleryQueue.Items.Any(item =>
-            item.Status is global::PictureMobver.Infrastructure.Downloads.GalleryDownloadStatus.Pending
-                or global::PictureMobver.Infrastructure.Downloads.GalleryDownloadStatus.Downloading);
+            item.Status is global::PictureMobver.Infrastructure.Gallery.GalleryDownloadStatus.Pending
+                or global::PictureMobver.Infrastructure.Gallery.GalleryDownloadStatus.Downloading);
 
         GalleryQueuePauseButton.IsEnabled = _galleryDownloadRunning;
         GalleryQueueResumeButton.IsEnabled =

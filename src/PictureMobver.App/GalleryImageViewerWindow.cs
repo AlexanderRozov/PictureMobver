@@ -13,8 +13,8 @@ using PictureMobver.Infrastructure.Imaging;
 using PictureMobver.Infrastructure.Caching;
 using Microsoft.Extensions.Logging;
 using PictureMobver.Infrastructure.Diagnostics;
-using PictureMobver.Infrastructure.Downloads;
 using SkiaSharp;
+using PictureMobver.Infrastructure.Gallery;
 
 namespace PictureMobver.App;
 

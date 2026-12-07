@@ -1,6 +1,6 @@
 using PictureMobver.Application.Results;
 
-namespace PictureMobver.Infrastructure.Downloads;
+namespace PictureMobver.Infrastructure.Gallery;
 
 /// <summary>Persistence boundary for durable gallery queue state and content hashes.</summary>
 public interface IGalleryDownloadQueuePersistence

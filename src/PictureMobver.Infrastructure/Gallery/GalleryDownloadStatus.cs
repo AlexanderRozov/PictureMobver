@@ -1,4 +1,4 @@
-namespace PictureMobver.Infrastructure.Downloads;
+namespace PictureMobver.Infrastructure.Gallery;
 
 public enum GalleryDownloadStatus
 {

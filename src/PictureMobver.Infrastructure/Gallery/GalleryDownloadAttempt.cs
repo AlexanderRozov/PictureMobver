@@ -2,7 +2,7 @@ using System.Net;
 using PictureMobver.Application.Gallery;
 using PictureMobver.Application.Results;
 
-namespace PictureMobver.Infrastructure.Downloads;
+namespace PictureMobver.Infrastructure.Gallery;
 
 /// <summary>
 /// Keeps retry metadata alongside the provider-neutral result so Retry-After remains available
