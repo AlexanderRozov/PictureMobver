@@ -15,7 +15,7 @@ Status legend: [x] verified complete, [~] partially implemented / audit incomple
 | 3 | Result integration in download workflows | [~] Provider and outcome-journal failures are typed; queue worker state/hash writes now use a typed persistence boundary; queue initialization, enqueue/edit operations and remaining filesystem paths still need migration |
 | 4 | Application use cases and MainWindow orchestration | [ ] Pending |
 | 5 | CancellationToken coverage | [~] Some contracts already support cancellation; systematic audit pending |
-| 6 | MVVM, naming, immutable models and type organization | [~] Recursive one-type-per-file / no-nested-types audit completed; MVVM and naming migration remain |
+| 6 | MVVM and immutable Records | [ ] Systematic MVVM migration and DTO/model immutability audit have not started; the separate one-type-per-file cleanup is completed |
 | 7 | Structured logging and final verification | [~] Logging exists in parts; audit and final validation pending |
 
 ## 1. Architecture
