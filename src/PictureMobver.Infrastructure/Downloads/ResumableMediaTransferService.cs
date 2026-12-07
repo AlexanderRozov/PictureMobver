@@ -4,6 +4,8 @@ using PictureMobver.Core.Models;
 using System.Net;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Microsoft.Extensions.Logging;
+using PictureMobver.Infrastructure.Diagnostics;
 
 namespace PictureMobver.Infrastructure.Downloads;
 
@@ -14,6 +16,7 @@ namespace PictureMobver.Infrastructure.Downloads;
 /// </summary>
 public sealed class ResumableMediaTransferService
 {
+    private readonly ILogger<ResumableMediaTransferService> _logger = PictureMobverLogging.CreateLogger<ResumableMediaTransferService>();
     private const int BufferSize = 256 * 1024;
     private const long CheckpointIntervalBytes = 4L * 1024 * 1024;
 
@@ -45,6 +48,7 @@ public sealed class ResumableMediaTransferService
         var mediaUri = new Uri(post.FileUrl, UriKind.Absolute);
         var checkpoint = await ReadCheckpointAsync(checkpointPath, cancellationToken);
         var offset = 0L;
+        _logger.LogDebug("Media transfer started. Source={SourceId} PostId={PostId}", post.SourceId, post.Id);
 
         if (File.Exists(partPath))
         {
@@ -57,7 +61,11 @@ public sealed class ResumableMediaTransferService
                 (!string.IsNullOrWhiteSpace(checkpoint.EntityTag) || checkpoint.LastModified.HasValue);
 
             if (canResume)
+            {
                 offset = actualLength;
+                _logger.LogInformation("Resuming partial media transfer. Source={SourceId} PostId={PostId} ExistingBytes={Bytes}",
+                    post.SourceId, post.Id, offset);
+            }
             else
                 DeletePartial(partPath, checkpointPath);
         }
@@ -210,6 +218,8 @@ public sealed class ResumableMediaTransferService
                 progress?.Report(new GalleryDownloadProgress(actualLength, totalLength ?? actualLength,
                     actualLength / Math.Max(started.Elapsed.TotalSeconds, 0.001),
                     post.SourceId, post.Id, true));
+                _logger.LogInformation("Media transfer completed. Source={SourceId} PostId={PostId} Bytes={Bytes} ElapsedMs={ElapsedMs:F0}",
+                    post.SourceId, post.Id, actualLength, started.Elapsed.TotalMilliseconds);
                 return finalPath;
             }
         }

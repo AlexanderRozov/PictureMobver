@@ -7,6 +7,8 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Microsoft.Extensions.Logging;
+using PictureMobver.Infrastructure.Diagnostics;
 
 namespace PictureMobver.Infrastructure.Downloads;
 
@@ -38,6 +40,7 @@ public sealed class GalleryDownloadQueue
     private readonly string? _legacyJsonPath;
     private readonly GalleryDownloadOutcomeJournal _outcomeJournal;
     private readonly string _connectionString;
+    private readonly ILogger<GalleryDownloadQueue> _logger = PictureMobverLogging.CreateLogger<GalleryDownloadQueue>();
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly ConcurrentDictionary<(string SourceId, long PostId), GalleryDownloadQueueItem> _items = new();
     private readonly Dictionary<string, Queue<(string SourceId, long PostId)>> _pendingBySource = new(StringComparer.OrdinalIgnoreCase);
@@ -381,8 +384,29 @@ public sealed class GalleryDownloadQueue
         // entire application to three active file downloads across all providers.
         // Retries happen per item; permanent 404s are not requeued.
         const int workerCount = 3;
-        await Task.WhenAll(Enumerable.Range(0, workerCount)
-            .Select(_ => ProcessPendingWorkerAsync(provider, controller, cancellationToken, progress)));
+        var pendingAtStart = _items.Values.Count(item =>
+            item.SourceId.Equals(provider.SourceId, StringComparison.OrdinalIgnoreCase) &&
+            item.Status is GalleryDownloadStatus.Pending or GalleryDownloadStatus.Downloading);
+        _logger.LogInformation("Gallery queue processing started. Source={SourceId} Pending={PendingCount}",
+            provider.SourceId, pendingAtStart);
+        try
+        {
+            await Task.WhenAll(Enumerable.Range(0, workerCount)
+                .Select(_ => ProcessPendingWorkerAsync(provider, controller, cancellationToken, progress)));
+            var completed = _items.Values.Count(item =>
+                item.SourceId.Equals(provider.SourceId, StringComparison.OrdinalIgnoreCase) &&
+                item.Status == GalleryDownloadStatus.Completed);
+            var failed = _items.Values.Count(item =>
+                item.SourceId.Equals(provider.SourceId, StringComparison.OrdinalIgnoreCase) &&
+                item.Status is GalleryDownloadStatus.Failed or GalleryDownloadStatus.Unavailable);
+            _logger.LogInformation("Gallery queue processing finished. Source={SourceId} Completed={CompletedCount} Failed={FailedCount}",
+                provider.SourceId, completed, failed);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            _logger.LogInformation("Gallery queue processing paused. Source={SourceId}", provider.SourceId);
+            throw;
+        }
     }
 
     public (int Current, int Maximum, int Active) GetConcurrencyStatus(string sourceId)
@@ -424,6 +448,12 @@ public sealed class GalleryDownloadQueue
             }
             finally { _gate.Release(); }
 
+            using var logScope = _logger.BeginScope(new Dictionary<string, object?>
+            {
+                ["CorrelationId"] = Guid.NewGuid().ToString("N"),
+                ["SourceId"] = item.SourceId,
+                ["PostId"] = item.PostId
+            });
             try
             {
                 var existingPath = FindExistingDownloadedPath(provider, item);
@@ -489,18 +519,25 @@ public sealed class GalleryDownloadQueue
             catch (Exception ex) when (
                 DownloadFailureClassifier.Classify(ex).Category == DownloadFailureCategory.Missing)
             {
-                var message = $"Remote media is unavailable: {ex.Message}. URL: {item.Post.FileUrl}";
+                var statusLabel = ex is HttpRequestException { StatusCode: { } statusCode }
+                    ? $"HTTP {(int)statusCode}"
+                    : ex.Message;
+                var message = $"Remote media is unavailable: {statusLabel}. {ex.Message}. URL: {item.Post.FileUrl}";
                 await UpdateAsync(item, x => x with
                 {
                     Status = GalleryDownloadStatus.Unavailable,
                     Error = message
                 }, CancellationToken.None);
                 await RecordOutcomeSafelyAsync(item, null, GalleryDownloadOutcomeStatus.Failed, message, CancellationToken.None);
+                _logger.LogWarning("Gallery media unavailable. Source={SourceId} PostId={PostId} Status={Status}",
+                    item.SourceId, item.PostId, statusLabel);
             }
             catch (Exception ex)
             {
                 await UpdateAsync(item, x => x with { Status = GalleryDownloadStatus.Failed, Error = ex.Message }, CancellationToken.None);
                 await RecordOutcomeSafelyAsync(item, null, GalleryDownloadOutcomeStatus.Failed, ex.Message, CancellationToken.None);
+                _logger.LogError(ex, "Gallery media download failed. Source={SourceId} PostId={PostId}",
+                    item.SourceId, item.PostId);
             }
         }
     }
@@ -516,6 +553,8 @@ public sealed class GalleryDownloadQueue
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or SqliteException or InvalidDataException)
         {
+            _logger.LogWarning(ex, "Could not write gallery download outcome. Source={SourceId} PostId={PostId}",
+                item.SourceId, item.PostId);
             // The queue's own durable state remains authoritative if integrity journaling fails.
         }
     }

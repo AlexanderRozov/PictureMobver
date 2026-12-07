@@ -1,5 +1,7 @@
 using PictureMobver.Application.Gallery;
 using System.Security.Cryptography;
+using Microsoft.Extensions.Logging;
+using PictureMobver.Infrastructure.Diagnostics;
 
 namespace PictureMobver.Infrastructure.Downloads;
 
@@ -8,6 +10,7 @@ public sealed class AtomicMediaFileStore : IMediaFileStore
 {
     private const int BufferSize = 128 * 1024;
     private static readonly string StageDirectory = Path.Combine(Path.GetTempPath(), "PictureMobver", "staging");
+    private readonly ILogger<AtomicMediaFileStore> _logger = PictureMobverLogging.CreateLogger<AtomicMediaFileStore>();
 
     public async Task<StagedMediaFile> StageAsync(Stream source, string? extension, long maxBytes,
         CancellationToken cancellationToken = default)
@@ -43,6 +46,8 @@ public sealed class AtomicMediaFileStore : IMediaFileStore
             var (verifiedLength, verifiedHash) = await HashFileAsync(path, cancellationToken);
             if (verifiedLength != length || !string.Equals(verifiedHash, expectedHash, StringComparison.Ordinal))
                 throw new InvalidDataException("The staged media failed length or SHA-256 verification.");
+            _logger.LogDebug("Viewer media staged and verified. Bytes={Bytes} Sha256={Sha256} Extension={Extension}",
+                length, expectedHash, ext);
             return new StagedMediaFile(path, length, expectedHash, ext.TrimStart('.'));
         }
         catch { TryDelete(path); throw; }
@@ -89,6 +94,7 @@ public sealed class AtomicMediaFileStore : IMediaFileStore
                 if (length != expectedLength || !string.Equals(hash, expectedSha256, StringComparison.OrdinalIgnoreCase))
                     throw new InvalidDataException("The temporary media failed length or SHA-256 verification.");
                 File.Move(temporary, candidate, overwrite: false);
+                _logger.LogDebug("Verified media atomically saved. Bytes={Bytes} Path={Path}", length, candidate);
                 return candidate;
             }
             catch (IOException) when (File.Exists(candidate) || Directory.Exists(candidate))

@@ -914,8 +914,10 @@ public sealed class GalleryBrowserTests
             await restoredQueue.ProcessPendingAsync(new FakeGalleryProvider());
 
             var secondItem = Assert.Single(restoredQueue.Items.Where(x => x.PostId == secondPost.Id));
-            Assert.Equal(firstPath, secondItem.DownloadedPath);
-            Assert.False(File.Exists(Path.Combine(destination, "danbooru_902.jpg")));
+            var secondPath = Path.Combine(destination, "danbooru_902.jpg");
+            Assert.Equal(secondPath, secondItem.DownloadedPath);
+            Assert.True(File.Exists(secondPath));
+            Assert.Contains($"Duplicate content of {Path.GetFileName(firstPath)}", secondItem.Error);
         }
         finally
         {
