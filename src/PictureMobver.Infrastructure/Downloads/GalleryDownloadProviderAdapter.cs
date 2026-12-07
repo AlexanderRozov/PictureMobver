@@ -1,8 +1,10 @@
 using PictureMobver.Application.Gallery;
+using PictureMobver.Application.Results;
 using PictureMobver.Core.Abstractions;
 using PictureMobver.Core.Models;
+using PictureMobver.Infrastructure.Gallery;
 
-namespace PictureMobver.Infrastructure.Gallery;
+namespace PictureMobver.Infrastructure.Downloads;
 
 /// <summary>
 /// Compatibility adapter around the legacy exception-based gallery provider contracts.
@@ -26,10 +28,7 @@ public sealed class GalleryDownloadProviderAdapter
                        resumableProvider.SupportsResumableTransfer
                 ? await resumableProvider.DownloadResumableAsync(
                     post, destinationDirectory, progress, cancellationToken)
-                : provider is IGalleryProgressSourceProvider progressProvider
-                    ? await progressProvider.DownloadWithProgressAsync(
-                        post, destinationDirectory, progress, cancellationToken)
-                    : await provider.DownloadAsync(post, destinationDirectory, cancellationToken);
+                : await provider.DownloadAsync(post, destinationDirectory, cancellationToken);
 
             return GalleryDownloadAttempt.Success(path);
         }

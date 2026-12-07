@@ -1,6 +1,8 @@
 using PictureMobver.Application.Gallery;
 using PictureMobver.Application.Results;
+using PictureMobver.Core.Abstractions;
 using PictureMobver.Core.Models;
+using PictureMobver.Infrastructure.Downloads;
 
 namespace PictureMobver.Infrastructure.Tests;
 
@@ -8,10 +10,6 @@ public sealed class SequentialPostDownloaderTests
 {
     private static readonly GalleryPost Post = new(
         "fake", 1, "https://example.test/p.jpg", "https://example.test/f.jpg", [], null, null, null, null, ".jpg");
-
-    
-
-    
 
     [Fact]
     public async Task Retries_until_the_download_succeeds()
