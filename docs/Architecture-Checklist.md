@@ -12,7 +12,7 @@ Status legend: [x] verified complete, [~] partially implemented / audit incomple
 |---|---|---|
 | 1 | Architecture audit and Result foundation | [~] Result primitives and failure mapping exist; queue/provider contract migration remains |
 | 2 | Core / Infrastructure boundary cleanup | [x] File sorting moved behind a Core contract; Core source audit found no concrete filesystem, HTTP, SQLite or imaging adapters |
-| 3 | Result integration in download workflows | [~] Failure taxonomy now maps to Application Error; queue/provider return contracts still need migration |
+| 3 | Result integration in download workflows | [~] Sequential downloader and queue retry boundary return typed Application errors; provider contracts still throw and broader queue/storage Result migration remains |
 | 4 | Application use cases and MainWindow orchestration | [ ] Pending |
 | 5 | CancellationToken coverage | [~] Some contracts already support cancellation; systematic audit pending |
 | 6 | MVVM, naming and immutable models | [ ] Pending |
@@ -26,9 +26,11 @@ Status legend: [x] verified complete, [~] partially implemented / audit incomple
 - [x] Define provider-neutral error kinds: validation, not found, conflict, transient, rate limited, storage, rejected and unexpected.
 - [x] Keep caller-requested cancellation outside Result; it continues to propagate as cancellation rather than becoming a normal failure.
 - [x] Map `DownloadFailureInfo` categories to provider-neutral Application `Error` values and expose the typed error on failed sequential download results.
-- [~] Queue and provider APIs still use exceptions for transport/storage failures; broader migration to `Result<T>` is pending.
+- [x] Queue retry boundary converts expected provider failures into `Result<string>` and the worker maps typed errors to `Unavailable` / `Failed` states without exception-based flow control.
+- [~] Provider contracts still throw exceptions; queue persistence, hashing and other storage operations still use exception-based failure handling.
 - [x] Add focused tests for success, failure, null error rejection and value/error invariants.
 - [x] Add tests for category-to-Error mapping and ensure cancellation is never classified as retryable.
+- [x] Queue workflow test verifies a 404 becomes `Unavailable`, retains the media URL in the diagnostic and is not retried.
 - [~] End-to-end workflow tests for timeout vs user cancellation remain pending.
 
 ### 1.2 Core / Infrastructure boundaries
@@ -100,6 +102,7 @@ Audit evidence: project files, Core abstractions, `FileSortService.cs`, `ImageCa
 
 | Date | Change | Commit |
 |---|---|---|
+| 2026-12-08 | Queue retry boundary now returns `Result<string>`; worker handles typed missing/failure outcomes; added 404 queue test | pending |
 | 2026-12-08 | Completed Core source audit; mapped download failure taxonomy to Application Error; separated attempt timeout from caller cancellation; added timeout/cancellation tests | `d63f868bd2100eefb0c43479edd025989491dcce` |
 | 2026-12-08 | Moved file sorting behind `IFileSortService`, moved implementation/tests to Infrastructure, removed unused Core filesystem scanner | `a10e31b7b2fcbbfa5ea90f5b27d66dc5d136fdc6` |
 | 2026-12-08 | Created architecture-hardening branch and initial checklist | `6bbc4b980d054bb45481d4c451dbebc7082cb8f9` |

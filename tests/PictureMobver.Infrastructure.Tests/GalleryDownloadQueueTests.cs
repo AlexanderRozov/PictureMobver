@@ -1,3 +1,4 @@
+using System.Net;
 using PictureMobver.Core.Abstractions;
 using PictureMobver.Core.Models;
 using PictureMobver.Infrastructure.Downloads;
@@ -34,6 +35,32 @@ public sealed class GalleryDownloadQueueTests
             Assert.True(File.Exists(samplePath));
             Assert.True(File.Exists(Path.Combine(directory, "fake_1.png")));
             Assert.Equal(1, galleryDownloadQueue.GetStatusCounts("fake").Completed);
+        }
+        finally
+        {
+            if (Directory.Exists(directory)) Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task Missing_media_is_returned_as_typed_failure_and_marked_unavailable_without_retry()
+    {
+        var directory = CreateTemporaryDirectory();
+        try
+        {
+            var provider = new FakeProvider(PngBytes, HttpStatusCode.NotFound);
+            GalleryDownloadQueue queue = new(Path.Combine(directory, "queue.db"));
+            await queue.LoadAsync();
+            Assert.Equal(1, await queue.EnqueueAsync([CreatePost(77)], directory));
+
+            await queue.ProcessPendingAsync(provider);
+
+            Assert.Equal(1, provider.DownloadCalls);
+            Assert.Equal(1, queue.GetStatusCounts("fake").Unavailable);
+            Assert.Contains(queue.Items, item =>
+                item.PostId == 77 &&
+                item.Error is not null &&
+                item.Error.Contains("https://example.test/77.png", StringComparison.Ordinal));
         }
         finally
         {
@@ -82,7 +109,7 @@ public sealed class GalleryDownloadQueueTests
         return path;
     }
 
-    private sealed class FakeProvider(byte[] bytes) : IGallerySourceProvider
+    private sealed class FakeProvider(byte[] bytes, HttpStatusCode? failureStatusCode = null) : IGallerySourceProvider
     {
         private int _downloadCalls;
         public int DownloadCalls => Volatile.Read(ref _downloadCalls);
@@ -104,6 +131,8 @@ public sealed class GalleryDownloadQueueTests
             GalleryPost post, string destinationDirectory, CancellationToken cancellationToken = default)
         {
             Interlocked.Increment(ref _downloadCalls);
+            if (failureStatusCode.HasValue)
+                throw new HttpRequestException("Remote media not found.", null, failureStatusCode.Value);
             Directory.CreateDirectory(destinationDirectory);
             var path = Path.Combine(destinationDirectory, $"fake_{post.Id}.png");
             await File.WriteAllBytesAsync(path, bytes, cancellationToken);

@@ -1,5 +1,6 @@
 using Microsoft.Data.Sqlite;
 using PictureMobver.Application.Gallery;
+using PictureMobver.Application.Results;
 using PictureMobver.Core.Abstractions;
 using PictureMobver.Core.Models;
 using System.Collections.Concurrent;
@@ -475,7 +476,38 @@ public sealed class GalleryDownloadQueue
                 }
 
                 progress?.Report(new GalleryDownloadProgress(0, item.Post.FileSize, 0, item.SourceId, item.PostId));
-                var path = await DownloadWithRetriesAsync(provider, item, controller, progress, cancellationToken);
+                var downloadResult = await DownloadWithRetriesAsync(provider, item, controller, progress, cancellationToken);
+                if (downloadResult.IsFailure)
+                {
+                    var failure = downloadResult.Error!;
+                    var unavailable = failure.Kind == ErrorKind.NotFound;
+                    var message = unavailable
+                        ? $"Remote media is unavailable: {failure.Message}. URL: {item.Post.FileUrl}"
+                        : failure.Message;
+
+                    await UpdateAsync(item, current => current with
+                    {
+                        Status = unavailable ? GalleryDownloadStatus.Unavailable : GalleryDownloadStatus.Failed,
+                        Error = message
+                    }, CancellationToken.None);
+                    await RecordOutcomeSafelyAsync(item, null, GalleryDownloadOutcomeStatus.Failed,
+                        message, CancellationToken.None);
+
+                    if (unavailable)
+                    {
+                        _logger.LogWarning("Gallery media unavailable. Source={SourceId} PostId={PostId} ErrorCode={ErrorCode}",
+                            item.SourceId, item.PostId, failure.Code);
+                    }
+                    else
+                    {
+                        _logger.LogError("Gallery media download failed. Source={SourceId} PostId={PostId} ErrorCode={ErrorCode} Error={Error}",
+                            item.SourceId, item.PostId, failure.Code, failure.Message);
+                    }
+
+                    continue;
+                }
+
+                var path = downloadResult.Value!;
                 var hash = await ComputeSha256Async(path, cancellationToken);
                 await _gate.WaitAsync(cancellationToken);
                 try
@@ -516,27 +548,11 @@ public sealed class GalleryDownloadQueue
                 await UpdateAsync(item, x => x with { Status = GalleryDownloadStatus.Pending, Error = "Paused." }, CancellationToken.None);
                 throw;
             }
-            catch (Exception ex) when (
-                DownloadFailureClassifier.Classify(ex).Category == DownloadFailureCategory.Missing)
-            {
-                var statusLabel = ex is HttpRequestException { StatusCode: { } statusCode }
-                    ? $"HTTP {(int)statusCode}"
-                    : ex.Message;
-                var message = $"Remote media is unavailable: {statusLabel}. {ex.Message}. URL: {item.Post.FileUrl}";
-                await UpdateAsync(item, x => x with
-                {
-                    Status = GalleryDownloadStatus.Unavailable,
-                    Error = message
-                }, CancellationToken.None);
-                await RecordOutcomeSafelyAsync(item, null, GalleryDownloadOutcomeStatus.Failed, message, CancellationToken.None);
-                _logger.LogWarning("Gallery media unavailable. Source={SourceId} PostId={PostId} Status={Status}",
-                    item.SourceId, item.PostId, statusLabel);
-            }
             catch (Exception ex)
             {
                 await UpdateAsync(item, x => x with { Status = GalleryDownloadStatus.Failed, Error = ex.Message }, CancellationToken.None);
                 await RecordOutcomeSafelyAsync(item, null, GalleryDownloadOutcomeStatus.Failed, ex.Message, CancellationToken.None);
-                _logger.LogError(ex, "Gallery media download failed. Source={SourceId} PostId={PostId}",
+                _logger.LogError(ex, "Gallery queue processing failed. Source={SourceId} PostId={PostId}",
                     item.SourceId, item.PostId);
             }
         }
@@ -636,7 +652,7 @@ public sealed class GalleryDownloadQueue
         };
     }
 
-    private async Task<string> DownloadWithRetriesAsync(
+    private async Task<Result<string>> DownloadWithRetriesAsync(
         IGallerySourceProvider provider,
         GalleryDownloadQueueItem item,
         AdaptiveConcurrencyController controller,
@@ -657,9 +673,9 @@ public sealed class GalleryDownloadQueue
                         ? await progressProvider.DownloadWithProgressAsync(item.Post, item.DestinationDirectory, progress, cancellationToken)
                         : await provider.DownloadAsync(item.Post, item.DestinationDirectory, cancellationToken);
                 controller.ReportSuccess();
-                return path;
+                return Result<string>.Success(path);
             }
-            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            catch (OperationCanceledException)
             {
                 throw;
             }
@@ -670,7 +686,7 @@ public sealed class GalleryDownloadQueue
                 {
                     if (failure.IsRetryable)
                         controller.ReportFailure(failure.Category == DownloadFailureCategory.RateLimited);
-                    throw;
+                    return Result<string>.Failure(failure.ToError());
                 }
 
                 controller.ReportFailure(failure.Category == DownloadFailureCategory.RateLimited);
@@ -684,7 +700,7 @@ public sealed class GalleryDownloadQueue
             }
         }
 
-        throw new InvalidOperationException("Download retry loop exited without a result.");
+        return Result<string>.Failure(Error.Transient("download.retry_exhausted", "Download retry loop exited without a result."));
     }
 
     private async Task UpdateAsync(
