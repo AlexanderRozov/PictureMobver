@@ -10,7 +10,7 @@ Status legend: [x] verified complete, [~] partially implemented / audit incomple
 
 | Stage | Scope | Status |
 |---|---|---|
-| 1 | Architecture audit and Result foundation | [~] Foundation committed; download-flow integration and broader verification remain |
+| 1 | Architecture audit and Result foundation | [~] Result primitives and failure mapping exist; queue/provider contract migration remains |
 | 2 | Core / Infrastructure boundary cleanup | [x] File sorting moved behind a Core contract; Core source audit found no concrete filesystem, HTTP, SQLite or imaging adapters |
 | 3 | Result integration in download workflows | [~] Failure taxonomy now maps to Application Error; queue/provider return contracts still need migration |
 | 4 | Application use cases and MainWindow orchestration | [ ] Pending |
@@ -56,7 +56,7 @@ Audit evidence: project files, Core abstractions, `FileSortService.cs`, `ImageCa
 - [x] Gallery provider contracts accept CancellationToken for search, tag suggestions, media streams and downloads.
 - [x] Image source and preview provider contracts accept CancellationToken.
 - [x] Local folder enumeration is implemented by the Infrastructure `LocalFolderImageSourceProvider`; Core contains no concrete scanner.
-- [~] `ImagePageBuffer` accepts a token for enumerator lifetime and page loading.
+- [x] `ImagePageBuffer` accepts a token for enumerator lifetime and page loading.
 - [~] `IFileSortService.Sort/Undo` preserve the existing synchronous contract for compatibility; asynchronous cancellable file operations remain future work.
 - [ ] Audit all asynchronous I/O in Application, Infrastructure and App, then propagate tokens through folder scanning, thumbnail decoding, queue persistence, copy/move, retouch, search and viewer prefetch.
 - [ ] Add cancellation tests at workflow boundaries.
@@ -100,7 +100,7 @@ Audit evidence: project files, Core abstractions, `FileSortService.cs`, `ImageCa
 
 | Date | Change | Commit |
 |---|---|---|
-| 2026-12-08 | Completed Core source audit; mapped download failure taxonomy to Application Error; separated attempt timeout from caller cancellation | pending |
+| 2026-12-08 | Completed Core source audit; mapped download failure taxonomy to Application Error; separated attempt timeout from caller cancellation | `5be9dc8935ec1b515b9a79a155566654f7a69c5c` |
 | 2026-12-08 | Moved file sorting behind `IFileSortService`, moved implementation/tests to Infrastructure, removed unused Core filesystem scanner | `a10e31b7b2fcbbfa5ea90f5b27d66dc5d136fdc6` |
 | 2026-12-08 | Created architecture-hardening branch and initial checklist | `6bbc4b980d054bb45481d4c451dbebc7082cb8f9` |
 | 2026-12-08 | Audited Core contracts and added Application Result primitives with focused tests | `67d0f2c18862f413d98f8c1360e8badff27bc08c` |

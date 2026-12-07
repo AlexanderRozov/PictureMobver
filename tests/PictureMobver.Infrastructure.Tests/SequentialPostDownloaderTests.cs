@@ -2,6 +2,7 @@ using PictureMobver.Application.Gallery;
 using PictureMobver.Application.Results;
 using PictureMobver.Core.Abstractions;
 using PictureMobver.Core.Models;
+using PictureMobver.Application.Results;
 
 namespace PictureMobver.Infrastructure.Tests;
 
@@ -10,8 +11,15 @@ public sealed class SequentialPostDownloaderTests
     private static readonly GalleryPost Post = new(
         "fake", 1, "https://example.test/p.jpg", "https://example.test/f.jpg", [], null, null, null, null, ".jpg");
 
-    private class FakeProvider(Func<int, Task<string>> download) : IGallerySourceProvider
+    private class FakeProvider : IGallerySourceProvider
     {
+        private readonly Func<int, CancellationToken, Task<string>> _download;
+
+        public FakeProvider(Func<int, Task<string>> download)
+            : this((call, _) => download(call)) { }
+
+        public FakeProvider(Func<int, CancellationToken, Task<string>> download) => _download = download;
+
         public int Calls { get; protected set; }
         public string SourceId => "fake";
         public string DisplayName => "Fake";
@@ -26,7 +34,7 @@ public sealed class SequentialPostDownloaderTests
             throw new NotSupportedException();
 
         public Task<string> DownloadAsync(GalleryPost post, string destinationDirectory, CancellationToken cancellationToken = default) =>
-            download(++Calls);
+            _download(++Calls, cancellationToken);
     }
 
     private sealed class SingleImageProvider() : FakeProvider(_ => Task.FromResult("whole-gallery")), IGallerySingleImageProvider
@@ -80,6 +88,25 @@ public sealed class SequentialPostDownloaderTests
         await Assert.ThrowsAnyAsync<OperationCanceledException>(
             () => downloader.DownloadAsync(provider, Post, "dest", cancellationToken: cancellation.Token));
         Assert.Equal(0, provider.Calls);
+    }
+
+    [Fact]
+    public async Task Attempt_timeout_is_retried_and_reported_as_transient()
+    {
+        var provider = new FakeProvider(async (_, token) =>
+        {
+            await Task.Delay(Timeout.Infinite, token);
+            return "unreachable.jpg";
+        });
+        var downloader = new SequentialPostDownloader(
+            maxAttempts: 2, retryDelay: TimeSpan.Zero, attemptTimeout: TimeSpan.FromMilliseconds(20));
+
+        var result = await downloader.DownloadAsync(provider, Post, "dest");
+
+        Assert.False(result.Succeeded);
+        Assert.Equal(2, provider.Calls);
+        Assert.Equal(DownloadFailureCategory.Transient, result.FailureCategory);
+        Assert.Equal(ErrorKind.Transient, result.ApplicationError?.Kind);
     }
 
     [Fact]

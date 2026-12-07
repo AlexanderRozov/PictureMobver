@@ -40,6 +40,14 @@ public sealed class DownloadFailureClassifierTests
     }
 
     [Fact]
+    public void Classifies_attempt_timeout_as_transient()
+    {
+        var failure = DownloadFailureClassifier.Classify(new TimeoutException("attempt timed out"));
+        Assert.Equal(DownloadFailureCategory.Transient, failure.Category);
+        Assert.True(failure.IsRetryable);
+    }
+
+    [Fact]
     public void Preserves_retry_after_metadata()
     {
         var exception = new GalleryHttpException(

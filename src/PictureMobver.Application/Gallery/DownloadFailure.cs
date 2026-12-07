@@ -1,4 +1,5 @@
 using System.Net;
+using System.Runtime.ExceptionServices;
 using PictureMobver.Application.Results;
 
 namespace PictureMobver.Application.Gallery;
@@ -57,7 +58,10 @@ public static class DownloadFailureClassifier
         ArgumentNullException.ThrowIfNull(exception);
 
         if (exception is OperationCanceledException)
-            throw exception;
+        {
+            ExceptionDispatchInfo.Capture(exception).Throw();
+            throw new InvalidOperationException("Unreachable cancellation classification path.");
+        }
 
         if (exception is GalleryHttpException galleryHttp)
             return ClassifyHttp(galleryHttp.StatusCode, galleryHttp.RetryAfterDelay,
