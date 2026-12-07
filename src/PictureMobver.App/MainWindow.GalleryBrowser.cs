@@ -153,16 +153,21 @@ public sealed partial class MainWindow
                     var providerPageLimit = _downloadAllRunning && _downloadAllPageLimit > 0
                         ? Math.Min(GallerySearchSafetyPageLimit, _downloadAllPageLimit)
                         : GallerySearchSafetyPageLimit;
+                    // E-Hentai pagination is cursor-based: page N depends on the next-link
+                    // returned by page N-1. Do not schedule these pages concurrently.
+                    var pageConcurrency = provider.SourceId.Equals("e-hentai", StringComparison.OrdinalIgnoreCase)
+                        ? 1
+                        : GallerySearchPageConcurrency;
                     for (var firstPageNumber = 1;
                          firstPageNumber <= providerPageLimit && !stopLoading;
-                         firstPageNumber += GallerySearchPageConcurrency)
+                         firstPageNumber += pageConcurrency)
                     {
                         if (_downloadAllSearchCancellationRequested)
                             throw new OperationCanceledException();
                         if (_downloadAllRunning)
                             _downloadAllCancellation?.Token.ThrowIfCancellationRequested();
 
-                        var pageNumbers = Enumerable.Range(firstPageNumber, GallerySearchPageConcurrency)
+                        var pageNumbers = Enumerable.Range(firstPageNumber, pageConcurrency)
                             .Where(pageNumber => pageNumber <= providerPageLimit)
                             .ToArray();
                         GalleryStatusLabel.Text =
