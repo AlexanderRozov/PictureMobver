@@ -110,6 +110,7 @@ Audit evidence: project files, Core abstractions, `FileSortService.cs`, `ImageCa
 ## Change log
 
 | Date | Change | Commit |
+| 2026-12-08 | Aligned extracted Danbooru helper type names with their file names and corrected the root live-test attribute references | pending |
 | 2026-12-08 | Completed recursive source-tree declaration audit (168 C# files); split the final Result/Error/progress contract files so each declaration has its own file | `3340344a13478253a7629bb75f72520f891a77c7` |
 | 2026-12-08 | Follow-up audit removed remaining nested Danbooru stream and viewer-cache entry types; normalized extracted BK-tree type formatting | `82344e48969ba9c3e29c62670ed0eff9c0cd24dd` |
 | 2026-12-08 | Split the remaining integration-test live attribute into its own file; continued one-type-per-file audit across tests | `a7a64826792c7e1d1e44f76678f0742d6aadfd3d` |
