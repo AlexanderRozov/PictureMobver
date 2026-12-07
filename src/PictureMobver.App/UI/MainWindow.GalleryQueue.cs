@@ -150,9 +150,18 @@ public sealed partial class MainWindow
             var ignoredByExtension = allPosts.Count - allowedPosts.Length;
             var missingPosts = allowedPosts.Where(post =>
                 !_localGalleryFileIndex.TryGet(post.SourceId, post.Id, out _)).ToArray();
-            var added = missingPosts.Length == 0
-                ? 0
-                : await _galleryQueue.EnqueueAsync(missingPosts, _galleryDestination!);
+            var added = 0;
+            if (missingPosts.Length > 0)
+            {
+                var enqueueResult = await _galleryQueue.EnqueueResultAsync(missingPosts, _galleryDestination!);
+                if (enqueueResult.IsFailure)
+                {
+                    GalleryStatusLabel.Text = $"Queue storage failed · {enqueueResult.Error!.Message}";
+                    return;
+                }
+
+                added = enqueueResult.Value;
+            }
             RefreshGalleryQueueView();
             GalleryStatusLabel.Text = scanWarnings.Count > 0
                 ? $"Partial list added · {allPosts.Count:N0} unique · {localCount:N0} already local · {added:N0} queued · stopped at source page errors"
@@ -283,7 +292,13 @@ public sealed partial class MainWindow
             _ => GalleryDownloadOrder.OldestFirst
         };
         await _galleryQueueInitialization;
-        await _galleryQueue.SetOrderAsync(order);
+        var orderResult = await _galleryQueue.SetOrderResultAsync(order);
+        if (orderResult.IsFailure)
+        {
+            GalleryStatusLabel.Text = $"Queue order could not be saved · {orderResult.Error!.Message}";
+            return;
+        }
+
         var label = GalleryQueueOrderComboBox.SelectedIndex switch
         {
             1 => "newest first · from end",
@@ -373,9 +388,15 @@ public sealed partial class MainWindow
         await _galleryQueueInitialization;
         var selected = GalleryQueueList.SelectedItems?.OfType<GalleryDownloadQueueItem>().ToArray() ?? [];
         if (selected.Length == 0) { GalleryStatusLabel.Text = "Select queue items to remove"; return; }
-        var removed = await _galleryQueue.RemoveAsync(selected.Select(x => (x.SourceId, x.PostId)));
+        var removeResult = await _galleryQueue.RemoveResultAsync(selected.Select(x => (x.SourceId, x.PostId)));
+        if (removeResult.IsFailure)
+        {
+            GalleryStatusLabel.Text = $"Queue items could not be removed · {removeResult.Error!.Message}";
+            return;
+        }
+
         RefreshGalleryQueueView();
-        GalleryStatusLabel.Text = $"Removed {removed} queue item(s)";
+        GalleryStatusLabel.Text = $"Removed {removeResult.Value} queue item(s)";
     }
 
     private async Task ClearCompletedGalleryQueueItemsAsync()
@@ -384,9 +405,15 @@ public sealed partial class MainWindow
         var completed = _galleryQueue.Items
             .Where(x => x.Status == GalleryDownloadStatus.Completed)
             .Select(x => (x.SourceId, x.PostId)).ToArray();
-        var removed = await _galleryQueue.RemoveAsync(completed);
+        var removeResult = await _galleryQueue.RemoveResultAsync(completed);
+        if (removeResult.IsFailure)
+        {
+            GalleryStatusLabel.Text = $"Completed queue items could not be removed · {removeResult.Error!.Message}";
+            return;
+        }
+
         RefreshGalleryQueueView();
-        GalleryStatusLabel.Text = $"Removed {removed} completed item(s)";
+        GalleryStatusLabel.Text = $"Removed {removeResult.Value} completed item(s)";
     }
 
     private async Task ClearAllGalleryQueueItemsAsync()
@@ -394,9 +421,15 @@ public sealed partial class MainWindow
         await _galleryQueueInitialization;
         _galleryDownloadCancellation?.Cancel();
         while (_galleryDownloadRunning) await Task.Delay(50);
-        var removed = await _galleryQueue.ClearAsync();
+        var clearResult = await _galleryQueue.ClearResultAsync();
+        if (clearResult.IsFailure)
+        {
+            GalleryStatusLabel.Text = $"Queue could not be cleared · {clearResult.Error!.Message}";
+            return;
+        }
+
         RefreshGalleryQueueView();
-        GalleryStatusLabel.Text = $"Queue cleared · removed {removed} item(s)";
+        GalleryStatusLabel.Text = $"Queue cleared · removed {clearResult.Value} item(s)";
         GalleryQueueCurrentLabel.Text = "Waiting for downloads";
         GalleryQueueSpeedLabel.Text = "0 B/s";
         GalleryQueueProgressBar.Value = 0;
@@ -413,9 +446,15 @@ public sealed partial class MainWindow
             .Select(x => x.Post)
             .ToArray();
         if (failed.Length == 0) { GalleryStatusLabel.Text = "No failed or unavailable downloads to retry"; return; }
-        var added = await _galleryQueue.EnqueueAsync(failed, _galleryDestination!);
+        var enqueueResult = await _galleryQueue.EnqueueResultAsync(failed, _galleryDestination!);
+        if (enqueueResult.IsFailure)
+        {
+            GalleryStatusLabel.Text = $"Failed items could not be requeued · {enqueueResult.Error!.Message}";
+            return;
+        }
+
         RefreshGalleryQueueView();
-        GalleryStatusLabel.Text = $"Retrying {added} failed / unavailable posts";
+        GalleryStatusLabel.Text = $"Retrying {enqueueResult.Value} failed / unavailable posts";
         await ResumeGalleryDownloadsAsync();
     }
 

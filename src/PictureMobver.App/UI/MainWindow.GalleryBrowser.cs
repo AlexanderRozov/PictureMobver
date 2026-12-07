@@ -17,7 +17,13 @@ public sealed partial class MainWindow
     {
         try
         {
-            await _galleryQueue.LoadAsync();
+            var loadResult = await _galleryQueue.LoadResultAsync();
+            if (loadResult.IsFailure)
+            {
+                GalleryStatusLabel.Text = $"Queue restore failed: {loadResult.Error!.Message}";
+                return;
+            }
+
             _isApplyingQueueOrder = true;
             GalleryQueueOrderComboBox.SelectedIndex = _galleryQueue.QueueOrder switch
             {
