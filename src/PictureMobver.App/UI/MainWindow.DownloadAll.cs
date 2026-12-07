@@ -6,6 +6,7 @@ using PictureMobver.Infrastructure.Downloads;
 using System.Collections.ObjectModel;
 using System.Threading.Channels;
 using System.Text.Json;
+using PictureMobver.Infrastructure.Gallery;
 
 namespace PictureMobver.App;
 

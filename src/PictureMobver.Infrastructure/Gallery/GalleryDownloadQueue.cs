@@ -9,8 +9,9 @@ using PictureMobver.Application.Results;
 using PictureMobver.Core.Abstractions;
 using PictureMobver.Core.Models;
 using PictureMobver.Infrastructure.Diagnostics;
+using PictureMobver.Infrastructure.Downloads;
 
-namespace PictureMobver.Infrastructure.Downloads;
+namespace PictureMobver.Infrastructure.Gallery;
 
 /// <summary>
 /// SQLite-backed durable download queue. State transitions are committed individually,

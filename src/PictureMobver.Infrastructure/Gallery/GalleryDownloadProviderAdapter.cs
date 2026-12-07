@@ -2,7 +2,7 @@ using PictureMobver.Application.Gallery;
 using PictureMobver.Core.Abstractions;
 using PictureMobver.Core.Models;
 
-namespace PictureMobver.Infrastructure.Downloads;
+namespace PictureMobver.Infrastructure.Gallery;
 
 /// <summary>
 /// Compatibility adapter around the legacy exception-based gallery provider contracts.
