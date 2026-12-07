@@ -110,24 +110,24 @@ Audit evidence: project files, Core abstractions, `FileSortService.cs`, `ImageCa
 ## Change log
 
 | Date | Change | Commit |
-| 2026-12-08 | Kept the opt-in Danbooru xUnit fact attribute public after extracting it from the test class | pending |
-| 2026-12-08 | Finished filename/type-name verification and renamed Pixiv, X WebView and Zerochan response stream types to match their dedicated files | pending |
-| 2026-12-08 | Aligned extracted Danbooru helper type names with their file names and corrected the root live-test attribute references | pending |
+| 2026-12-08 | Kept the opt-in Danbooru xUnit fact attribute public after extracting it from the test class | `3a5968039d66ff3c6ec0cefd5e95b9e9f5cc7e0a` |
+| 2026-12-08 | Finished filename/type-name verification and renamed Pixiv, X WebView and Zerochan response stream types to match their dedicated files | `fb12269dd3c94a55cdb7dbc5bb493ebadd2d89c3` |
+| 2026-12-08 | Aligned extracted Danbooru helper type names with their file names and corrected the root live-test attribute references | `cb475f9c0c817eca115ac9ff98e7c0b0f78e3f8f` |
 | 2026-12-08 | Completed recursive source-tree declaration audit (168 C# files); split the final Result/Error/progress contract files so each declaration has its own file | `3340344a13478253a7629bb75f72520f891a77c7` |
 | 2026-12-08 | Follow-up audit removed remaining nested Danbooru stream and viewer-cache entry types; normalized extracted BK-tree type formatting | `82344e48969ba9c3e29c62670ed0eff9c0cd24dd` |
 | 2026-12-08 | Split the remaining integration-test live attribute into its own file; continued one-type-per-file audit across tests | `a7a64826792c7e1d1e44f76678f0742d6aadfd3d` |
 | 2026-12-08 | Extracted nested test providers, stream fakes, HTTP handlers and live-test attributes into standalone test files; test classes now contain only test cases | `bee91cf1ac6ee3e9193d8bec7f1a4a5e642315cd` |
 | 2026-12-08 | Split application failure/download DTOs, gallery post/search models, provider settings, JSON log DTO/context and structured logger implementation helpers into one-type-per-file layout | `e212d0d7f6281713c9be75054edfdebcd154bede` |
 | 2026-12-08 | Split Danbooru, Konachan/Safebooru, cache, viewer-media, animated-image and duplicate-matcher helper types; extracted gallery download state and local-file records | `726b61d498152742807daffe419c9efc7d93a092` |
-| 2026-12-08 | Continued one-type-per-file cleanup: split Core sort/duplicate/retouch models and Infrastructure compression models; extracted RetouchCanvas mask stroke; removed unused nested adaptive lease | pending |
-| 2026-12-08 | Extracted EHentai, Wallhaven and gallery HTTP pipeline test doubles into separate top-level test files | pending |
-| 2026-12-08 | Moved five GalleryBrowserTests fake providers/HTTP handler out of the test class into individually named files | pending |
-| 2026-12-08 | Extracted the compression result row model from the Avalonia view into its own file | pending |
-| 2026-12-08 | Moved resumable-transfer checkpoint model and JSON source-generation context into their own files | pending |
-| 2026-12-08 | Extracted Wallhaven query parser and response-owning stream into separate top-level files | pending |
-| 2026-12-08 | Extracted Pixiv, Zerochan and X WebView response-owning stream wrappers into separate top-level types | pending |
-| 2026-12-08 | Split the download outcome journal status enum and immutable outcome record into their own files | pending |
-| 2026-12-08 | Started repository-wide C# type/file normalization; extracted queue, Booru, Download All, E-Hentai and X browser helper types into separate files | pending |
+| 2026-12-08 | Continued one-type-per-file cleanup: split Core sort/duplicate/retouch models and Infrastructure compression models; extracted RetouchCanvas mask stroke; removed unused nested adaptive lease | `245d83d9e843b6dd0167cb3c2ee72f326414eece` |
+| 2026-12-08 | Extracted EHentai, Wallhaven and gallery HTTP pipeline test doubles into separate top-level test files | `a765db30a8bdbee4b06b6e993e9bbe716cfff548` |
+| 2026-12-08 | Moved five GalleryBrowserTests fake providers/HTTP handler out of the test class into individually named files | `9c05dbd491151d2103e524871012346769ff9fb7` |
+| 2026-12-08 | Extracted the compression result row model from the Avalonia view into its own file | `06740ca3cb160aa1e67d21483cc30d9e03a095eb` |
+| 2026-12-08 | Moved resumable-transfer checkpoint model and JSON source-generation context into their own files | `0da70dc3d92a7773f22207595c6f8b66f09dcd5e` |
+| 2026-12-08 | Extracted Wallhaven query parser and response-owning stream into separate top-level files | `091cba36200dc6c38a702595d5c0cc0254b7818f` |
+| 2026-12-08 | Extracted Pixiv, Zerochan and X WebView response-owning stream wrappers into separate top-level types | `73bc8aa91ae5559df6e3ef63cd28bde4f5d51e9f` |
+| 2026-12-08 | Split the download outcome journal status enum and immutable outcome record into their own files | `907a08b5e635f3838e0935377c25bbade37d80c5` |
+| 2026-12-08 | Started repository-wide C# type/file normalization; extracted queue, Booru, Download All, E-Hentai and X browser helper types into separate files | `ace85bbd3e4aeef408bc539615b1a2e468e91c46`, `ca018b25bffd00307fd84a5afc0c1671287b576f`, `70b400806060e7d2df00173f705cd1ea56e980c5`, `85f5fdc307ce368fa465a9a7b9491fb54adeb343` |
 |---|---|---|
 | 2026-12-08 | Documented one-type-per-file and no-nested-types rules; legacy file audit remains pending | `f4c57c988db63f26909c83fa83addfa276c1be45` |
 | 2026-12-08 | Outcome journal returns typed storage/validation failures while preserving cancellation; queue logs journal failures without exception-based flow control | `1db8f88138bf2296c83a7182e9a5ebfaecd9c4d2` |
