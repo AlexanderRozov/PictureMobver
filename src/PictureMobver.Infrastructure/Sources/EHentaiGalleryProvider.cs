@@ -1,6 +1,5 @@
 using System.Collections.Concurrent;
 using System.Net;
-using System.Text.Json;
 using System.Text.RegularExpressions;
 using Microsoft.Extensions.Logging;
 using PictureMobver.Infrastructure.Diagnostics;
@@ -30,7 +29,7 @@ public sealed class EHentaiGalleryProvider(HttpClient? client = null)
 
     private void Trace(string stage, object? data = null)
     {
-        var details = data is null ? string.Empty : JsonSerializer.Serialize(data);
+        var details = data?.ToString() ?? string.Empty;
         details = Regex.Replace(details, @"(?<=/s/)[^/""?]+", "[redacted]");
         details = Regex.Replace(details, @"(?<=/g/\d+/)[^/""?]+", "[redacted]");
         details = Regex.Replace(details, @"(https?://[^""\s?]+)\?[^""\s]*", "$1?[query-redacted]");
@@ -702,17 +701,12 @@ public sealed class EHentaiGalleryProvider(HttpClient? client = null)
 
         async Task SaveCheckpointAsync(bool completed)
         {
-            var manifest = System.Text.Json.JsonSerializer.Serialize(new
-            {
-                source = SourceId,
-                galleryId = post.Id,
-                galleryUrl,
-                expectedImages = expectedCount,
-                processedImages = imageIndex,
-                lastProcessedIndex = imageIndex,
-                completed,
-                updatedAtUtc = DateTimeOffset.UtcNow
-            }, new System.Text.Json.JsonSerializerOptions { WriteIndented = true });
+            var manifest = System.Text.Json.JsonSerializer.Serialize(
+                new EHentaiArchiveManifest(
+                    SourceId, post.Id, galleryUrl, expectedCount, imageIndex, imageIndex,
+                    completed, DateTimeOffset.UtcNow),
+                new PictureMobverJsonContext(new System.Text.Json.JsonSerializerOptions { WriteIndented = true })
+                    .EHentaiArchiveManifest);
             await File.WriteAllTextAsync(manifestTemp, manifest, cancellationToken);
             File.Move(manifestTemp, manifestPath, overwrite: true);
         }
