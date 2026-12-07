@@ -170,7 +170,7 @@ public sealed class GalleryDownloadQueue
                 }
                 catch (OperationCanceledException) { throw; }
                 catch (Exception exception) when (
-                    exception is IOException or UnauthorizedAccessException or JsonException)
+                    exception is IOException or UnauthorizedAccessException or System.Security.SecurityException or JsonException)
                 {
                     return OperationResult.Failure(Error.Storage("gallery_queue.legacy_read", exception.Message));
                 }
@@ -293,7 +293,7 @@ public sealed class GalleryDownloadQueue
         }
         catch (OperationCanceledException) { throw; }
         catch (Exception exception) when (
-            exception is IOException or UnauthorizedAccessException or SqliteException)
+            exception is IOException or UnauthorizedAccessException or System.Security.SecurityException or SqliteException)
         {
             return OperationResult.Failure(Error.Storage("gallery_queue.load_storage", exception.Message));
         }

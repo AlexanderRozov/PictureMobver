@@ -200,7 +200,7 @@ public sealed class SqliteGalleryDownloadQueuePersistence : IGalleryDownloadQueu
     {
         try { await operation(); return OperationResult.Success(); }
         catch (OperationCanceledException) { throw; }
-        catch (Exception exception) when (exception is SqliteException or IOException or UnauthorizedAccessException or JsonException)
+        catch (Exception exception) when (exception is SqliteException or IOException or UnauthorizedAccessException or System.Security.SecurityException or JsonException)
         { return OperationResult.Failure(Error.Storage(errorCode, exception.Message)); }
     }
 
