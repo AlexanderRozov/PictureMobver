@@ -1,4 +1,5 @@
 using Microsoft.Data.Sqlite;
+using PictureMobver.Application.Results;
 using System.Security.Cryptography;
 using System.Text;
 
@@ -42,7 +43,44 @@ public sealed class GalleryDownloadOutcomeJournal
         }.ToString();
     }
 
-    public async Task<GalleryDownloadOutcome> RecordAsync(
+    public Task<GalleryDownloadOutcome> RecordAsync(
+        string sourceId, long postId, int mediaIndex, GalleryDownloadOutcomeStatus status,
+        string? filePath = null, string? error = null,
+        CancellationToken cancellationToken = default) =>
+        RecordCoreAsync(sourceId, postId, mediaIndex, status, filePath, error, cancellationToken);
+
+    /// <summary>
+    /// Records an outcome and converts expected local storage failures into a typed result.
+    /// Caller-requested cancellation continues to propagate.
+    /// </summary>
+    public async Task<Result<GalleryDownloadOutcome>> RecordResultAsync(
+        string sourceId, long postId, int mediaIndex, GalleryDownloadOutcomeStatus status,
+        string? filePath = null, string? error = null,
+        CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var outcome = await RecordCoreAsync(
+                sourceId, postId, mediaIndex, status, filePath, error, cancellationToken);
+            return Result<GalleryDownloadOutcome>.Success(outcome);
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (InvalidDataException exception)
+        {
+            return Result<GalleryDownloadOutcome>.Failure(
+                Error.Validation("gallery.outcome_journal.invalid_output", exception.Message));
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or SqliteException)
+        {
+            return Result<GalleryDownloadOutcome>.Failure(
+                Error.Storage("gallery.outcome_journal.storage", exception.Message));
+        }
+    }
+
+    private async Task<GalleryDownloadOutcome> RecordCoreAsync(
         string sourceId, long postId, int mediaIndex, GalleryDownloadOutcomeStatus status,
         string? filePath = null, string? error = null,
         CancellationToken cancellationToken = default)

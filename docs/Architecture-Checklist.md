@@ -12,7 +12,7 @@ Status legend: [x] verified complete, [~] partially implemented / audit incomple
 |---|---|---|
 | 1 | Architecture audit and Result foundation | [~] Result primitives and failure mapping exist; queue/provider contract migration remains |
 | 2 | Core / Infrastructure boundary cleanup | [x] File sorting moved behind a Core contract; Core source audit found no concrete filesystem, HTTP, SQLite or imaging adapters |
-| 3 | Result integration in download workflows | [~] Legacy provider exceptions are isolated by a typed Infrastructure adapter; retry metadata and cancellation are preserved; provider contracts and queue/storage failures remain to migrate |
+| 3 | Result integration in download workflows | [~] Legacy provider exceptions are isolated by a typed Infrastructure adapter; outcome-journal storage failures now return typed results; queue database and filesystem failure paths remain to migrate |
 | 4 | Application use cases and MainWindow orchestration | [ ] Pending |
 | 5 | CancellationToken coverage | [~] Some contracts already support cancellation; systematic audit pending |
 | 6 | MVVM, naming and immutable models | [ ] Pending |
@@ -27,7 +27,8 @@ Status legend: [x] verified complete, [~] partially implemented / audit incomple
 - [x] Keep caller-requested cancellation outside Result; it continues to propagate as cancellation rather than becoming a normal failure.
 - [x] Map `DownloadFailureInfo` categories to provider-neutral Application `Error` values and expose the typed error on failed sequential download results.
 - [x] Queue retry boundary converts expected provider failures into `Result<string>` and the worker maps typed errors to `Unavailable` / `Failed` states without exception-based flow control.
-- [~] Provider contracts still throw exceptions; queue persistence, hashing and other storage operations still use exception-based failure handling.
+- [~] Provider contracts still throw exceptions; queue database persistence, hashing and some filesystem operations still use exception-based failure handling.
+- [x] Outcome journal exposes `RecordResultAsync`, mapping expected SQLite/filesystem failures to `ErrorKind.Storage` and invalid output to validation errors; caller cancellation propagates unchanged.
 - [x] Add focused tests for success, failure, null error rejection and value/error invariants.
 - [x] Add tests for category-to-Error mapping and ensure cancellation is never classified as retryable.
 - [x] Queue workflow test verifies a 404 becomes `Unavailable`, retains the media URL in the diagnostic and is not retried.
@@ -102,6 +103,7 @@ Audit evidence: project files, Core abstractions, `FileSortService.cs`, `ImageCa
 
 | Date | Change | Commit |
 |---|---|---|
+| 2026-12-08 | Outcome journal returns typed storage/validation failures while preserving cancellation; queue logs journal failures without exception-based flow control | pending |
 | 2026-12-08 | Fixed adapter metadata signature and source formatting after review | `e39018e09d3d5cc60d4dcea13970b44396e4ab9a` |
 | 2026-12-08 | Queue retry boundary now returns `Result<string>`; worker handles typed missing/failure outcomes; added 404 queue test | `68c60e4a4d94072dc98752e92f703433419e0e0b` |
 | 2026-12-08 | Completed Core source audit; mapped download failure taxonomy to Application Error; separated attempt timeout from caller cancellation; added timeout/cancellation tests | `d63f868bd2100eefb0c43479edd025989491dcce` |

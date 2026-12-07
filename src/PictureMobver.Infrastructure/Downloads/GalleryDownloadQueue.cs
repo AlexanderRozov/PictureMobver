@@ -563,15 +563,13 @@ public sealed class GalleryDownloadQueue
         GalleryDownloadQueueItem item, string? path, GalleryDownloadOutcomeStatus status,
         string? error, CancellationToken cancellationToken)
     {
-        try
+        var result = await _outcomeJournal.RecordResultAsync(
+            item.SourceId, item.PostId, 0, status, path, error, cancellationToken);
+        if (result.IsFailure)
         {
-            await _outcomeJournal.RecordAsync(item.SourceId, item.PostId, 0, status,
-                path, error, cancellationToken);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or SqliteException or InvalidDataException)
-        {
-            _logger.LogWarning(ex, "Could not write gallery download outcome. Source={SourceId} PostId={PostId}",
-                item.SourceId, item.PostId);
+            _logger.LogWarning(
+                "Could not write gallery download outcome. Source={SourceId} PostId={PostId} ErrorCode={ErrorCode} Error={Error}",
+                item.SourceId, item.PostId, result.Error!.Code, result.Error.Message);
             // The queue's own durable state remains authoritative if integrity journaling fails.
         }
     }
