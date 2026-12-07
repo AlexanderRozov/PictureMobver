@@ -255,6 +255,13 @@ public sealed class GalleryImageViewerWindow : Window
         StagedMediaFile? stagedMedia = null;
         var post = _posts[_index];
         var provider = _providers.GetRequired(post.SourceId);
+        using var logScope = _logger.BeginScope(new Dictionary<string, object?>
+        {
+            ["CorrelationId"] = Guid.NewGuid().ToString("N"),
+            ["SourceId"] = post.SourceId,
+            ["PostId"] = post.Id,
+            ["MediaIndex"] = _currentMediaIndex
+        });
 
         _image.Source = null;
         _saveToFolderButton.IsEnabled = false;

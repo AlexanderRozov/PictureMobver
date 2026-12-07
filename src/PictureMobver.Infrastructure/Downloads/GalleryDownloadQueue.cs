@@ -448,6 +448,12 @@ public sealed class GalleryDownloadQueue
             }
             finally { _gate.Release(); }
 
+            using var logScope = _logger.BeginScope(new Dictionary<string, object?>
+            {
+                ["CorrelationId"] = Guid.NewGuid().ToString("N"),
+                ["SourceId"] = item.SourceId,
+                ["PostId"] = item.PostId
+            });
             try
             {
                 var existingPath = FindExistingDownloadedPath(provider, item);
