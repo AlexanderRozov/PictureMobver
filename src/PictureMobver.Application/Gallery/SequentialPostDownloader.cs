@@ -1,5 +1,6 @@
 using PictureMobver.Core.Abstractions;
 using PictureMobver.Core.Models;
+using PictureMobver.Application.Results;
 
 namespace PictureMobver.Application.Gallery;
 
@@ -11,7 +12,8 @@ public sealed record PostDownloadResult(
     string? FilePath,
     int Attempts,
     string? Error,
-    DownloadFailureCategory? FailureCategory = null)
+    DownloadFailureCategory? FailureCategory = null,
+    Error? ApplicationError = null)
 {
     /// <summary>True when only a smaller sample could be saved (the file name carries the "_sample" suffix).</summary>
     public bool IsReducedQuality => Succeeded && GalleryFileNaming.IsSampleFile(FilePath);
@@ -67,12 +69,22 @@ public sealed class SequentialPostDownloader(
             {
                 throw;
             }
+            catch (OperationCanceledException) when (attemptCancellation.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
+            {
+                var timeout = new TimeoutException($"Download attempt timed out after {_attemptTimeout.TotalMinutes:0} min.");
+                var failure = DownloadFailureClassifier.Classify(timeout, DownloadFailureStage.Transport);
+                lastError = failure.Message;
+                lastCategory = failure.Category;
+                if (attempt == _maxAttempts) break;
+                var fallbackDelay = TimeSpan.FromMilliseconds(
+                    _retryDelay.TotalMilliseconds * Math.Pow(2, Math.Min(attempt - 1, 4)));
+                var delay = failure.GetRetryDelay(fallbackDelay, DateTimeOffset.UtcNow);
+                if (delay > TimeSpan.Zero) await Task.Delay(delay, cancellationToken);
+            }
             catch (Exception ex)
             {
                 var failure = DownloadFailureClassifier.Classify(ex, DownloadFailureStage.Transport);
-                lastError = ex is OperationCanceledException
-                    ? $"timed out after {_attemptTimeout.TotalMinutes:0} min"
-                    : failure.Message;
+                lastError = failure.Message;
                 lastCategory = failure.Category;
 
                 if (!failure.IsRetryable || attempt == _maxAttempts)
@@ -86,7 +98,10 @@ public sealed class SequentialPostDownloader(
             }
         }
 
+        var finalError = lastCategory.HasValue
+            ? new DownloadFailureInfo(lastCategory.Value, null, null, lastError ?? "Download failed.").ToError()
+            : new Error("download.failed", lastError ?? "Download failed.", ErrorKind.Unexpected);
         return new PostDownloadResult(false, null,
-            attemptsMade, lastError, lastCategory);
+            attemptsMade, lastError, lastCategory, finalError);
     }
 }

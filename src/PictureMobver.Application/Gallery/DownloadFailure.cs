@@ -1,4 +1,5 @@
 using System.Net;
+using PictureMobver.Application.Results;
 
 namespace PictureMobver.Application.Gallery;
 
@@ -28,6 +29,16 @@ public sealed record DownloadFailureInfo(
     public bool IsRetryable =>
         Category is DownloadFailureCategory.Transient or DownloadFailureCategory.RateLimited;
 
+    public Error ToError() => Category switch
+    {
+        DownloadFailureCategory.Transient => Error.Transient("download.transient", Message),
+        DownloadFailureCategory.RateLimited => Error.RateLimited("download.rate_limited", Message),
+        DownloadFailureCategory.Missing => Error.NotFound("download.not_found", Message),
+        DownloadFailureCategory.Rejected => new Error("download.rejected", Message, ErrorKind.Rejected),
+        DownloadFailureCategory.LocalIo => Error.Storage("download.storage", Message),
+        _ => new Error("download.unexpected", Message, ErrorKind.Unexpected)
+    };
+
     public TimeSpan GetRetryDelay(TimeSpan fallback, DateTimeOffset nowUtc)
     {
         if (RetryAfterDate.HasValue)
@@ -44,6 +55,9 @@ public static class DownloadFailureClassifier
         DownloadFailureStage stage = DownloadFailureStage.Unknown)
     {
         ArgumentNullException.ThrowIfNull(exception);
+
+        if (exception is OperationCanceledException)
+            throw exception;
 
         if (exception is GalleryHttpException galleryHttp)
             return ClassifyHttp(galleryHttp.StatusCode, galleryHttp.RetryAfterDelay,
@@ -65,7 +79,7 @@ public static class DownloadFailureClassifier
             return new(DownloadFailureCategory.Transient, null, null, io.Message);
         }
 
-        if (exception is TimeoutException or OperationCanceledException)
+        if (exception is TimeoutException)
             return new(DownloadFailureCategory.Transient, null, null, exception.Message);
 
         return new(DownloadFailureCategory.Rejected, null, null, exception.Message);

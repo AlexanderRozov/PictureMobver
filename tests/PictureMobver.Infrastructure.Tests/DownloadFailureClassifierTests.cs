@@ -1,5 +1,6 @@
 using System.Net;
 using PictureMobver.Application.Gallery;
+using PictureMobver.Application.Results;
 
 namespace PictureMobver.Infrastructure.Tests;
 
@@ -17,6 +18,25 @@ public sealed class DownloadFailureClassifierTests
     {
         var exception = new HttpRequestException("test", null, status);
         Assert.Equal(expected, DownloadFailureClassifier.Classify(exception).Category);
+    }
+
+    [Fact]
+    public void Cancellation_is_not_classified_as_retryable_failure()
+    {
+        var exception = new OperationCanceledException("user cancelled");
+        Assert.Throws<OperationCanceledException>(() => DownloadFailureClassifier.Classify(exception));
+    }
+
+    [Theory]
+    [InlineData(DownloadFailureCategory.Transient, ErrorKind.Transient)]
+    [InlineData(DownloadFailureCategory.RateLimited, ErrorKind.RateLimited)]
+    [InlineData(DownloadFailureCategory.Missing, ErrorKind.NotFound)]
+    [InlineData(DownloadFailureCategory.Rejected, ErrorKind.Rejected)]
+    [InlineData(DownloadFailureCategory.LocalIo, ErrorKind.Storage)]
+    public void Maps_download_failure_to_application_error(DownloadFailureCategory category, ErrorKind expected)
+    {
+        var failure = new DownloadFailureInfo(category, null, null, "failure");
+        Assert.Equal(expected, failure.ToError().Kind);
     }
 
     [Fact]

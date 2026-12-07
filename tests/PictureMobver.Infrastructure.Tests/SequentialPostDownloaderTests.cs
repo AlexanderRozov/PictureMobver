@@ -1,4 +1,5 @@
 using PictureMobver.Application.Gallery;
+using PictureMobver.Application.Results;
 using PictureMobver.Core.Abstractions;
 using PictureMobver.Core.Models;
 
@@ -64,6 +65,8 @@ public sealed class SequentialPostDownloaderTests
         Assert.False(result.Succeeded);
         Assert.Equal(1, provider.Calls);
         Assert.Equal(DownloadFailureCategory.Missing, result.FailureCategory);
+        Assert.NotNull(result.ApplicationError);
+        Assert.Equal(ErrorKind.NotFound, result.ApplicationError.Kind);
     }
 
     [Fact]

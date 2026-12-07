@@ -11,8 +11,8 @@ Status legend: [x] verified complete, [~] partially implemented / audit incomple
 | Stage | Scope | Status |
 |---|---|---|
 | 1 | Architecture audit and Result foundation | [~] Foundation committed; download-flow integration and broader verification remain |
-| 2 | Core / Infrastructure boundary cleanup | [~] File sorting moved behind a Core contract; unused Core scanner removed; full dependency scan remains |
-| 3 | Result integration in download workflows | [ ] Pending |
+| 2 | Core / Infrastructure boundary cleanup | [x] File sorting moved behind a Core contract; Core source audit found no concrete filesystem, HTTP, SQLite or imaging adapters |
+| 3 | Result integration in download workflows | [~] Failure taxonomy now maps to Application Error; queue/provider return contracts still need migration |
 | 4 | Application use cases and MainWindow orchestration | [ ] Pending |
 | 5 | CancellationToken coverage | [~] Some contracts already support cancellation; systematic audit pending |
 | 6 | MVVM, naming and immutable models | [ ] Pending |
@@ -25,9 +25,11 @@ Status legend: [x] verified complete, [~] partially implemented / audit incomple
 - [x] Add `Result<T>`, non-generic `OperationResult`, and a typed `Error` model in Application.
 - [x] Define provider-neutral error kinds: validation, not found, conflict, transient, rate limited, storage, rejected and unexpected.
 - [x] Keep caller-requested cancellation outside Result; it continues to propagate as cancellation rather than becoming a normal failure.
-- [ ] Map `DownloadFailureClassifier` to application errors and migrate download operations from exception-based expected-failure flow.
+- [x] Map `DownloadFailureInfo` categories to provider-neutral Application `Error` values and expose the typed error on failed sequential download results.
+- [~] Queue and provider APIs still use exceptions for transport/storage failures; broader migration to `Result<T>` is pending.
 - [x] Add focused tests for success, failure, null error rejection and value/error invariants.
-- [ ] Add integration tests for download classification and cancellation behavior.
+- [x] Add tests for category-to-Error mapping and ensure cancellation is never classified as retryable.
+- [~] End-to-end workflow tests for timeout vs user cancellation remain pending.
 
 ### 1.2 Core / Infrastructure boundaries
 
@@ -36,8 +38,7 @@ Status legend: [x] verified complete, [~] partially implemented / audit incomple
 - [~] Core contains provider-neutral contracts such as `IGallerySourceProvider`, `IImageSourceProvider` and `IImagePreviewProvider`.
 - [x] Move file sorting behind `IFileSortService` in Core; the filesystem implementation now lives in Infrastructure and is exposed through the desktop composition root.
 - [x] Remove the unused legacy `ImageCatalog` filesystem scanner from Core; active local-image enumeration uses the Application `StreamImageCatalog` and source-provider pipeline.
-- [ ] Complete a full source-level scan for hidden filesystem/network dependencies and move any remaining concrete adapters out of Core.
-- [ ] Complete a full source-level scan for hidden filesystem/network dependencies and move any remaining concrete adapters out of Core.
+- [x] Complete a source-level scan of all Core C# files: no filesystem I/O, HTTP client, SQLite, SkiaSharp or Avalonia implementations found. Path string formatting remains in path-related models only.
 - [ ] Remove direct Infrastructure construction from UI/window code through the composition root and Application use cases.
 
 Audit evidence: project files, Core abstractions, `FileSortService.cs`, `ImageCatalog.cs`, `MainWindow.axaml.cs`.
@@ -54,7 +55,7 @@ Audit evidence: project files, Core abstractions, `FileSortService.cs`, `ImageCa
 
 - [x] Gallery provider contracts accept CancellationToken for search, tag suggestions, media streams and downloads.
 - [x] Image source and preview provider contracts accept CancellationToken.
-- [~] `ImageCatalog.ScanAsync` accepts a token and checks it while enumerating, but this concrete filesystem implementation is currently in Core.
+- [x] Local folder enumeration is implemented by the Infrastructure `LocalFolderImageSourceProvider`; Core contains no concrete scanner.
 - [~] `ImagePageBuffer` accepts a token for enumerator lifetime and page loading.
 - [~] `IFileSortService.Sort/Undo` preserve the existing synchronous contract for compatibility; asynchronous cancellable file operations remain future work.
 - [ ] Audit all asynchronous I/O in Application, Infrastructure and App, then propagate tokens through folder scanning, thumbnail decoding, queue persistence, copy/move, retouch, search and viewer prefetch.
@@ -90,15 +91,16 @@ Audit evidence: project files, Core abstractions, `FileSortService.cs`, `ImageCa
 
 ## Implementation notes
 
-- Do not convert caller-requested cancellation into a retryable transient error. Attempt timeout and user cancellation must remain distinguishable.
+- Do not convert caller-requested cancellation into a retryable transient error. Attempt timeout is explicitly translated to `TimeoutException` and remains retryable; caller cancellation propagates unchanged.
 - `DownloadFailureClassifier` is existing useful work; retain its Retry-After and HTTP classification behavior when adapting it to `Error`.
-- The current Core project has no direct third-party framework references. File sorting is now an Infrastructure adapter behind a Core interface; the unused legacy `ImageCatalog` was removed. The full Core source scan is still open.
+- The current Core project has no direct third-party framework references. File sorting is now an Infrastructure adapter behind a Core interface; the unused legacy `ImageCatalog` was removed. The Core source scan is complete: no concrete filesystem I/O, HTTP, SQLite, imaging or UI adapter was found. Path-related models use `Path` only for string formatting.
 - This checklist tracks verified progress, not assumptions. Do not mark an item complete until code and tests support it.
 
 ## Change log
 
 | Date | Change | Commit |
 |---|---|---|
+| 2026-12-08 | Completed Core source audit; mapped download failure taxonomy to Application Error; separated attempt timeout from caller cancellation | pending |
 | 2026-12-08 | Moved file sorting behind `IFileSortService`, moved implementation/tests to Infrastructure, removed unused Core filesystem scanner | `a10e31b7b2fcbbfa5ea90f5b27d66dc5d136fdc6` |
 | 2026-12-08 | Created architecture-hardening branch and initial checklist | `6bbc4b980d054bb45481d4c451dbebc7082cb8f9` |
 | 2026-12-08 | Audited Core contracts and added Application Result primitives with focused tests | `67d0f2c18862f413d98f8c1360e8badff27bc08c` |
