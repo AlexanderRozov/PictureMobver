@@ -16,6 +16,8 @@ public sealed class EHentaiGalleryProvider(HttpClient? client = null)
     : BooruGalleryProviderBase("e-hentai", "E-Hentai", "https://e-hentai.org", client), IGallerySingleImageProvider, IGalleryArchiveCompletionProvider
 {
     private readonly ConcurrentDictionary<string, ConcurrentDictionary<int, string>> _searchPageUrls = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, ConcurrentDictionary<int, SearchPageCacheEntry>> _searchPageHtml = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, SemaphoreSlim> _searchQueryGates = new(StringComparer.Ordinal);
     private readonly Dictionary<string, ViewerGalleryCache> _viewerGalleryCache = new(StringComparer.Ordinal);
     private readonly SemaphoreSlim _viewerCacheGate = new(1, 1);
     private readonly SemaphoreSlim _requestGate = new(1, 1);
@@ -123,63 +125,123 @@ public sealed class EHentaiGalleryProvider(HttpClient? client = null)
         var query = Uri.EscapeDataString(search);
         var searchKey = $"{category}|{search}";
         var firstUrl = $"/?f_cats={Uri.EscapeDataString(category)}&f_search={query}";
-        var pageUrls = _searchPageUrls.GetOrAdd(searchKey,
-            _ => new ConcurrentDictionary<int, string>());
-        pageUrls.TryAdd(1, firstUrl);
+        var pageUrls = _searchPageUrls.GetOrAdd(searchKey, _ => new ConcurrentDictionary<int, string>());
+        var pageHtml = _searchPageHtml.GetOrAdd(searchKey, _ => new ConcurrentDictionary<int, SearchPageCacheEntry>());
+        var queryGate = _searchQueryGates.GetOrAdd(searchKey, _ => new SemaphoreSlim(1, 1));
 
-        var html = string.Empty;
-        var currentUrl = firstUrl;
-        for (var currentPage = 1; currentPage <= page; currentPage++)
+        string html = string.Empty;
+        var reachedEnd = false;
+        await queryGate.WaitAsync(cancellationToken);
+        try
         {
-            if (pageUrls.TryGetValue(currentPage, out var cachedUrl))
-                currentUrl = cachedUrl;
+            var currentUrl = firstUrl;
+            for (var currentPage = 1; currentPage <= page; currentPage++)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                if (pageHtml.TryGetValue(currentPage, out var cached) &&
+                    DateTimeOffset.UtcNow - cached.FetchedAt < TimeSpan.FromMinutes(3))
+                {
+                    html = cached.Html;
+                }
+                else
+                {
+                    if (currentPage == 1)
+                    {
+                        currentUrl = firstUrl;
+                        pageUrls[1] = firstUrl;
+                    }
+                    else
+                    {
+                        if (!pageHtml.TryGetValue(currentPage - 1, out var previous))
+                            throw new InvalidDataException($"E-Hentai search page {currentPage - 1} was not cached.");
 
-            html = await GetEHtmlAsync(currentUrl, cancellationToken);
-            if (currentPage == page)
-                break;
+                        var next = System.Text.RegularExpressions.Regex.Match(
+                            previous.Html,
+                            @"<a\b[^>]*\bid=[""']unext[""'][^>]*\bhref=[""'](?<url>[^""']+)[""']",
+                            System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.Singleline);
+                        if (!next.Success)
+                        {
+                            reachedEnd = true;
+                            html = string.Empty;
+                            break;
+                        }
 
-            var next = System.Text.RegularExpressions.Regex.Match(
-                html,
-                @"<a\b[^>]*\bid=""unext""[^>]*\bhref=""(?<url>[^""]+)""",
-                System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+                        currentUrl = ResolveSitePage(System.Net.WebUtility.HtmlDecode(next.Groups["url"].Value)).AbsoluteUri;
+                        if (pageUrls.TryGetValue(currentPage, out var knownUrl) &&
+                            !knownUrl.Equals(currentUrl, StringComparison.OrdinalIgnoreCase))
+                        {
+                            foreach (var stalePage in pageHtml.Keys.Where(key => key >= currentPage))
+                                pageHtml.TryRemove(stalePage, out _);
+                            foreach (var stalePage in pageUrls.Keys.Where(key => key >= currentPage))
+                                pageUrls.TryRemove(stalePage, out _);
+                        }
+                        pageUrls[currentPage] = currentUrl;
+                    }
 
-            if (!next.Success)
-                return new GallerySearchPage([], page, false);
+                    try
+                    {
+                        html = await GetEHtmlAsync(currentUrl, cancellationToken);
+                    }
+                    catch (HttpRequestException ex)
+                    {
+                        throw new HttpRequestException(
+                            $"E-Hentai search page {currentPage} failed. URL: {currentUrl}. The pagination cursor may have expired or the site rejected the request.",
+                            ex, ex.StatusCode);
+                    }
 
-            currentUrl = ResolveSitePage(System.Net.WebUtility.HtmlDecode(next.Groups["url"].Value)).AbsoluteUri;
-            pageUrls[currentPage + 1] = currentUrl;
+                    pageHtml[currentPage] = new SearchPageCacheEntry(html, DateTimeOffset.UtcNow);
+                }
+
+                if (currentPage < page)
+                {
+                    var next = System.Text.RegularExpressions.Regex.Match(
+                        html,
+                        @"<a\b[^>]*\bid=[""']unext[""'][^>]*\bhref=[""'](?<url>[^""']+)[""']",
+                        System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.Singleline);
+                    if (!next.Success)
+                    {
+                        reachedEnd = true;
+                        html = string.Empty;
+                        break;
+                    }
+
+                    var nextUrl = ResolveSitePage(System.Net.WebUtility.HtmlDecode(next.Groups["url"].Value)).AbsoluteUri;
+                    if (nextUrl.Equals(currentUrl, StringComparison.OrdinalIgnoreCase))
+                        throw new InvalidDataException($"E-Hentai search returned a repeated cursor at page {currentPage}: {nextUrl}");
+                    pageUrls[currentPage + 1] = nextUrl;
+                }
+            }
+        }
+        finally
+        {
+            queryGate.Release();
         }
 
+        if (reachedEnd || string.IsNullOrEmpty(html))
+            return new GallerySearchPage([], page, false);
+
         var results = new List<GalleryPost>();
-        const string galleryLinkPattern = @"href=""(?<url>(?:(?:https?:)?//[^""]+)?/g/(?<id>\d+)/(?<token>[^/""]+)/?)[^""]*""";
+        const string galleryLinkPattern = @"href=[""'](?<url>(?:(?:https?:)?//[^""']+)?/g/(?<id>\d+)/(?<token>[^/""']+)/?)[^""']*[""']";
 
         foreach (System.Text.RegularExpressions.Match match in System.Text.RegularExpressions.Regex.Matches(
-            html,
-            galleryLinkPattern,
-            System.Text.RegularExpressions.RegexOptions.IgnoreCase))
+            html, galleryLinkPattern, System.Text.RegularExpressions.RegexOptions.IgnoreCase))
         {
             if (!long.TryParse(match.Groups["id"].Value, out var id))
                 continue;
 
             var rowStart = html.LastIndexOf("<tr", match.Index, StringComparison.OrdinalIgnoreCase);
             var rowEnd = html.IndexOf("</tr>", match.Index, StringComparison.OrdinalIgnoreCase);
-            var row = rowStart >= 0 && rowEnd > rowStart
-                ? html.Substring(rowStart, rowEnd + 5 - rowStart)
-                : match.Value;
-
+            var row = rowStart >= 0 && rowEnd > rowStart ? html.Substring(rowStart, rowEnd + 5 - rowStart) : match.Value;
             var galleryUrl = ResolveSitePage(System.Net.WebUtility.HtmlDecode(match.Groups["url"].Value)).AbsoluteUri;
             var titleMatch = System.Text.RegularExpressions.Regex.Match(
                 row,
-                @"<[^>]*class=""[^""]*\bglink\b[^""]*""[^>]*>(?<title>.*?)</[^>]+>",
+                @"<[^>]*class=[""'][^""']*\bglink\b[^""']*[""'][^>]*>(?<title>.*?)</[^>]+>",
                 System.Text.RegularExpressions.RegexOptions.Singleline | System.Text.RegularExpressions.RegexOptions.IgnoreCase);
-
             var title = System.Net.WebUtility.HtmlDecode(
                 System.Text.RegularExpressions.Regex.Replace(titleMatch.Groups["title"].Value, @"<.*?>", string.Empty)).Trim();
             if (string.IsNullOrWhiteSpace(title))
                 title = $"Gallery {id}";
 
-            // Lazy-loaded listings keep the real URL in data-src and a placeholder (blank.gif or a data: URI)
-            // in src. Prefer data-src, skip placeholders, resolve protocol-relative "//ehgt.org/..." URLs.
             string? preview = null;
             var imageTag = System.Text.RegularExpressions.Regex.Match(
                 row, @"<img\b[^>]*>",
@@ -189,8 +251,7 @@ public sealed class EHentaiGalleryProvider(HttpClient? client = null)
                 foreach (var attribute in new[] { "data-src", "src" })
                 {
                     var attributeMatch = System.Text.RegularExpressions.Regex.Match(
-                        imageTag.Value,
-                        $@"(?<![\w-]){attribute}\s*=\s*[""'](?<url>[^""']+)[""']",
+                        imageTag.Value, $@"(?<![\w-]){attribute}\s*=\s*[""'](?<url>[^""']+)[""']",
                         System.Text.RegularExpressions.RegexOptions.IgnoreCase);
                     if (!attributeMatch.Success) continue;
                     var candidate = System.Net.WebUtility.HtmlDecode(attributeMatch.Groups["url"].Value).Trim();
@@ -207,14 +268,10 @@ public sealed class EHentaiGalleryProvider(HttpClient? client = null)
         }
 
         var hasNextPage = System.Text.RegularExpressions.Regex.IsMatch(
-            html,
-            @"<a\b[^>]*\bid=""unext""[^>]*\bhref=""",
-            System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+            html, @"<a\b[^>]*\bid=[""']unext[""'][^>]*\bhref=[""']",
+            System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.Singleline);
 
-        return new GallerySearchPage(
-            results.Take(Math.Clamp(request.PageSize, 1, 100)).ToArray(),
-            page,
-            hasNextPage);
+        return new GallerySearchPage(results.Take(Math.Clamp(request.PageSize, 1, 100)).ToArray(), page, hasNextPage);
     }
 
     public override Task<IReadOnlyList<string>> SuggestTagsAsync(string prefix, CancellationToken cancellationToken = default) =>
