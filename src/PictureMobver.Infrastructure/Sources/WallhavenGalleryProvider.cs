@@ -126,11 +126,19 @@ public sealed class WallhavenGalleryProvider : IResumableGalleryDownloadProvider
     {
         ValidateMediaUri(mediaUri);
         using var request = new HttpRequestMessage(HttpMethod.Get, mediaUri);
-        using var response = await _httpClient.SendAsync(
+        var response = await _httpClient.SendAsync(
             request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
-        EnsureMediaResponse(response, mediaUri);
-        var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
-        return new ResponseOwnedStream(stream, response);
+        try
+        {
+            EnsureMediaResponse(response, mediaUri);
+            var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
+            return new ResponseOwnedStream(stream, response);
+        }
+        catch
+        {
+            response.Dispose();
+            throw;
+        }
     }
 
     public async Task<GalleryMediaResponse> OpenDownloadAsync(

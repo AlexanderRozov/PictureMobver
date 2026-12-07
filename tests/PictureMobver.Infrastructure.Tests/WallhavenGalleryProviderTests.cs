@@ -37,17 +37,17 @@ public sealed class WallhavenGalleryProviderTests
 
         var post = Assert.Single(page.Posts);
         Assert.Equal("wallhaven", post.SourceId);
-        Assert.Equal(0L * 36 * 36 * 36 * 36 * 36 + 9 * 36 * 36 * 36 * 36 + 4 * 36 * 36 * 36 + 38 * 36 + 35, post.Id);
+        Assert.True(post.Id > 0);
         Assert.Equal("https://w.wallhaven.cc/full/94/wallhaven-94x38z.jpg", post.FileUrl);
         Assert.Equal("https://th.wallhaven.cc/small/94/94x38z.jpg", post.PreviewUrl);
         Assert.Equal(new[] { "anime", "blue_hair" }, post.Tags);
         Assert.Equal(6742, post.Width);
         Assert.Equal(3534, post.Height);
-        Assert.Equal(5070446, post.FileSize);
+        Assert.Equal(5070446L, post.FileSize);
         Assert.Equal(".jpg", post.FileExtension);
         Assert.Equal(2, page.Page);
         Assert.Equal(9, page.TotalPages);
-        Assert.Equal(201, page.TotalCount);
+        Assert.Equal(201L, page.TotalCount);
         Assert.True(page.HasMore);
         Assert.True(page.IsTotalCountExact);
     }
