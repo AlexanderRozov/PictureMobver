@@ -104,6 +104,41 @@ public sealed class GalleryDownloadQueue
     }
 
 
+    public Task<OperationResult> LoadResultAsync(CancellationToken cancellationToken = default) =>
+        ExecuteStorageOperationAsync(
+            async () => { await LoadAsync(cancellationToken); },
+            "gallery_queue.load_storage");
+
+    public Task<Result<int>> EnqueueResultAsync(
+        IEnumerable<GalleryPost> posts,
+        string destinationDirectory,
+        CancellationToken cancellationToken = default) =>
+        ExecuteStorageResultAsync(
+            () => EnqueueAsync(posts, destinationDirectory, cancellationToken),
+            "gallery_queue.enqueue_storage");
+
+    public Task<OperationResult> SetOrderResultAsync(
+        GalleryDownloadOrder order,
+        CancellationToken cancellationToken = default) =>
+        ExecuteStorageOperationAsync(
+            () => SetOrderAsync(order, cancellationToken),
+            "gallery_queue.order_storage");
+
+    public Task<Result<int>> RemoveResultAsync(
+        IEnumerable<(string SourceId, long PostId)> keys,
+        CancellationToken cancellationToken = default)
+    {
+        var keySnapshot = keys.ToArray();
+        return ExecuteStorageResultAsync(
+            () => RemoveAsync(keySnapshot, cancellationToken),
+            "gallery_queue.remove_storage");
+    }
+
+    public Task<Result<int>> ClearResultAsync(CancellationToken cancellationToken = default) =>
+        ExecuteStorageResultAsync(
+            () => ClearAsync(cancellationToken),
+            "gallery_queue.clear_storage");
+
     public async Task LoadAsync(CancellationToken cancellationToken = default)
     {
         await _gate.WaitAsync(cancellationToken);
@@ -258,6 +293,7 @@ public sealed class GalleryDownloadQueue
             await using var connection = await OpenConnectionAsync(cancellationToken);
             await using var transaction = connection.BeginTransaction();
             var added = 0;
+            var pendingUpdates = new List<GalleryDownloadQueueItem>();
             foreach (var post in posts)
             {
                 cancellationToken.ThrowIfCancellationRequested();
@@ -281,7 +317,7 @@ public sealed class GalleryDownloadQueue
                         AddedAtUtc = DateTimeOffset.UtcNow
                     };
                     await UpsertAsync(connection, transaction, updated, cancellationToken);
-                    _items[key] = updated;
+                    pendingUpdates.Add(updated);
                     added++;
                     continue;
                 }
@@ -289,10 +325,12 @@ public sealed class GalleryDownloadQueue
                 var item = new GalleryDownloadQueueItem(post.SourceId, post.Id, post,
                     destinationDirectory, GalleryDownloadStatus.Pending, null, null, DateTimeOffset.UtcNow);
                 await UpsertAsync(connection, transaction, item, cancellationToken);
-                _items[key] = item;
+                pendingUpdates.Add(item);
                 added++;
             }
             await transaction.CommitAsync(cancellationToken);
+            foreach (var item in pendingUpdates)
+                _items[(item.SourceId, item.PostId)] = item;
             RebuildPendingQueues();
             return added;
         }
@@ -307,7 +345,6 @@ public sealed class GalleryDownloadQueue
         await _gate.WaitAsync(cancellationToken);
         try
         {
-            _queueOrder = order;
             await using var connection = await OpenConnectionAsync(cancellationToken);
             await using var command = connection.CreateCommand();
             command.CommandText = """
@@ -317,6 +354,7 @@ public sealed class GalleryDownloadQueue
                 """;
             command.Parameters.AddWithValue("$value", order.ToString());
             await command.ExecuteNonQueryAsync(cancellationToken);
+            _queueOrder = order;
             RebuildPendingQueues();
         }
         finally { _gate.Release(); }
@@ -334,6 +372,7 @@ public sealed class GalleryDownloadQueue
             await using var connection = await OpenConnectionAsync(cancellationToken);
             await using var transaction = connection.BeginTransaction();
             var removed = 0;
+            var removedKeys = new List<(string SourceId, long PostId)>();
             foreach (var key in keySet)
             {
                 if (!_items.TryGetValue(key, out var item) || item.Status == GalleryDownloadStatus.Downloading)
@@ -344,9 +383,12 @@ public sealed class GalleryDownloadQueue
                 command.Parameters.AddWithValue("$source", key.SourceId);
                 command.Parameters.AddWithValue("$id", key.PostId);
                 removed += await command.ExecuteNonQueryAsync(cancellationToken);
-                _items.TryRemove(key, out _);
+                removedKeys.Add(key);
             }
             await transaction.CommitAsync(cancellationToken);
+            foreach (var key in removedKeys)
+                _items.TryRemove(key, out _);
+            RebuildPendingQueues();
             return removed;
         }
         finally { _gate.Release(); }
@@ -870,6 +912,45 @@ public sealed class GalleryDownloadQueue
             const int maximum = 3;
             const int initial = 3;
             return _controllers[sourceId] = new AdaptiveConcurrencyController(initial, maximum);
+        }
+    }
+
+    private static async Task<OperationResult> ExecuteStorageOperationAsync(
+        Func<Task> operation,
+        string errorCode)
+    {
+        try
+        {
+            await operation();
+            return OperationResult.Success();
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception exception) when (
+            exception is SqliteException or IOException or UnauthorizedAccessException)
+        {
+            return OperationResult.Failure(Error.Storage(errorCode, exception.Message));
+        }
+    }
+
+    private static async Task<Result<T>> ExecuteStorageResultAsync<T>(
+        Func<Task<T>> operation,
+        string errorCode)
+    {
+        try
+        {
+            return Result<T>.Success(await operation());
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception exception) when (
+            exception is SqliteException or IOException or UnauthorizedAccessException)
+        {
+            return Result<T>.Failure(Error.Storage(errorCode, exception.Message));
         }
     }
 

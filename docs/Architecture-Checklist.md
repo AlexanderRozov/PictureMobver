@@ -12,7 +12,7 @@ Status legend: [x] verified complete, [~] partially implemented / audit incomple
 |---|---|---|
 | 1 | Architecture audit and Result foundation | [~] Result primitives and failure mapping exist; queue/provider contract migration remains |
 | 2 | Core / Infrastructure boundary cleanup | [x] File sorting moved behind a Core contract; Core source audit found no concrete filesystem, HTTP, SQLite or imaging adapters |
-| 3 | Result integration in download workflows | [~] Provider, outcome journal, queue persistence and file hashing now expose typed failures; queue initialization, enqueue/edit operations and remaining filesystem paths still need migration |
+| 3 | Result integration in download workflows | [~] Provider, outcome journal, queue persistence, hashing and typed queue mutation entry points are in place; legacy exception-based methods and remaining filesystem paths still need migration |
 | 4 | Application use cases and MainWindow orchestration | [ ] Pending |
 | 5 | CancellationToken coverage | [~] Some contracts already support cancellation; systematic audit pending |
 | 6 | MVVM and immutable Records | [ ] Systematic MVVM migration and DTO/model immutability audit have not started; the separate one-type-per-file cleanup is completed |
@@ -27,7 +27,7 @@ Status legend: [x] verified complete, [~] partially implemented / audit incomple
 - [x] Keep caller-requested cancellation outside Result; it continues to propagate as cancellation rather than becoming a normal failure.
 - [x] Map `DownloadFailureInfo` categories to provider-neutral Application `Error` values and expose the typed error on failed sequential download results.
 - [x] Queue retry boundary converts expected provider failures into `Result<string>` and the worker maps typed errors to `Unavailable` / `Failed` states without exception-based flow control.
-- [~] Provider contracts still throw exceptions; queue initialization, enqueue/remove/order operations and some filesystem paths still contain exception-based failure paths. Worker state/hash writes and file integrity hashing now return typed storage results.
+- [~] Provider contracts and legacy queue methods still throw exceptions; typed Result entry points now cover queue load/enqueue/remove/order/clear. Some filesystem paths still contain exception-based failure paths. Worker state/hash writes and file integrity hashing return typed storage results.
 - [x] Outcome journal exposes `RecordResultAsync`, mapping expected SQLite/filesystem failures to `ErrorKind.Storage` and invalid output to validation errors; caller cancellation propagates unchanged.
 - [x] Add focused tests for success, failure, null error rejection and value/error invariants.
 - [x] Add tests for category-to-Error mapping and ensure cancellation is never classified as retryable.
@@ -35,6 +35,8 @@ Status legend: [x] verified complete, [~] partially implemented / audit incomple
 - [x] Queue worker state/hash persistence is isolated behind `IGalleryDownloadQueuePersistence`; SQLite write failures become `OperationResult` storage errors.
 - [x] SHA-256 file and archive hashing is isolated behind `IGalleryFileHashService`; expected local I/O failures return `Result<string>` storage errors.
 - [x] A hash/read failure after a successful download preserves the file and marks the queue item Completed; no network retry is triggered.
+- [x] Add typed `Result` / `OperationResult` entry points for queue load, enqueue, remove, order and clear while preserving existing public methods for compatibility.
+- [x] Apply enqueue/remove in-memory changes only after the SQLite transaction commits; update queue order only after its setting is persisted.
 - [~] Added tests for hash storage failure and local provider storage failure without retry; execution is pending.
 - [x] A failed initial `Downloading` state write requeues the item and prevents the provider/network request from starting.
 - [x] Queue state transitions persist before changing the in-memory item; failed writes return the item to `Pending` for safe recovery.
@@ -116,6 +118,7 @@ Audit evidence: project files, Core abstractions, `FileSortService.cs`, `ImageCa
 ## Change log
 
 | Date | Change | Commit |
+| 2026-12-08 | Added typed queue mutation entry points and deferred in-memory enqueue/remove/order changes until SQLite persistence succeeds; legacy methods remain for compatibility | pending |
 | 2026-12-08 | Isolated queue SHA-256 hashing behind a typed storage result; preserve successfully downloaded files when local hashing fails; added no-retry tests for hash and provider storage failures | `e3a015fbf54deb5938201dfdca02c221b9ce60b9`, `dac2b4fcb6134b710c3ee7c5042fe157a55405d5` |
 | 2026-12-08 | Fixed E-Hentai viewer page-count parsing for the gallery pagination summary ("Showing … of N pages"); added tests for standard and thousands-separated counts | `69f02f64aa14727740ec524820638ff2d00a7b65` |
 | 2026-12-08 | Added typed SQLite queue persistence boundary for worker state/hash writes; prevented provider requests when initial state persistence fails; persist state before mutating in-memory status and added failure-path test | pending |

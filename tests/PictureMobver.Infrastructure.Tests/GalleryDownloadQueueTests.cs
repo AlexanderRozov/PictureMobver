@@ -13,6 +13,29 @@ public sealed class GalleryDownloadQueueTests
     ];
 
     [Fact]
+    public async Task Enqueue_result_returns_typed_storage_error_when_database_cannot_be_opened()
+    {
+        var directory = CreateTemporaryDirectory();
+        try
+        {
+            var databasePath = Path.Combine(directory, "queue.db");
+            Directory.CreateDirectory(databasePath);
+            var queue = new GalleryDownloadQueue(databasePath);
+
+            var result = await queue.EnqueueResultAsync([CreatePost(90)], directory);
+
+            Assert.True(result.IsFailure);
+            Assert.Equal("gallery_queue.enqueue_storage", result.Error!.Code);
+            Assert.Equal(PictureMobver.Application.Results.ErrorKind.Storage, result.Error.Kind);
+            Assert.Empty(queue.Items);
+        }
+        finally
+        {
+            if (Directory.Exists(directory)) Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [Fact]
     public async Task Queue_does_not_start_provider_download_when_initial_state_cannot_be_persisted()
     {
         var directory = CreateTemporaryDirectory();
