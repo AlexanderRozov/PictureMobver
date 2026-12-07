@@ -24,7 +24,7 @@ public sealed class GalleryBrowserTests
           "rating": "s"
         }]
         """;
-        using var client = new HttpClient(new StubHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)
+        using var client = new HttpClient(new GalleryBrowserStubHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)
         {
             Content = new StringContent(json, Encoding.UTF8, "application/json")
         }));
@@ -65,7 +65,7 @@ public sealed class GalleryBrowserTests
           }
         ]
         """;
-        using var client = new HttpClient(new StubHandler(request =>
+        using var client = new HttpClient(new GalleryBrowserStubHandler(request =>
         {
             if (request.RequestUri!.AbsolutePath.EndsWith("/counts/posts.json", StringComparison.Ordinal))
                 return new HttpResponseMessage(HttpStatusCode.OK)
@@ -94,7 +94,7 @@ public sealed class GalleryBrowserTests
     [Fact]
     public async Task DanbooruProvider_ReturnsExactPostCountForSourceSupportedQuery()
     {
-        using var client = new HttpClient(new StubHandler(request =>
+        using var client = new HttpClient(new GalleryBrowserStubHandler(request =>
         {
             if (request.RequestUri!.AbsolutePath.EndsWith("/counts/posts.json", StringComparison.Ordinal))
                 return new HttpResponseMessage(HttpStatusCode.OK)
@@ -119,7 +119,7 @@ public sealed class GalleryBrowserTests
     [Fact]
     public async Task DanbooruProvider_MarksCountApproximateWhenLocalFiltersAreApplied()
     {
-        using var client = new HttpClient(new StubHandler(request =>
+        using var client = new HttpClient(new GalleryBrowserStubHandler(request =>
         {
             if (request.RequestUri!.AbsolutePath.EndsWith("/counts/posts.json", StringComparison.Ordinal))
                 return new HttpResponseMessage(HttpStatusCode.OK)
@@ -151,7 +151,7 @@ public sealed class GalleryBrowserTests
         ]
         """;
         var requests = new List<string>();
-        using var client = new HttpClient(new StubHandler(request =>
+        using var client = new HttpClient(new GalleryBrowserStubHandler(request =>
         {
             if (request.RequestUri!.Query.Contains("limit=", StringComparison.Ordinal))
                 requests.Add(request.RequestUri.Query);
@@ -182,7 +182,7 @@ public sealed class GalleryBrowserTests
           { "id": 13, "file_url": "https://cdn.example.test/13.jpg", "tag_string": "green_hair", "rating": "g" }
         ]
         """;
-        using var client = new HttpClient(new StubHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)
+        using var client = new HttpClient(new GalleryBrowserStubHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)
         {
             Content = new StringContent(json, Encoding.UTF8, "application/json")
         }));
@@ -200,7 +200,7 @@ public sealed class GalleryBrowserTests
         const string json = """
         {"post":[{"id":91,"file_url":"https://img.example.test/91.png","preview_url":"https://img.example.test/91-preview.jpg","sample_url":"https://img.example.test/sample/91.jpg","tags":"cat blue_eyes","width":640,"height":480,"file_size":1234,"rating":"safe","image":"png"}]}
         """;
-        using var client = new HttpClient(new StubHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)
+        using var client = new HttpClient(new GalleryBrowserStubHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)
         {
             Content = new StringContent(json, Encoding.UTF8, "application/json")
         }));
@@ -224,7 +224,7 @@ public sealed class GalleryBrowserTests
         """;
         var directory = Path.Combine(Path.GetTempPath(), "PictureMobverTests", Guid.NewGuid().ToString("N"));
         var requests = new List<string>();
-        using var client = new HttpClient(new StubHandler(request =>
+        using var client = new HttpClient(new GalleryBrowserStubHandler(request =>
         {
             var url = request.RequestUri!.AbsoluteUri;
             requests.Add(url);
@@ -264,7 +264,7 @@ public sealed class GalleryBrowserTests
     [Fact]
     public async Task GelbooruProvider_ResolvesOriginalCandidatesFromPostPageAfterIndexedUrl404()
     {
-        using var client = new HttpClient(new StubHandler(request =>
+        using var client = new HttpClient(new GalleryBrowserStubHandler(request =>
         {
             if (request.RequestUri!.AbsoluteUri.Contains("page=post&s=view&id=779", StringComparison.Ordinal))
                 return new HttpResponseMessage(HttpStatusCode.OK)
@@ -291,7 +291,7 @@ public sealed class GalleryBrowserTests
     {
         var requests = new List<string>();
         var directory = Path.Combine(Path.GetTempPath(), "PictureMobverTests", Guid.NewGuid().ToString("N"));
-        using var client = new HttpClient(new StubHandler(request =>
+        using var client = new HttpClient(new GalleryBrowserStubHandler(request =>
         {
             var url = request.RequestUri!.ToString();
             requests.Add(url);
@@ -330,7 +330,7 @@ public sealed class GalleryBrowserTests
     public async Task GelbooruProvider_ResolvesOriginalFromNestedImageSrcAfter404()
     {
         var directory = Path.Combine(Path.GetTempPath(), "PictureMobverTests", Guid.NewGuid().ToString("N"));
-        using var client = new HttpClient(new StubHandler(request =>
+        using var client = new HttpClient(new GalleryBrowserStubHandler(request =>
         {
             var url = request.RequestUri!.ToString();
             if (url.EndsWith("/missing.jpg", StringComparison.Ordinal) ||
@@ -373,7 +373,7 @@ public sealed class GalleryBrowserTests
         const string xml = """
         <posts count="421"><post id="94" file_url="https://img.example.test/94.jpg" preview_url="https://img.example.test/94-preview.jpg" tags="cat" width="640" height="480" file_size="1234" rating="safe" image="94.jpg" /></posts>
         """;
-        using var client = new HttpClient(new StubHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)
+        using var client = new HttpClient(new GalleryBrowserStubHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)
         {
             Content = new StringContent(xml, Encoding.UTF8, "application/xml")
         }));
@@ -393,7 +393,7 @@ public sealed class GalleryBrowserTests
         <posts count="1"><post id="94" file_url="https://img.example.test/94.jpg" preview_url="https://img.example.test/94-preview.jpg" tags="cat blue_eyes" width="640" height="480" file_size="1234" rating="safe" image="94.jpg" /></posts>
         """;
         var requests = new List<string>();
-        using var client = new HttpClient(new StubHandler(request =>
+        using var client = new HttpClient(new GalleryBrowserStubHandler(request =>
         {
             requests.Add(request.RequestUri!.ToString());
             return new HttpResponseMessage(HttpStatusCode.OK)
@@ -420,7 +420,7 @@ public sealed class GalleryBrowserTests
         <div class="thumbnail-preview"><span id="s123"><a id="p123" href="//gelbooru.com/index.php?page=post&amp;s=view&amp;id=123"><img src="https://simg3.gelbooru.com/thumbnails/2f/d8/thumbnail_2fd892ef1143793644e0b8f38e1c8849.jpg" title="cat blue_eyes" class="preview" /></a></span></div>
         """;
         var requests = new List<string>();
-        using var client = new HttpClient(new StubHandler(request =>
+        using var client = new HttpClient(new GalleryBrowserStubHandler(request =>
         {
             requests.Add(request.RequestUri!.ToString());
             if (request.RequestUri!.Query.Contains("page=dapi", StringComparison.Ordinal))
@@ -448,7 +448,7 @@ public sealed class GalleryBrowserTests
         {"post":[{"id":95,"file_url":"https://img.example.test/95.jpg","preview_url":"https://img.example.test/95-preview.jpg","tags":"cat","width":320,"height":240,"file_size":123,"rating":"safe","image":"95.jpg"}]}
         """;
         string? requestedUrl = null;
-        using var client = new HttpClient(new StubHandler(request =>
+        using var client = new HttpClient(new GalleryBrowserStubHandler(request =>
         {
             requestedUrl = request.RequestUri!.ToString();
             return new HttpResponseMessage(HttpStatusCode.OK)
@@ -471,7 +471,7 @@ public sealed class GalleryBrowserTests
     public async Task Rule34Provider_DoesNotFallbackToBlockedHtmlAfterApi403()
     {
         var requestCount = 0;
-        using var client = new HttpClient(new StubHandler(_ =>
+        using var client = new HttpClient(new GalleryBrowserStubHandler(_ =>
         {
             requestCount++;
             return new HttpResponseMessage(HttpStatusCode.Forbidden)
@@ -494,7 +494,7 @@ public sealed class GalleryBrowserTests
     public async Task Rule34Provider_RequiresCredentialsBeforeMakingRequests()
     {
         var requestCount = 0;
-        using var client = new HttpClient(new StubHandler(_ =>
+        using var client = new HttpClient(new GalleryBrowserStubHandler(_ =>
         {
             requestCount++;
             return new HttpResponseMessage(HttpStatusCode.OK)
@@ -515,7 +515,7 @@ public sealed class GalleryBrowserTests
     public async Task GelbooruProvider_DoesNotFanOutAcrossFallbackEndpointsAfterRateLimit()
     {
         var requestCount = 0;
-        using var client = new HttpClient(new StubHandler(_ =>
+        using var client = new HttpClient(new GalleryBrowserStubHandler(_ =>
         {
             requestCount++;
             return new HttpResponseMessage(HttpStatusCode.TooManyRequests);
@@ -538,7 +538,7 @@ public sealed class GalleryBrowserTests
         </a></div>
         """;
         string? htmlQuery = null;
-        using var client = new HttpClient(new StubHandler(request =>
+        using var client = new HttpClient(new GalleryBrowserStubHandler(request =>
         {
             if (request.RequestUri!.Query.Contains("page=dapi", StringComparison.Ordinal))
                 return new HttpResponseMessage(HttpStatusCode.Unauthorized);
@@ -575,7 +575,7 @@ public sealed class GalleryBrowserTests
           <a href="index.php?page=post&amp;pid=84">3</a>
         </div>
         """;
-        using var client = new HttpClient(new StubHandler(request =>
+        using var client = new HttpClient(new GalleryBrowserStubHandler(request =>
         {
             if (request.RequestUri!.Query.Contains("page=dapi", StringComparison.Ordinal))
                 return new HttpResponseMessage(HttpStatusCode.Unauthorized);
@@ -611,7 +611,7 @@ public sealed class GalleryBrowserTests
         </div>
         """;
         var requestedUrls = new List<string>();
-        using var client = new HttpClient(new StubHandler(request =>
+        using var client = new HttpClient(new GalleryBrowserStubHandler(request =>
         {
             requestedUrls.Add(request.RequestUri!.AbsoluteUri);
             if (request.RequestUri.Query.Contains("page=dapi", StringComparison.Ordinal))
@@ -644,7 +644,7 @@ public sealed class GalleryBrowserTests
           <a href="index.php?page=post&amp;pid=84">3</a>
         </div>
         """;
-        using var client = new HttpClient(new StubHandler(request =>
+        using var client = new HttpClient(new GalleryBrowserStubHandler(request =>
         {
             if (request.RequestUri!.Query.Contains("page=dapi", StringComparison.Ordinal))
                 return new HttpResponseMessage(HttpStatusCode.Unauthorized);
@@ -667,7 +667,7 @@ public sealed class GalleryBrowserTests
     [Fact]
     public async Task GelbooruProvider_RejectsHtmlReturnedForPreviewImage()
     {
-        using var client = new HttpClient(new StubHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)
+        using var client = new HttpClient(new GalleryBrowserStubHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)
         {
             Content = new StringContent("<html><body>Access denied</body></html>", Encoding.UTF8, "text/html")
         }));
@@ -687,7 +687,7 @@ public sealed class GalleryBrowserTests
         <table><tr><td><a href="/g/12345/abcdef1234/"><img src="https://ehgt.org/thumb.jpg" /></a></td>
         <td><div class="glink">Sample <b>Gallery</b></div><div>42 pages</div></td></tr></table>
         """;
-        using var client = new HttpClient(new StubHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)
+        using var client = new HttpClient(new GalleryBrowserStubHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)
         {
             Content = new StringContent(html, Encoding.UTF8, "text/html")
         }));
@@ -712,7 +712,7 @@ public sealed class GalleryBrowserTests
         <html><body><img id="img" src="https://images.example.test/original.jpg" /></body></html>
         """;
         var directory = Path.Combine(Path.GetTempPath(), "PictureMobverTests", Guid.NewGuid().ToString("N"));
-        using var client = new HttpClient(new StubHandler(request =>
+        using var client = new HttpClient(new GalleryBrowserStubHandler(request =>
         {
             var uri = request.RequestUri!;
             if (uri.Host == "images.example.test")
@@ -769,7 +769,7 @@ public sealed class GalleryBrowserTests
         const string json = """
         {"posts":[{"id":92,"rating":"s","file":{"url":"https://static1.e621.net/data/92.png","width":800,"height":600,"size":4567,"ext":"png"},"preview":{"url":"https://static1.e621.net/data/preview/92.jpg"},"tags":{"general":["cat"],"species":["wolf"],"artist":["artist_name"]}}]}
         """;
-        using var client = new HttpClient(new StubHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)
+        using var client = new HttpClient(new GalleryBrowserStubHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)
         {
             Content = new StringContent(json, Encoding.UTF8, "application/json")
         }));
@@ -787,7 +787,7 @@ public sealed class GalleryBrowserTests
     [Fact]
     public async Task E621Provider_ReturnsExactPostAndPageCounts()
     {
-        using var client = new HttpClient(new StubHandler(request =>
+        using var client = new HttpClient(new GalleryBrowserStubHandler(request =>
         {
             if (request.RequestUri!.AbsolutePath.EndsWith("/posts/count.json", StringComparison.Ordinal))
                 return new HttpResponseMessage(HttpStatusCode.OK)
@@ -817,7 +817,7 @@ public sealed class GalleryBrowserTests
         [{"id":93,"file_url":"https://files.yande.re/image/93.jpg","preview_url":"https://files.yande.re/sample/93.jpg","tags":"landscape sky","width":1920,"height":1080,"file_size":4,"rating":"s","file_ext":"jpg"}]
         """;
         var directory = Path.Combine(Path.GetTempPath(), "PictureMobverTests", Guid.NewGuid().ToString("N"));
-        using var client = new HttpClient(new StubHandler(request =>
+        using var client = new HttpClient(new GalleryBrowserStubHandler(request =>
             request.RequestUri!.AbsolutePath.EndsWith("/post.json", StringComparison.Ordinal)
                 ? new HttpResponseMessage(HttpStatusCode.OK)
                 {
@@ -904,14 +904,14 @@ public sealed class GalleryBrowserTests
         {
             var firstQueue = new GalleryDownloadQueue(queuePath);
             await firstQueue.EnqueueAsync([firstPost], destination);
-            await firstQueue.ProcessPendingAsync(new FakeGalleryProvider());
+            await firstQueue.ProcessPendingAsync(new GalleryBrowserFakeProvider());
             var firstPath = Assert.Single(firstQueue.Items).DownloadedPath!;
             Assert.True(File.Exists(firstPath));
 
             var restoredQueue = new GalleryDownloadQueue(queuePath);
             await restoredQueue.LoadAsync();
             await restoredQueue.EnqueueAsync([secondPost], destination);
-            await restoredQueue.ProcessPendingAsync(new FakeGalleryProvider());
+            await restoredQueue.ProcessPendingAsync(new GalleryBrowserFakeProvider());
 
             var secondItem = Assert.Single(restoredQueue.Items.Where(x => x.PostId == secondPost.Id));
             var secondPath = Path.Combine(destination, "danbooru_902.jpg");
@@ -934,7 +934,7 @@ public sealed class GalleryBrowserTests
             var queue = new GalleryDownloadQueue(Path.Combine(directory, "queue.json"));
             var post = new GalleryPost("gelbooru", 503, "https://example.test/preview.jpg",
                 "https://example.test/image.jpg", [], 10, 10, 10, "s", ".jpg");
-            var provider = new TransientGalleryProvider();
+            var provider = new GalleryBrowserTransientProvider();
             await queue.EnqueueAsync([post], directory);
 
             await queue.ProcessPendingAsync(provider);
@@ -957,7 +957,7 @@ public sealed class GalleryBrowserTests
             var queue = new GalleryDownloadQueue(Path.Combine(directory, "queue.json"));
             var post = new GalleryPost("gelbooru", 504, "https://example.test/preview.jpg",
                 "https://example.test/recovering.jpg", [], 10, 10, 10, "s", ".jpg");
-            var provider = new TemporaryNotFoundGalleryProvider(temporaryFailures: 2);
+            var provider = new GalleryBrowserTemporaryNotFoundProvider(temporaryFailures: 2);
             await queue.EnqueueAsync([post], directory);
 
             await queue.ProcessPendingAsync(provider);
@@ -984,7 +984,7 @@ public sealed class GalleryBrowserTests
                 "https://example.test/available.jpg", [], 10, 10, 10, "s", ".jpg");
             await queue.EnqueueAsync([missingPost, availablePost], directory);
 
-            await queue.ProcessPendingAsync(new NotFoundGalleryProvider());
+            await queue.ProcessPendingAsync(new GalleryBrowserNotFoundProvider());
 
             var items = queue.Items.ToDictionary(item => item.PostId);
             Assert.Equal(GalleryDownloadStatus.Unavailable, items[404].Status);
@@ -1041,7 +1041,7 @@ public sealed class GalleryBrowserTests
             Assert.Equal(1, await queue.EnqueueAsync([post], destination));
             Assert.Equal(0, await queue.EnqueueAsync([post], destination));
 
-            var provider = new FakeGalleryProvider();
+            var provider = new GalleryBrowserFakeProvider();
             await queue.ProcessPendingAsync(provider);
             Assert.Equal(GalleryDownloadStatus.Completed, Assert.Single(queue.Items).Status);
             Assert.Equal(1, provider.DownloadCount);
@@ -1063,7 +1063,7 @@ public sealed class GalleryBrowserTests
     public async Task GelbooruProvider_PassesNegativeTagsToDapiSearch()
     {
         string? requestedQuery = null;
-        using var client = new HttpClient(new StubHandler(request =>
+        using var client = new HttpClient(new GalleryBrowserStubHandler(request =>
         {
             requestedQuery = Uri.UnescapeDataString(request.RequestUri!.Query);
             return new HttpResponseMessage(HttpStatusCode.OK)
@@ -1082,7 +1082,7 @@ public sealed class GalleryBrowserTests
     public async Task Rule34Provider_PassesNegativeTagsToAuthenticatedDapiSearch()
     {
         string? requestedQuery = null;
-        using var client = new HttpClient(new StubHandler(request =>
+        using var client = new HttpClient(new GalleryBrowserStubHandler(request =>
         {
             requestedQuery = Uri.UnescapeDataString(request.RequestUri!.Query);
             return new HttpResponseMessage(HttpStatusCode.OK)
@@ -1103,7 +1103,7 @@ public sealed class GalleryBrowserTests
     public async Task E621Provider_PassesNegativeTagsToSearchAndCountRequests()
     {
         var requestedQueries = new List<string>();
-        using var client = new HttpClient(new StubHandler(request =>
+        using var client = new HttpClient(new GalleryBrowserStubHandler(request =>
         {
             requestedQueries.Add(Uri.UnescapeDataString(request.RequestUri!.Query));
             var json = request.RequestUri!.AbsolutePath.EndsWith("/posts/count.json", StringComparison.Ordinal)
@@ -1125,7 +1125,7 @@ public sealed class GalleryBrowserTests
     public async Task YandereProvider_PassesNegativeTagsToSearchRequest()
     {
         string? requestedQuery = null;
-        using var client = new HttpClient(new StubHandler(request =>
+        using var client = new HttpClient(new GalleryBrowserStubHandler(request =>
         {
             requestedQuery = Uri.UnescapeDataString(request.RequestUri!.Query);
             return new HttpResponseMessage(HttpStatusCode.OK)
@@ -1144,7 +1144,7 @@ public sealed class GalleryBrowserTests
     public async Task EHentaiProvider_PassesNegativeTermsToGallerySearch()
     {
         string? requestedQuery = null;
-        using var client = new HttpClient(new StubHandler(request =>
+        using var client = new HttpClient(new GalleryBrowserStubHandler(request =>
         {
             requestedQuery = Uri.UnescapeDataString(request.RequestUri!.Query);
             return new HttpResponseMessage(HttpStatusCode.OK)
@@ -1159,119 +1159,5 @@ public sealed class GalleryBrowserTests
         Assert.Contains("f_search=landscape -watermark", requestedQuery);
     }
 
-    private sealed class TransientGalleryProvider : IGallerySourceProvider
-    {
-        public string SourceId => "gelbooru";
-        public string DisplayName => "Transient Gelbooru";
-        public int Attempts { get; private set; }
 
-        public Task<GallerySearchPage> SearchAsync(GallerySearchRequest request, CancellationToken cancellationToken = default) =>
-            throw new NotSupportedException();
-
-        public Task<IReadOnlyList<string>> SuggestTagsAsync(string prefix, CancellationToken cancellationToken = default) =>
-            throw new NotSupportedException();
-
-        public Task<Stream> OpenReadAsync(Uri mediaUri, CancellationToken cancellationToken = default) =>
-            throw new NotSupportedException();
-
-        public Task<string> DownloadAsync(GalleryPost post, string destinationDirectory, CancellationToken cancellationToken = default)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            Attempts++;
-            if (Attempts < 3)
-                throw new HttpRequestException("Temporary server error", null, HttpStatusCode.ServiceUnavailable);
-
-            Directory.CreateDirectory(destinationDirectory);
-            var path = Path.Combine(destinationDirectory, $"gelbooru_{post.Id}.jpg");
-            File.WriteAllBytes(path, [1, 2, 3]);
-            return Task.FromResult(path);
-        }
-    }
-
-    private sealed class TemporaryNotFoundGalleryProvider(int temporaryFailures) : IGallerySourceProvider
-    {
-        public string SourceId => "gelbooru";
-        public string DisplayName => "Temporary 404 Gelbooru";
-        public int Attempts { get; private set; }
-
-        public Task<GallerySearchPage> SearchAsync(GallerySearchRequest request, CancellationToken cancellationToken = default) =>
-            throw new NotSupportedException();
-
-        public Task<IReadOnlyList<string>> SuggestTagsAsync(string prefix, CancellationToken cancellationToken = default) =>
-            throw new NotSupportedException();
-
-        public Task<Stream> OpenReadAsync(Uri mediaUri, CancellationToken cancellationToken = default) =>
-            throw new NotSupportedException();
-
-        public Task<string> DownloadAsync(GalleryPost post, string destinationDirectory, CancellationToken cancellationToken = default)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            Attempts++;
-            if (Attempts <= temporaryFailures)
-                throw new HttpRequestException("Temporary CDN miss", null, HttpStatusCode.NotFound);
-
-            Directory.CreateDirectory(destinationDirectory);
-            var path = Path.Combine(destinationDirectory, $"gelbooru_{post.Id}.jpg");
-            File.WriteAllBytes(path, [1, 2, 3]);
-            return Task.FromResult(path);
-        }
-    }
-
-    private sealed class NotFoundGalleryProvider : IGallerySourceProvider
-    {
-        public string SourceId => "gelbooru";
-        public string DisplayName => "Fake Gelbooru";
-
-        public Task<GallerySearchPage> SearchAsync(GallerySearchRequest request, CancellationToken cancellationToken = default) =>
-            throw new NotSupportedException();
-
-        public Task<IReadOnlyList<string>> SuggestTagsAsync(string prefix, CancellationToken cancellationToken = default) =>
-            throw new NotSupportedException();
-
-        public Task<Stream> OpenReadAsync(Uri mediaUri, CancellationToken cancellationToken = default) =>
-            throw new HttpRequestException("Not found", null, HttpStatusCode.NotFound);
-
-        public Task<string> DownloadAsync(GalleryPost post, string destinationDirectory, CancellationToken cancellationToken = default)
-        {
-            if (post.Id == 404)
-                throw new HttpRequestException("Not found", null, HttpStatusCode.NotFound);
-
-            Directory.CreateDirectory(destinationDirectory);
-            var path = Path.Combine(destinationDirectory, $"gelbooru_{post.Id}.jpg");
-            File.WriteAllBytes(path, [1, 2, 3]);
-            return Task.FromResult(path);
-        }
-    }
-
-    private sealed class FakeGalleryProvider : IGallerySourceProvider
-    {
-        public string SourceId => "danbooru";
-        public string DisplayName => "Fake Danbooru";
-        public int DownloadCount { get; private set; }
-
-        public Task<GallerySearchPage> SearchAsync(GallerySearchRequest request, CancellationToken cancellationToken = default) =>
-            throw new NotSupportedException();
-
-        public Task<IReadOnlyList<string>> SuggestTagsAsync(string prefix, CancellationToken cancellationToken = default) =>
-            throw new NotSupportedException();
-
-        public Task<Stream> OpenReadAsync(Uri mediaUri, CancellationToken cancellationToken = default) =>
-            throw new NotSupportedException();
-
-        public Task<string> DownloadAsync(GalleryPost post, string destinationDirectory, CancellationToken cancellationToken = default)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            Directory.CreateDirectory(destinationDirectory);
-            var path = Path.Combine(destinationDirectory, $"danbooru_{post.Id}.jpg");
-            File.WriteAllBytes(path, [1, 2, 3]);
-            DownloadCount++;
-            return Task.FromResult(path);
-        }
-    }
-
-    private sealed class StubHandler(Func<HttpRequestMessage, HttpResponseMessage> responseFactory) : HttpMessageHandler
-    {
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
-            Task.FromResult(responseFactory(request));
-    }
 }
