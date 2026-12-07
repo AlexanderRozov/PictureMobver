@@ -79,3 +79,142 @@ Remote gallery sources use `IGallerySourceProvider`:
 - `DownloadAsync`: legacy provider-specific download path, to be migrated behind the shared transfer use case.
 
 `GallerySourceProviderRegistry` selects providers by stable source ID. The persistent `GalleryDownloadQueue` is currently SQLite-backed, but its UI orchestration is not yet isolated in Application.
+
+## Provider and multi-presentation architecture roadmap
+
+This section extends the existing boundaries into a concrete plan for adding providers and reusing the same application logic from desktop, web and command-line hosts. It is a migration plan, not a claim that these targets already exist.
+
+### Current code facts and constraints
+
+- The current gallery contract is `IGallerySourceProvider` in Core. It exposes source identity, search, tag suggestions, media streams, viewer media and a legacy `DownloadAsync` entry point.
+- `GallerySearchRequest` currently contains only a free-form tag string, page and page size. Provider-specific filters must not be smuggled into undocumented tag syntax as the contract evolves.
+- `GalleryPost` is the provider-neutral result model. Keep provider-specific JSON DTOs inside Infrastructure and map them into this model.
+- `GallerySourceProviderRegistry` is in Application, while the Avalonia `MainWindow` currently constructs concrete providers and the registry itself. This is composition-root leakage and must be removed incrementally.
+- The current provider contract has no explicit capabilities or structured source metadata. Do not infer support by checking concrete provider types or source IDs in UI code.
+- Existing Booru providers share Booru-specific parsing and request conventions. Wallhaven is a JSON REST API and must be a separate adapter; it must not inherit a Booru parser/base class.
+- Do not introduce a broad MVVM rewrite while fixing download reliability. Move one use case and one responsibility at a time.
+
+### Target solution boundaries
+
+The intended dependency direction is:
+
+```
+Desktop UI (Avalonia) ─┐
+Web UI (future) ───────┼──> Application use cases ───> Core contracts/models
+CLI / API host (future)┘              |
+                              Infrastructure adapters
+                       (providers, HTTP, files, SQLite, codecs)
+```
+
+Responsibilities:
+
+- **Core**: provider-neutral entities, value objects, request/result models, capability metadata and interfaces. No Avalonia, ASP.NET Core, SkiaSharp, HttpClient or SQLite references.
+- **Application**: search, gallery browsing, queue management, download/resume, history, duplicate review and settings use cases. Owns orchestration, cancellation, retry decisions and progress events. Depends only on Core contracts.
+- **Infrastructure**: Wallhaven and other provider adapters, HTTP clients, authentication storage adapters, media transfer, file storage, image codecs, cache and SQLite implementations.
+- **Presentation.Abstractions (optional)**: only if multiple hosts need shared presentation-facing event/view models. Do not move domain behavior here.
+- **App.Desktop**: Avalonia views and desktop composition root. UI invokes Application use cases and renders their state; it does not construct individual providers.
+- **App.Web (future)**: ASP.NET Core host and web client. Controllers/minimal API endpoints invoke the same Application use cases; they do not implement a second search or download pipeline.
+- **App.Cli (optional)**: thin host for diagnostics, batch tasks and automation using the same use cases.
+
+The Web host must not reference Avalonia or desktop window classes. The Application and Core projects must remain usable without either UI stack.
+
+### Provider contract evolution
+
+Evolve the existing contract compatibly and incrementally. The target contract should expose:
+
+- Stable `ProviderId` / existing `SourceId` and a display name.
+- A structured `ProviderCapabilities` value, not UI-specific booleans scattered through views.
+- A structured search request with common fields (query/tags, page/cursor, page size, sort and rating/purity intent) plus a provider-specific options object only where necessary.
+- A provider-neutral search page containing items, exact/approximate total metadata, next-page/cursor information and normalized rate-limit metadata.
+- Provider-neutral media descriptors distinguishing preview, sample and original URLs, plus dimensions, format and known byte length.
+- Stream-opening methods for media. Download orchestration, retry policy, resumability and durable completion remain shared Application/Infrastructure services, not provider-owned workflows.
+
+Capabilities should cover at least tag search, tag suggestions, pagination/cursors, exact totals, authentication, collections/multiple media, original media, resumable transfer and provider-side sorting. Capabilities describe what a provider actually supports; unsupported filters must be reported or omitted rather than silently ignored.
+
+Do not break every provider in one change. Add metadata/default adapters first, migrate providers one by one, and keep the existing interface working until all call sites have moved.
+
+### Wallhaven provider: first non-Booru adapter
+
+Implement Wallhaven as `WallhavenGalleryProvider` in Infrastructure using the official JSON API, not HTML scraping.
+
+- API documentation: https://wallhaven.cc/help/api
+- Search endpoint: `GET https://wallhaven.cc/api/v1/search`.
+- Page size is controlled by the service (currently 24 results per page); consume the response metadata rather than assuming a locally configured page size is honored.
+- Map `data[].id`, `data[].path` (original), `data[].thumbs.small`, `data[].thumbs.large` / `original`, dimensions, file size, file type and purity into provider-neutral gallery models.
+- Read `meta.current_page`, `meta.last_page`, `meta.total`, `meta.per_page` and `meta.seed` to construct accurate pagination state. Do not calculate total pages from a guessed page size.
+- Support API query parameters where available: `q`, `categories`, `purity`, `sorting`, `order`, `toplist_range`, `resolutions`, `ratios`, `colors`, `page` and `seed`.
+- Keep query syntax parsing in the Wallhaven adapter (or a dedicated parser beside it). Translate supported tokens to documented API parameters; preserve unknown user terms as search text or report unsupported syntax. Do not make the UI depend on Wallhaven's query grammar.
+- Default to safe content. Sketchy/NSFW results require an explicitly configured user choice and a valid API key. Never widen purity automatically.
+- Send the API key in the `X-API-Key` request header. Never put it in a URL, logs, exception text, telemetry or persisted search history.
+- API key configuration must use the application's settings/credential abstraction. Do not hardcode secrets or add a plain-text key to source control. If secure credential storage is not yet available, implement the provider with an injected optional credential and defer UI persistence until the settings boundary exists.
+- Handle HTTP 429 and `Retry-After` as rate-limit metadata for the shared retry policy. Do not reuse E-Hentai's request interval as a global policy. Keep a provider-specific conservative request gate and make it testable.
+- Validate all media URLs as absolute HTTPS URLs on expected hosts before opening them. API response URLs are data, not trusted instructions.
+- The provider must not own the download queue, SQLite completion journal, global retry policy or UI state.
+
+Required tests with a fake `HttpMessageHandler`:
+
+1. Parse a representative successful search response and map preview/original URLs, dimensions, size, format and purity.
+2. Map page, last page, exact total and seed correctly; stop at the last page.
+3. SFW search works without an API key; API key is sent only as a header when configured.
+4. Sketchy/NSFW search is not enabled by default and missing credentials produce a clear actionable error.
+5. Normalize 401/403, malformed JSON, API error payloads and missing media URLs into useful provider errors without leaking credentials.
+6. Preserve and honor 429 `Retry-After` for Application retry policy.
+7. Reject non-HTTPS or unexpected media hosts.
+8. Cancellation interrupts search and media stream opening.
+
+### Additional provider discovery and implementation order
+
+Use the Grabber project (https://github.com/bionus/imgbrd-grabber) as a discovery/reference catalogue, not as a runtime dependency and not as proof that a source is currently accessible. Verify each provider against its official API/site rules, authentication model, rate limits and current availability before implementation.
+
+Candidates to evaluate after Wallhaven:
+
+| Priority | Provider/source | Reason | Main risks / verification |
+|---|---|---|---|
+| High | Pixiv | Large illustration source and clear user value | Authentication, session lifecycle, original URL access and policy |
+| High | ArtStation | Portfolio/art source with useful metadata | API stability, pagination and media variants |
+| High | Zerochan | Anime illustration catalogue | Verify supported endpoints, pagination and original media |
+| Medium | DeviantArt | Broad artist/portfolio content | OAuth, API access and rate limits |
+| Medium | Sankaku | Tag-based image catalogue | Authentication, content controls and API limits |
+| Medium | Kemono | Archive-style source | Availability, legal/policy constraints and unstable endpoints |
+| Evaluate | E-Shuushuu, FurAffinity, Nijie, Newgrounds, Philomena, Shimmie, Szurubooru, Mastodon, Tumblr | Expand source coverage where demand justifies it | Verify official access, auth, pagination, media rights and maintenance cost |
+
+Do not add providers solely to increase the count. Each adapter must have a documented source of truth, supported capabilities, authentication story, rate-limit behavior, URL validation and automated tests. Sources without a stable/allowed API may be explicitly marked experimental and isolated from stable providers.
+
+### Shared application services and progress delivery
+
+The following workflows should be implemented once in Application and reused by every host:
+
+- Search and paginate galleries.
+- Browse post details and resolve media variants.
+- Add/review/reorder/cancel queue items.
+- Download, pause, resume, retry and reconcile partial files.
+- Persist per-item outcomes and history.
+- Find/review duplicates and perform confirmed actions.
+- Manage provider settings and credentials.
+
+Progress is emitted as provider-neutral application events (operation ID, item ID, stage, completed bytes, total bytes when known, status and error category). Desktop subscribes and updates Avalonia controls. A future Web host can publish the same events through SignalR or Server-Sent Events. The transport is host-specific; event semantics and work orchestration are not.
+
+A reconnecting client must be able to query current operation/queue state from the durable store. Do not rely on transient UI events as the only record of progress or completion.
+
+### Incremental migration plan
+
+1. **Architecture baseline (this document):** record boundaries, provider extension rules, Wallhaven scope and provider discovery priorities.
+2. **Composition root:** move concrete provider construction out of `MainWindow` into a desktop composition root/Infrastructure registration extension. Keep registry lookup in Application.
+3. **Wallhaven vertical slice:** add provider, options/credentials injection, parser, pagination, request throttling and focused tests; register it through composition, then expose provider metadata to the existing source selector.
+4. **Capabilities and structured search:** add capability metadata and structured filters without breaking current providers; migrate one adapter at a time.
+5. **Application use cases:** extract gallery search and queue/download orchestration from `MainWindow` and `GalleryImageViewerWindow`. UI becomes a client of use cases.
+6. **Shared progress and persistence:** publish operation events and reconcile them with the SQLite outcome journal; desktop and future web clients use the same state.
+7. **Web host proof:** add a minimal ASP.NET Core host that invokes the same search and queue use cases. Do not duplicate providers or download logic.
+8. **Additional providers:** implement candidates only after the extension point and tests are stable.
+
+### Non-negotiable implementation rules
+
+- Work only on `feature/reliable-download-pipeline` unless the user explicitly authorizes another branch.
+- Never modify `main` or the Rust port during this C# work.
+- Before each commit, fetch the current branch HEAD and use an expected-SHA guard when updating the ref. If the head changed, stop and reconcile.
+- Keep commits small and focused; do not mix a provider, broad UI refactor and unrelated reliability fixes in one commit.
+- Add tests for parsing, pagination, auth, rate limits, cancellation and URL validation before wiring UI.
+- Do not claim build/test success unless the corresponding commands or CI checks actually ran and passed.
+- Preserve the existing E-Hentai and other provider behavior while introducing shared abstractions.
+- Keep secrets out of logs, URLs, fixtures and committed settings.
+
