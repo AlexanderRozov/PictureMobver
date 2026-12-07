@@ -17,3 +17,4 @@ internal sealed record EHentaiArchiveManifest(
     PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase)]
 [JsonSerializable(typeof(PictureMobverLogRecord))]
 [JsonSerializable(typeof(EHentaiArchiveManifest))]
+internal partial class EHentaiArchiveManifestJsonContext : JsonSerializerContext { }

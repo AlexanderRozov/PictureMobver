@@ -499,16 +499,16 @@ public sealed class GalleryDownloadQueue
                         ? $"Remote media is unavailable: {failure.Message}. URL: {item.Post.FileUrl}"
                         : failure.Message;
 
-                    var updateResult = await UpdateAsync(item, current => current with
+                    var updateFailureResult = await UpdateAsync(item, current => current with
                     {
                         Status = unavailable ? GalleryDownloadStatus.Unavailable : GalleryDownloadStatus.Failed,
                         Error = message
                     }, CancellationToken.None);
-                    if (updateResult.IsFailure)
+                    if (updateFailureResult.IsFailure)
                     {
                         _logger.LogError(
                             "Could not persist gallery download failure state. Source={SourceId} PostId={PostId} ErrorCode={ErrorCode} Error={Error}",
-                            item.SourceId, item.PostId, updateResult.Error!.Code, updateResult.Error.Message);
+                            item.SourceId, item.PostId, updateFailureResult.Error!.Code, updateFailureResult.Error.Message);
                         return;
                     }
 

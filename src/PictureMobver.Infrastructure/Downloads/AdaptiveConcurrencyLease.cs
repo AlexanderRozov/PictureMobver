@@ -1,8 +1,13 @@
 namespace PictureMobver.Infrastructure.Downloads;
 
-internal sealed class AdaptiveConcurrencyLease(AdaptiveConcurrencyController owner) : IAsyncDisposable
+internal sealed class AdaptiveConcurrencyLease : IAsyncDisposable
 {
-    private AdaptiveConcurrencyController? _owner = owner;
+    private AdaptiveConcurrencyController? _owner;
+
+    public AdaptiveConcurrencyLease(AdaptiveConcurrencyController owner)
+    {
+        _owner = owner;
+    }
 
     public ValueTask DisposeAsync()
     {

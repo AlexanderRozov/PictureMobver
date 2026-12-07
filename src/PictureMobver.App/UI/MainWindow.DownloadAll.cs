@@ -883,7 +883,7 @@ public sealed partial class MainWindow
         }
         catch (Exception ex)
         {
-            result = new PostDownloadResult(false, null, 0, ex.Message);
+            result = new Application.Gallery.PostDownloadResult(false, null, 0, ex.Message);
         }
 
         if (!result.Succeeded)

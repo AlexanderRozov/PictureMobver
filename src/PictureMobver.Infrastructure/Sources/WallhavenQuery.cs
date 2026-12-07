@@ -27,6 +27,16 @@ internal sealed record WallhavenQuery(
     string? Color,
     string? Seed)
 {
+    private static readonly HashSet<string> AllowedSorts = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "date_added", "relevance", "random", "views", "favorites", "toplist"
+    };
+
+    private static readonly HashSet<string> AllowedTopRanges = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "1d", "3d", "1w", "1M", "3M", "6M", "1y"
+    };
+
     public static WallhavenQuery Parse(string query)
     {
         var search = new List<string>();
