@@ -61,8 +61,6 @@ public sealed class GalleryDownloadQueue
         }
 
         _outcomeJournal = new GalleryDownloadOutcomeJournal(_databasePath);
-        var directory = Path.GetDirectoryName(_databasePath);
-        if (!string.IsNullOrWhiteSpace(directory)) Directory.CreateDirectory(directory);
         _connectionString = new SqliteConnectionStringBuilder
         {
             DataSource = _databasePath,
@@ -105,9 +103,7 @@ public sealed class GalleryDownloadQueue
 
 
     public Task<OperationResult> LoadResultAsync(CancellationToken cancellationToken = default) =>
-        ExecuteStorageOperationAsync(
-            async () => { await LoadAsync(cancellationToken); },
-            "gallery_queue.load_storage");
+        LoadCoreAsync(cancellationToken);
 
     public Task<Result<int>> EnqueueResultAsync(
         IEnumerable<GalleryPost> posts,
@@ -141,120 +137,126 @@ public sealed class GalleryDownloadQueue
 
     public async Task LoadAsync(CancellationToken cancellationToken = default)
     {
+        var result = await LoadCoreAsync(cancellationToken);
+        if (result.IsFailure)
+            throw new IOException(result.Error!.Message);
+    }
+
+    private async Task<OperationResult> LoadCoreAsync(CancellationToken cancellationToken)
+    {
         await _gate.WaitAsync(cancellationToken);
         try
         {
-            if (_initialized) return;
-            await using var connection = await OpenConnectionAsync(cancellationToken);
-            await using (var command = connection.CreateCommand())
-            {
-                command.CommandText = """
-                    PRAGMA journal_mode=WAL;
-                    CREATE TABLE IF NOT EXISTS gallery_download_queue (
-                        source_id TEXT NOT NULL,
-                        post_id INTEGER NOT NULL,
-                        post_json TEXT NOT NULL,
-                        destination_directory TEXT NOT NULL,
-                        status INTEGER NOT NULL,
-                        downloaded_path TEXT NULL,
-                        error TEXT NULL,
-                        added_at_utc INTEGER NOT NULL,
-                        PRIMARY KEY (source_id, post_id)
-                    );
-                    CREATE INDEX IF NOT EXISTS ix_gallery_queue_status_source
-                    ON gallery_download_queue(status, source_id);
-                    CREATE TABLE IF NOT EXISTS gallery_content_hashes (
-                        content_sha256 TEXT PRIMARY KEY,
-                        file_path TEXT NOT NULL
-                    );
-                    CREATE TABLE IF NOT EXISTS gallery_queue_settings (
-                        setting_key TEXT PRIMARY KEY,
-                        setting_value TEXT NOT NULL
-                    );
-                    """;
-                await command.ExecuteNonQueryAsync(cancellationToken);
-            }
+            if (_initialized) return OperationResult.Success();
+            var snapshotResult = await _persistence.LoadSnapshotAsync(cancellationToken);
+            if (snapshotResult.IsFailure)
+                return OperationResult.Failure(snapshotResult.Error!);
+            var snapshot = snapshotResult.Value!;
 
-            await MigrateLegacyJsonAsync(connection, cancellationToken);
-            await using (var settingsCommand = connection.CreateCommand())
+            if (snapshot.Items.Count == 0 &&
+                !string.IsNullOrWhiteSpace(_legacyJsonPath) &&
+                File.Exists(_legacyJsonPath))
             {
-                settingsCommand.CommandText = "SELECT setting_value FROM gallery_queue_settings WHERE setting_key='order';";
-                var savedOrder = await settingsCommand.ExecuteScalarAsync(cancellationToken) as string;
-                if (Enum.TryParse<GalleryDownloadOrder>(savedOrder, ignoreCase: true, out var parsedOrder))
-                    _queueOrder = parsedOrder;
-            }
-            _items.Clear();
-            var recoveredItems = new List<GalleryDownloadQueueItem>();
-            await using (var command = connection.CreateCommand())
-            {
-                command.CommandText = """
-                    SELECT source_id, post_id, post_json, destination_directory,
-                           status, downloaded_path, error, added_at_utc
-                    FROM gallery_download_queue;
-                    """;
-                await using var reader = await command.ExecuteReaderAsync(cancellationToken);
-                while (await reader.ReadAsync(cancellationToken))
+                List<GalleryDownloadQueueItem>? legacyItems;
+                try
                 {
-                    var post = JsonSerializer.Deserialize(reader.GetString(2), GalleryDownloadQueueJsonContext.Default.GalleryPost);
-                    if (post is null) continue;
-                    var item = new GalleryDownloadQueueItem(
-                        reader.GetString(0), reader.GetInt64(1), post, reader.GetString(3),
-                        (GalleryDownloadStatus)reader.GetInt32(4),
-                        reader.IsDBNull(5) ? null : reader.GetString(5),
-                        reader.IsDBNull(6) ? null : reader.GetString(6),
-                        DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(7)));
-                    if (item.Status == GalleryDownloadStatus.Downloading ||
-                        (item.Status == GalleryDownloadStatus.Completed &&
-                         (string.IsNullOrWhiteSpace(item.DownloadedPath) ||
-                          (!File.Exists(item.DownloadedPath) && !Directory.Exists(item.DownloadedPath)))))
+                    await using var stream = File.OpenRead(_legacyJsonPath);
+                    legacyItems = await JsonSerializer.DeserializeAsync(
+                        stream, GalleryDownloadQueueJsonContext.Default.ListGalleryDownloadQueueItem, cancellationToken);
+                }
+                catch (OperationCanceledException) { throw; }
+                catch (Exception exception) when (
+                    exception is IOException or UnauthorizedAccessException or JsonException)
+                {
+                    return OperationResult.Failure(Error.Storage("gallery_queue.legacy_read", exception.Message));
+                }
+
+                if (legacyItems is { Count: > 0 })
+                {
+                    var importItems = legacyItems.Select(item =>
+                        item.Status == GalleryDownloadStatus.Downloading
+                            ? item with { Status = GalleryDownloadStatus.Pending, Error = "Recovered from legacy JSON queue." }
+                            : item).ToArray();
+                    var importResult = await _persistence.ImportLegacyItemsAsync(importItems, cancellationToken);
+                    if (importResult.IsFailure) return importResult;
+
+                    var backupPath = _legacyJsonPath + ".migrated";
+                    try
                     {
-                        item = item with
-                        {
-                            Status = GalleryDownloadStatus.Pending,
-                            DownloadedPath = null,
-                            Error = "Recovered after interruption; file is missing."
-                        };
-                        recoveredItems.Add(item);
+                        if (!File.Exists(backupPath)) File.Move(_legacyJsonPath, backupPath);
                     }
-                    _items[(item.SourceId, item.PostId)] = item;
+                    catch (Exception exception) when (
+                        exception is IOException or UnauthorizedAccessException)
+                    {
+                        _logger.LogWarning(exception,
+                            "Legacy gallery queue was imported but its backup could not be moved. Path={Path}",
+                            _legacyJsonPath);
+                    }
+
+                    snapshotResult = await _persistence.LoadSnapshotAsync(cancellationToken);
+                    if (snapshotResult.IsFailure)
+                        return OperationResult.Failure(snapshotResult.Error!);
+                    snapshot = snapshotResult.Value!;
                 }
             }
-            foreach (var recovered in recoveredItems)
-                await UpsertAsync(connection, recovered, cancellationToken);
 
-            RebuildPendingQueues();
-
-            _contentHashPaths.Clear();
-            var staleHashPaths = new List<string>();
-            await using (var hashCommand = connection.CreateCommand())
+            var recoveredItems = new List<GalleryDownloadQueueItem>();
+            var loadedItems = new Dictionary<(string SourceId, long PostId), GalleryDownloadQueueItem>();
+            foreach (var sourceItem in snapshot.Items)
             {
-                hashCommand.CommandText = "SELECT content_sha256, file_path FROM gallery_content_hashes;";
-                await using var hashReader = await hashCommand.ExecuteReaderAsync(cancellationToken);
-                while (await hashReader.ReadAsync(cancellationToken))
+                cancellationToken.ThrowIfCancellationRequested();
+                var item = sourceItem;
+                if (item.Status == GalleryDownloadStatus.Downloading ||
+                    (item.Status == GalleryDownloadStatus.Completed &&
+                     (string.IsNullOrWhiteSpace(item.DownloadedPath) ||
+                      (!File.Exists(item.DownloadedPath) && !Directory.Exists(item.DownloadedPath)))))
                 {
-                    var hash = hashReader.GetString(0);
-                    var path = hashReader.GetString(1);
-                    if (File.Exists(path) || Directory.Exists(path)) _contentHashPaths.TryAdd(hash, path);
-                    else staleHashPaths.Add(hash);
+                    item = item with
+                    {
+                        Status = GalleryDownloadStatus.Pending,
+                        DownloadedPath = null,
+                        Error = "Recovered after interruption; file is missing."
+                    };
+                    recoveredItems.Add(item);
                 }
-            }
-            foreach (var staleHash in staleHashPaths)
-            {
-                await using var deleteHash = connection.CreateCommand();
-                deleteHash.CommandText = "DELETE FROM gallery_content_hashes WHERE content_sha256=$hash;";
-                deleteHash.Parameters.AddWithValue("$hash", staleHash);
-                await deleteHash.ExecuteNonQueryAsync(cancellationToken);
+                loadedItems[(item.SourceId, item.PostId)] = item;
             }
 
-            var indexedPaths = new HashSet<string>(_contentHashPaths.Values, StringComparer.OrdinalIgnoreCase);
-            foreach (var completed in _items.Values.Where(x =>
-                         x.Status == GalleryDownloadStatus.Completed &&
-                         !string.IsNullOrWhiteSpace(x.DownloadedPath) && (File.Exists(x.DownloadedPath) || Directory.Exists(x.DownloadedPath))))
+            foreach (var recovered in recoveredItems)
+            {
+                var persistResult = await PersistItemAsync(recovered, cancellationToken);
+                if (persistResult.IsFailure) return persistResult;
+            }
+
+            var contentHashes = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            var staleHashes = new List<string>();
+            foreach (var pair in snapshot.ContentHashes)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                if (File.Exists(pair.Value) || Directory.Exists(pair.Value))
+                    contentHashes.TryAdd(pair.Key, pair.Value);
+                else
+                    staleHashes.Add(pair.Key);
+            }
+
+            if (staleHashes.Count > 0)
+            {
+                var cleanupResult = await _persistence.DeleteHashesAsync(staleHashes, cancellationToken);
+                if (cleanupResult.IsFailure)
+                    _logger.LogWarning(
+                        "Could not remove stale gallery content hashes. Count={Count} ErrorCode={ErrorCode} Error={Error}",
+                        staleHashes.Count, cleanupResult.Error!.Code, cleanupResult.Error.Message);
+            }
+
+            var indexedPaths = new HashSet<string>(contentHashes.Values, StringComparer.OrdinalIgnoreCase);
+            foreach (var completed in loadedItems.Values.Where(item =>
+                         item.Status == GalleryDownloadStatus.Completed &&
+                         !string.IsNullOrWhiteSpace(item.DownloadedPath) &&
+                         (File.Exists(item.DownloadedPath) || Directory.Exists(item.DownloadedPath))))
             {
                 if (indexedPaths.Contains(completed.DownloadedPath!)) continue;
                 cancellationToken.ThrowIfCancellationRequested();
-                var hashResult = await _fileHashService.ComputeSha256Async(
-                    completed.DownloadedPath!, cancellationToken);
+                var hashResult = await _fileHashService.ComputeSha256Async(completed.DownloadedPath!, cancellationToken);
                 if (hashResult.IsFailure)
                 {
                     _logger.LogWarning(
@@ -264,8 +266,7 @@ public sealed class GalleryDownloadQueue
                 }
 
                 var hash = hashResult.Value!;
-                var persistHashResult = await PersistHashAsync(
-                    hash, completed.DownloadedPath!, cancellationToken);
+                var persistHashResult = await PersistHashAsync(hash, completed.DownloadedPath!, cancellationToken);
                 if (persistHashResult.IsFailure)
                 {
                     _logger.LogWarning(
@@ -273,11 +274,24 @@ public sealed class GalleryDownloadQueue
                         completed.DownloadedPath, persistHashResult.Error!.Code, persistHashResult.Error.Message);
                     continue;
                 }
-
-                _contentHashPaths.TryAdd(hash, completed.DownloadedPath!);
+                contentHashes.TryAdd(hash, completed.DownloadedPath!);
                 indexedPaths.Add(completed.DownloadedPath!);
             }
+
+            _items.Clear();
+            foreach (var pair in loadedItems) _items[pair.Key] = pair.Value;
+            _contentHashPaths.Clear();
+            foreach (var pair in contentHashes) _contentHashPaths[pair.Key] = pair.Value;
+            _queueOrder = snapshot.QueueOrder;
+            RebuildPendingQueues();
             _initialized = true;
+            return OperationResult.Success();
+        }
+        catch (OperationCanceledException) { throw; }
+        catch (Exception exception) when (
+            exception is IOException or UnauthorizedAccessException or SqliteException)
+        {
+            return OperationResult.Failure(Error.Storage("gallery_queue.load_storage", exception.Message));
         }
         finally { _gate.Release(); }
     }
@@ -964,37 +978,6 @@ public sealed class GalleryDownloadQueue
         return connection;
     }
 
-    private async Task MigrateLegacyJsonAsync(SqliteConnection connection, CancellationToken cancellationToken)
-    {
-        if (string.IsNullOrWhiteSpace(_legacyJsonPath) || !File.Exists(_legacyJsonPath)) return;
-        // A previous migration may already have completed while leaving the legacy file for backup.
-        await using (var count = connection.CreateCommand())
-        {
-            count.CommandText = "SELECT COUNT(*) FROM gallery_download_queue;";
-            if (Convert.ToInt64(await count.ExecuteScalarAsync(cancellationToken)) > 0) return;
-        }
-
-        List<GalleryDownloadQueueItem>? saved;
-        await using (var stream = File.OpenRead(_legacyJsonPath))
-        {
-            saved = await JsonSerializer.DeserializeAsync(
-                stream, GalleryDownloadQueueJsonContext.Default.ListGalleryDownloadQueueItem, cancellationToken);
-        }
-        if (saved is null || saved.Count == 0) return;
-
-        await using var transaction = connection.BeginTransaction();
-        foreach (var item in saved)
-        {
-            var migrated = item.Status == GalleryDownloadStatus.Downloading
-                ? item with { Status = GalleryDownloadStatus.Pending, Error = "Recovered from legacy JSON queue." }
-                : item;
-            await UpsertAsync(connection, transaction, migrated, cancellationToken);
-        }
-        await transaction.CommitAsync(cancellationToken);
-        var backupPath = _legacyJsonPath + ".migrated";
-        if (!File.Exists(backupPath)) File.Move(_legacyJsonPath, backupPath);
-    }
-
     private Task<OperationResult> PersistHashAsync(
         string hash, string path, CancellationToken cancellationToken) =>
         _persistence.PersistHashAsync(hash, path, cancellationToken);
@@ -1002,26 +985,6 @@ public sealed class GalleryDownloadQueue
     private Task<OperationResult> PersistItemAsync(
         GalleryDownloadQueueItem item, CancellationToken cancellationToken) =>
         _persistence.PersistItemAsync(item, cancellationToken);
-
-    private static async Task UpsertAsync(
-        SqliteConnection connection, GalleryDownloadQueueItem item, CancellationToken cancellationToken)
-    {
-        await using var command = connection.CreateCommand();
-        command.CommandText = """
-            INSERT INTO gallery_download_queue
-                (source_id, post_id, post_json, destination_directory, status, downloaded_path, error, added_at_utc)
-            VALUES ($source, $id, $post, $destination, $status, $path, $error, $added)
-            ON CONFLICT(source_id, post_id) DO UPDATE SET
-                post_json=excluded.post_json,
-                destination_directory=excluded.destination_directory,
-                status=excluded.status,
-                downloaded_path=excluded.downloaded_path,
-                error=excluded.error,
-                added_at_utc=excluded.added_at_utc;
-            """;
-        AddParameters(command, item);
-        await command.ExecuteNonQueryAsync(cancellationToken);
-    }
 
     private static async Task UpsertAsync(
         SqliteConnection connection, SqliteTransaction transaction,

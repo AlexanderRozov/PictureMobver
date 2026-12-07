@@ -25,7 +25,28 @@ public sealed class GalleryDownloadQueueTests
             var result = await queue.EnqueueResultAsync([CreatePost(90)], directory);
 
             Assert.True(result.IsFailure);
-            Assert.Equal("gallery_queue.enqueue_storage", result.Error!.Code);
+            Assert.Equal("gallery_queue.load_storage", result.Error!.Code);
+            Assert.Equal(PictureMobver.Application.Results.ErrorKind.Storage, result.Error.Kind);
+            Assert.Empty(queue.Items);
+        }
+        finally
+        {
+            if (Directory.Exists(directory)) Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task Load_result_returns_storage_error_when_database_path_is_not_a_file()
+    {
+        var directory = CreateTemporaryDirectory();
+        try
+        {
+            var databasePath = Path.Combine(directory, "queue.db");
+            Directory.CreateDirectory(databasePath);
+            var queue = new GalleryDownloadQueue(databasePath);
+            var result = await queue.LoadResultAsync();
+            Assert.True(result.IsFailure);
+            Assert.Equal("gallery_queue.load_storage", result.Error!.Code);
             Assert.Equal(PictureMobver.Application.Results.ErrorKind.Storage, result.Error.Kind);
             Assert.Empty(queue.Items);
         }
