@@ -111,7 +111,7 @@ Audit evidence: project files, Core abstractions, `FileSortService.cs`, `ImageCa
 
 | Date | Change | Commit |
 |---|---|---|
-| 2026-12-08 | Documented one-type-per-file and no-nested-types rules; legacy file audit remains pending | pending |
+| 2026-12-08 | Documented one-type-per-file and no-nested-types rules; legacy file audit remains pending | `f4c57c988db63f26909c83fa83addfa276c1be45` |
 | 2026-12-08 | Outcome journal returns typed storage/validation failures while preserving cancellation; queue logs journal failures without exception-based flow control | `1db8f88138bf2296c83a7182e9a5ebfaecd9c4d2` |
 | 2026-12-08 | Fixed adapter metadata signature and source formatting after review | `e39018e09d3d5cc60d4dcea13970b44396e4ab9a` |
 | 2026-12-08 | Queue retry boundary now returns `Result<string>`; worker handles typed missing/failure outcomes; added 404 queue test | `68c60e4a4d94072dc98752e92f703433419e0e0b` |
