@@ -215,8 +215,8 @@ public sealed class EHentaiGalleryProviderTests
                 var html = uri.AbsolutePath.StartsWith("/s/", StringComparison.Ordinal)
                     ? "<html><img src='https://cdn.example.test/original/page-2.jpg' id='img'></html>"
                     : uri.Query.Contains("page=2", StringComparison.Ordinal)
-                        ? "<a href='/s/token/1-2'>2</a>"
-                        : "<div>2 pages</div><a href='/s/token/1-1'>1</a><a href='/?page=2' id='unext'>Next</a>";
+                        ? "<a href='/s/771b194bc5/4386658-2'>2</a>"
+                        : "<div>2 pages</div><a href='/s/771b194bc5/4386658-1'>1</a><a href='/?page=2' id='unext'>Next</a>";
                 return new HttpResponseMessage(HttpStatusCode.OK)
                 {
                     Content = new StringContent(html, Encoding.UTF8, "text/html")
@@ -230,14 +230,14 @@ public sealed class EHentaiGalleryProviderTests
             };
         }));
         using var provider = new EHentaiGalleryProvider(client);
-        var post = new GalleryPost("e-hentai", 80, "https://e-hentai.org/g/80/token/",
-            "https://e-hentai.org/g/80/token/", [], null, null, null, null, ".html");
+        var post = new GalleryPost("e-hentai", 4386658, "https://e-hentai.org/g/4386658/534aeb5269/",
+            "https://e-hentai.org/g/4386658/534aeb5269/", [], null, null, null, null, ".html");
 
         await using var image = await provider.OpenViewerReadAsync(post, 1);
 
-        Assert.Contains("https://e-hentai.org/g/80/token/", requested);
+        Assert.Contains("https://e-hentai.org/g/4386658/534aeb5269/", requested);
         Assert.Contains("https://e-hentai.org/?page=2", requested);
-        Assert.Contains("https://e-hentai.org/s/token/1-2", requested);
+        Assert.Contains("https://e-hentai.org/s/771b194bc5/4386658-2", requested);
         Assert.Contains("https://cdn.example.test/original/page-2.jpg", requested);
         var bytes = new byte[3];
         Assert.Equal(3, await image.ReadAsync(bytes));
