@@ -16,6 +16,8 @@ public sealed class ZerochanGalleryProvider : IResumableGalleryDownloadProvider,
     private readonly bool _ownsClient;
     private readonly Uri _baseUri;
     private readonly string _userAgent;
+    private readonly SemaphoreSlim _searchGate = new(1, 1);
+    private long _lastSearchTimestamp;
     private bool _disposed;
 
     public ZerochanGalleryProvider(HttpClient? httpClient = null, string userName = "PictureMobver")
@@ -69,6 +71,7 @@ public sealed class ZerochanGalleryProvider : IResumableGalleryDownloadProvider,
         if (query.Strict) parameters.Add("strict");
         var uri = new Uri(_baseUri, path + "?" + string.Join("&", parameters));
 
+        await WaitForSearchSlotAsync(cancellationToken);
         using var response = await SendAsync(HttpMethod.Get, uri, cancellationToken);
         await EnsureSuccessAsync(response, cancellationToken);
         await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
@@ -164,10 +167,26 @@ public sealed class ZerochanGalleryProvider : IResumableGalleryDownloadProvider,
     private async Task<HttpResponseMessage> SendAsync(HttpMethod method, Uri uri, CancellationToken token)
     {
         using var request = new HttpRequestMessage(method, uri);
-        request.Headers.UserAgent.ParseAdd(_userAgent);
+        if (request.Headers.UserAgent.Count == 0 && _client.DefaultRequestHeaders.UserAgent.Count == 0)
+            request.Headers.UserAgent.ParseAdd(_userAgent);
         request.Headers.Accept.ParseAdd("application/json");
         request.Headers.Referrer = _baseUri;
         return await _client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token);
+    }
+
+    private async Task WaitForSearchSlotAsync(CancellationToken token)
+    {
+        await _searchGate.WaitAsync(token);
+        try
+        {
+            var now = Environment.TickCount64;
+            var last = Interlocked.Read(ref _lastSearchTimestamp);
+            var elapsed = now - last;
+            if (last != 0 && elapsed < 1100)
+                await Task.Delay(TimeSpan.FromMilliseconds(1100 - elapsed), token);
+            Interlocked.Exchange(ref _lastSearchTimestamp, Environment.TickCount64);
+        }
+        finally { _searchGate.Release(); }
     }
 
     private static async Task EnsureSuccessAsync(HttpResponseMessage response, CancellationToken token)
@@ -286,6 +305,7 @@ public sealed class ZerochanGalleryProvider : IResumableGalleryDownloadProvider,
     {
         if (_disposed) return;
         _disposed = true;
+        _searchGate.Dispose();
         if (_ownsClient) _client.Dispose();
     }
 

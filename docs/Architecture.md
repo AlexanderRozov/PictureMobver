@@ -133,6 +133,23 @@ Capabilities should cover at least tag search, tag suggestions, pagination/curso
 
 Do not break every provider in one change. Add metadata/default adapters first, migrate providers one by one, and keep the existing interface working until all call sites have moved.
 
+### Pixiv and Zerochan providers
+
+Both providers are independent Infrastructure adapters and do not inherit the Booru parser.
+
+**Pixiv**
+- Uses the public web AJAX search endpoint and maps artwork metadata into GalleryPost.
+- Defaults to safe search. An optional PHPSESSID can be injected for account-gated AJAX requests; the cookie is never forwarded to the image CDN.
+- Resolves original page URLs lazily through the illustration pages endpoint and exposes multi-page works through the viewer contract.
+- Sends the Pixiv site Referer for CDN media and validates HTTPS URLs on i.pximg.net.
+- The web AJAX API is reverse-engineered, not a stable official public API. Keep parsing isolated and fixture-tested. Session settings UI and secure credential persistence remain follow-up work.
+
+**Zerochan**
+- Uses the read-only JSON endpoints, maps original and preview URLs separately, and supports pagination and documented tag/sort/time/dimension/color filters.
+- Sends an identifying User-Agent and throttles search requests below the documented 60 requests/minute limit.
+- Validates HTTPS media URLs on Zerochan domains and sends the site Referer for media.
+- The API documentation asks clients to include the project name and Zerochan username in User-Agent. The current composition uses the application identity; configurable account name remains follow-up work.
+
 ### Wallhaven provider: first non-Booru adapter
 
 Implement Wallhaven as `WallhavenGalleryProvider` in Infrastructure using the official JSON API, not HTML scraping.
@@ -170,9 +187,9 @@ Candidates to evaluate after Wallhaven:
 
 | Priority | Provider/source | Reason | Main risks / verification |
 |---|---|---|---|
-| High | Pixiv | Large illustration source and clear user value | Authentication, session lifecycle, original URL access and policy |
+| High | Pixiv | Large illustration source and clear user value | AJAX API is reverse-engineered; session lifecycle, original URL access and policy must be monitored |
 | High | ArtStation | Portfolio/art source with useful metadata | API stability, pagination and media variants |
-| High | Zerochan | Anime illustration catalogue | Verify supported endpoints, pagination and original media |
+| High | Zerochan | Anime illustration catalogue | Read-only JSON API, identifying User-Agent, 60 requests/minute limit and original media mapping |
 | Medium | DeviantArt | Broad artist/portfolio content | OAuth, API access and rate limits |
 | Medium | Sankaku | Tag-based image catalogue | Authentication, content controls and API limits |
 | Medium | Kemono | Archive-style source | Availability, legal/policy constraints and unstable endpoints |
@@ -231,7 +248,7 @@ Status is tracked here so the architecture document remains the source of truth 
 | 5. Application use cases | Search page use case implemented; queue/viewer extraction pending | Provider lookup, transient HTTP retry policy and Retry-After handling live in Application. Desktop delegates page searches through composition. Gallery-wide aggregation, thumbnail scheduling, queue and viewer orchestration remain in the UI. |
 | 6. Shared progress and persistence | In progress elsewhere | Existing SQLite queue/outcome journal and transfer services remain the foundation; a unified cross-host operation event model is not implemented. |
 | 7. Web host proof | Not started | No ASP.NET Core host or web client has been added. |
-| 8. Additional providers | Evaluation only | Candidate list above; no additional provider is committed beyond Wallhaven. |
+| 8. Additional providers | Pixiv and Zerochan implemented; CI pending | Independent adapters, composition registration and fake-HTTP tests added. No other candidates added. |
 
 Implementation commits are kept focused on `feature/reliable-download-pipeline`. CI status must be checked against the latest branch HEAD before declaring the Wallhaven slice complete.
 
