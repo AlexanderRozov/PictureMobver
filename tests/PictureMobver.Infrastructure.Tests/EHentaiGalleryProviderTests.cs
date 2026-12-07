@@ -107,6 +107,96 @@ public sealed class EHentaiGalleryProviderTests
     }
 
     [Fact]
+    public async Task Viewer_generic_open_read_routes_gallery_url_through_image_page_resolver()
+    {
+        var requested = new List<string>();
+        var galleryUrl = "https://e-hentai.org/g/3852941/d37144fb96/";
+        using var client = new HttpClient(new StubHandler(request =>
+        {
+            var uri = request.RequestUri!;
+            requested.Add(uri.AbsoluteUri);
+            if (uri.Host == "e-hentai.org")
+            {
+                var html = uri.AbsolutePath.StartsWith("/s/", StringComparison.Ordinal)
+                    ? "<html><img id='img' src='https://cdn.example.test/3852941-1.jpg'></html>"
+                    : "<div>1 pages</div><a href='/s/5e05f3fdbe/3852941-1'>1</a>";
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent(html, Encoding.UTF8, "text/html")
+                };
+            }
+
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new ByteArrayContent([0xFF, 0xD8, 0xFF, 0x01])
+                { Headers = { ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("image/jpeg") } }
+            };
+        }));
+        using var provider = new EHentaiGalleryProvider(client);
+
+        await using var image = await provider.OpenReadAsync(new Uri(galleryUrl));
+
+        Assert.Contains(galleryUrl, requested);
+        Assert.Contains("https://e-hentai.org/s/5e05f3fdbe/3852941-1", requested);
+        Assert.Contains("https://cdn.example.test/3852941-1.jpg", requested);
+        var bytes = new byte[4];
+        Assert.Equal(4, await image.ReadAsync(bytes));
+        Assert.Equal(new byte[] { 0xFF, 0xD8, 0xFF, 0x01 }, bytes);
+    }
+
+    [Fact]
+    public async Task Archive_download_supports_single_quoted_image_links_and_saves_every_page()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "PictureMobverTests", Guid.NewGuid().ToString("N"));
+        var requested = new List<string>();
+        Directory.CreateDirectory(root);
+        using var client = new HttpClient(new StubHandler(request =>
+        {
+            var uri = request.RequestUri!;
+            requested.Add(uri.AbsoluteUri);
+            if (uri.Host == "e-hentai.org")
+            {
+                var html = uri.AbsolutePath.StartsWith("/s/", StringComparison.Ordinal)
+                    ? "<html><img id='img' src='https://cdn.example.test/image.jpg'></html>"
+                    : uri.Query.Contains("page=2", StringComparison.Ordinal)
+                        ? "<a href='/s/token2/3852941-2'>2</a>"
+                        : "<div>2 pages</div><a href='/s/token1/3852941-1'>1</a><a href='/?page=2' id='unext'>Next</a>";
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent(html, Encoding.UTF8, "text/html")
+                };
+            }
+
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new ByteArrayContent([0xFF, 0xD8, 0xFF, 0x02])
+                { Headers = { ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("image/jpeg") } }
+            };
+        }));
+        using var provider = new EHentaiGalleryProvider(client);
+        var post = new GalleryPost("e-hentai", 3852941,
+            "https://e-hentai.org/g/3852941/d37144fb96/",
+            "https://e-hentai.org/g/3852941/d37144fb96/", [],
+            null, null, null, "gallery", ".html");
+
+        try
+        {
+            var directory = await provider.DownloadWithProgressAsync(post, root, null);
+
+            Assert.True(File.Exists(Path.Combine(directory, "0001.jpg")));
+            Assert.True(File.Exists(Path.Combine(directory, "0002.jpg")));
+            Assert.Contains("https://e-hentai.org/s/token1/3852941-1", requested);
+            Assert.Contains("https://e-hentai.org/s/token2/3852941-2", requested);
+            var manifest = await File.ReadAllTextAsync(Path.Combine(root, "e-hentai_3852941.manifest.json"));
+            Assert.Contains("\"completed\": true", manifest);
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Fact]
     public async Task Viewer_resolves_lazy_loaded_external_image_instead_of_page_url_in_src()
     {
         var requestedImageHost = string.Empty;
