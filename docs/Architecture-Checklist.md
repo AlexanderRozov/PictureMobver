@@ -86,4 +86,4 @@ Audit evidence: project files, Core abstractions, `FileSortService.cs`, `ImageCa
 | Date | Change | Commit |
 |---|---|---|
 | 2026-12-08 | Created architecture-hardening branch and initial checklist | `6bbc4b980d054bb45481d4c451dbebc7082cb8f9` |
-| 2026-12-08 | Audited Core contracts and added Application Result primitives with focused tests | Pending |
+| 2026-12-08 | Audited Core contracts and added Application Result primitives with focused tests | `67d0f2c18862f413d98f8c1360e8badff27bc08c` |
