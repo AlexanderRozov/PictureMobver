@@ -238,8 +238,7 @@ public sealed class EHentaiGalleryProvider(HttpClient? client = null)
         var cache = await EnsureViewerGalleryCacheAsync(post, mediaIndex, cancellationToken);
         if (mediaIndex >= cache.ImagePageUrls.Count)
             throw new InvalidDataException($"E-Hentai gallery has no image at index {mediaIndex + 1}.");
-        var imageUri = await ResolveImageUriAsync(cache.ImagePageUrls[mediaIndex], cancellationToken);
-        return await OpenReadWithRefererAsync(imageUri, new Uri(cache.ImagePageUrls[mediaIndex]), cancellationToken);
+        return await OpenResolvedImageReadAsync(cache.ImagePageUrls[mediaIndex], cancellationToken);
     }
 
     private async Task<ViewerGalleryCache> EnsureViewerGalleryCacheAsync(
@@ -325,7 +324,7 @@ public sealed class EHentaiGalleryProvider(HttpClient? client = null)
     }
 
     /// <summary>Opens an E-Hentai image page (/s/...) and returns the URL of the full image on it.</summary>
-    private async Task<Uri> ResolveImageUriAsync(string imagePageUrl, CancellationToken cancellationToken)
+    private async Task<IReadOnlyList<Uri>> ResolveImageUrisAsync(string imagePageUrl, CancellationToken cancellationToken)
     {
         var imageHtml = await GetEHtmlAsync(imagePageUrl, cancellationToken);
         var imageTag = System.Text.RegularExpressions.Regex.Match(
@@ -365,6 +364,7 @@ public sealed class EHentaiGalleryProvider(HttpClient? client = null)
         if (ogImage.Success)
             candidates.Add(System.Net.WebUtility.HtmlDecode(ogImage.Groups["url"].Value).Trim());
 
+        var resolved = new List<Uri>();
         foreach (var candidate in candidates.Distinct(StringComparer.OrdinalIgnoreCase))
         {
             if (!Uri.TryCreate(new Uri(imagePageUrl), candidate, out var mediaUri))
@@ -374,13 +374,38 @@ public sealed class EHentaiGalleryProvider(HttpClient? client = null)
                 mediaUri.AbsolutePath.Contains("/s/", StringComparison.OrdinalIgnoreCase) ||
                 mediaUri.AbsolutePath.Contains("/g/", StringComparison.OrdinalIgnoreCase))
                 continue;
+            if (!resolved.Any(existing => existing == mediaUri))
+                resolved.Add(mediaUri);
+        }
 
-            return mediaUri;
+        if (resolved.Count == 0)
+            throw new InvalidDataException(
+                $"E-Hentai did not expose a usable external image URL on {imagePageUrl}. " +
+                "The image page may be showing a login, access, or hotlink challenge.");
+        return resolved;
+    }
+
+    private async Task<Stream> OpenResolvedImageReadAsync(
+        string imagePageUrl, CancellationToken cancellationToken)
+    {
+        var candidates = await ResolveImageUrisAsync(imagePageUrl, cancellationToken);
+        Exception? lastError = null;
+        foreach (var candidate in candidates)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            try
+            {
+                return await OpenReadWithRefererAsync(candidate, new Uri(imagePageUrl), cancellationToken);
+            }
+            catch (Exception ex) when (ex is InvalidDataException or HttpRequestException)
+            {
+                lastError = ex;
+            }
         }
 
         throw new InvalidDataException(
-            $"E-Hentai did not expose a usable external image URL on {imagePageUrl}. " +
-            "The image page may be showing a login, access, or hotlink challenge.");
+            $"All {candidates.Count} image host candidate(s) failed for {imagePageUrl}.",
+            lastError);
     }
 
     /// <summary>
@@ -406,18 +431,16 @@ public sealed class EHentaiGalleryProvider(HttpClient? client = null)
         if (!firstImagePage.Success)
             throw new InvalidDataException("E-Hentai gallery contains no accessible image pages.");
 
-        var imageUri = await ResolveImageUriAsync(
-            ResolveSitePage(System.Net.WebUtility.HtmlDecode(firstImagePage.Groups["url"].Value)).AbsoluteUri,
-            cancellationToken);
-        var extension = Path.GetExtension(imageUri.AbsolutePath);
+        var imagePageUrl = ResolveSitePage(System.Net.WebUtility.HtmlDecode(firstImagePage.Groups["url"].Value)).AbsoluteUri;
+        var imageCandidates = await ResolveImageUrisAsync(imagePageUrl, cancellationToken);
+        var extension = Path.GetExtension(imageCandidates[0].AbsolutePath);
         if (string.IsNullOrWhiteSpace(extension) || extension.Length > 8) extension = ".jpg";
         var destination = Path.Combine(destinationDirectory, $"e-hentai_{post.Id}{extension}");
 
         var temporary = destination + "." + Guid.NewGuid().ToString("N") + ".part";
         try
         {
-            await using var source = await OpenReadWithRefererAsync(imageUri,
-                ResolveSitePage(System.Net.WebUtility.HtmlDecode(firstImagePage.Groups["url"].Value)), cancellationToken);
+            await using var source = await OpenResolvedImageReadAsync(imagePageUrl, cancellationToken);
             await using (var target = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None,
                 128 * 1024, FileOptions.Asynchronous | FileOptions.SequentialScan))
             {
@@ -515,15 +538,15 @@ public sealed class EHentaiGalleryProvider(HttpClient? client = null)
                 if (existingImageIndices.Contains(imageIndex))
                     continue;
 
-                var imageUri = await ResolveImageUriAsync(imagePageUrl, cancellationToken);
-                var extension = Path.GetExtension(imageUri.AbsolutePath);
+                var imageCandidates = await ResolveImageUrisAsync(imagePageUrl, cancellationToken);
+                var extension = Path.GetExtension(imageCandidates[0].AbsolutePath);
                 if (string.IsNullOrWhiteSpace(extension) || extension.Length > 8 ||
                     extension.Any(ch => !char.IsAsciiLetterOrDigit(ch) && ch != '.'))
                     extension = ".jpg";
 
                 var destination = Path.Combine(galleryDirectory, $"{imageIndex:0000}{extension}");
                 var temporary = destination + ".part";
-                await using var source = await OpenReadWithRefererAsync(imageUri, new Uri(imagePageUrl), cancellationToken);
+                await using var source = await OpenResolvedImageReadAsync(imagePageUrl, cancellationToken);
                 await using (var target = new FileStream(
                     temporary, FileMode.Create, FileAccess.Write, FileShare.None,
                     128 * 1024, FileOptions.Asynchronous | FileOptions.SequentialScan))
