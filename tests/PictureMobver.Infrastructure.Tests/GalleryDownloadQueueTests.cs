@@ -14,6 +14,34 @@ public sealed class GalleryDownloadQueueTests
     ];
 
     [Fact]
+    public async Task Queue_does_not_start_provider_download_when_initial_state_cannot_be_persisted()
+    {
+        var directory = CreateTemporaryDirectory();
+        try
+        {
+            var provider = new QueueTestFakeProvider(PngBytes);
+            var persistence = new FailingGalleryDownloadQueuePersistence();
+            var queue = new GalleryDownloadQueue(Path.Combine(directory, "queue.db"), persistence);
+
+            await queue.LoadAsync();
+            Assert.Equal(1, await queue.EnqueueAsync([CreatePost(91)], directory));
+
+            await queue.ProcessPendingAsync(provider);
+
+            Assert.Equal(0, provider.DownloadCalls);
+            Assert.Equal(1, queue.GetStatusCounts("fake").Pending);
+            Assert.Contains(queue.Items, item =>
+                item.PostId == 91 &&
+                item.Error is not null &&
+                item.Error.Contains("Simulated queue database write failure", StringComparison.Ordinal));
+        }
+        finally
+        {
+            if (Directory.Exists(directory)) Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [Fact]
     public async Task Existing_sample_does_not_satisfy_an_original_download()
     {
         var directory = CreateTemporaryDirectory();

@@ -21,6 +21,7 @@ public sealed class GalleryDownloadQueue
     private readonly string _databasePath;
     private readonly string? _legacyJsonPath;
     private readonly GalleryDownloadOutcomeJournal _outcomeJournal;
+    private readonly IGalleryDownloadQueuePersistence _persistence;
     private static readonly GalleryDownloadProviderAdapter ProviderAdapter = new();
     private readonly string _connectionString;
     private readonly ILogger<GalleryDownloadQueue> _logger = PictureMobverLogging.CreateLogger<GalleryDownloadQueue>();
@@ -36,7 +37,9 @@ public sealed class GalleryDownloadQueue
 
     public GalleryDownloadOrder QueueOrder => _queueOrder;
 
-    public GalleryDownloadQueue(string? storagePath = null)
+    public GalleryDownloadQueue(
+        string? storagePath = null,
+        IGalleryDownloadQueuePersistence? persistence = null)
     {
         var defaultDirectory = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "PictureMobver");
@@ -66,6 +69,7 @@ public sealed class GalleryDownloadQueue
             Cache = SqliteCacheMode.Shared,
             Pooling = true
         }.ToString();
+        _persistence = persistence ?? new SqliteGalleryDownloadQueuePersistence(_connectionString);
     }
 
     public IReadOnlyList<GalleryDownloadQueueItem> Items => _items.Values
@@ -423,11 +427,31 @@ public sealed class GalleryDownloadQueue
             await _gate.WaitAsync(cancellationToken);
             try
             {
-                item = DequeuePending(provider.SourceId);
-                if (item is null) return;
-                item = item with { Status = GalleryDownloadStatus.Downloading, Error = null };
-                _items[(item.SourceId, item.PostId)] = item;
-                await PersistItemAsync(item, cancellationToken);
+                var pendingItem = DequeuePending(provider.SourceId);
+                if (pendingItem is null) return;
+
+                var downloadingItem = pendingItem with
+                {
+                    Status = GalleryDownloadStatus.Downloading,
+                    Error = null
+                };
+                var persistResult = await PersistItemAsync(downloadingItem, cancellationToken);
+                if (persistResult.IsFailure)
+                {
+                    _items[(pendingItem.SourceId, pendingItem.PostId)] = pendingItem with
+                    {
+                        Error = persistResult.Error!.Message
+                    };
+                    RebuildPendingQueues();
+                    _logger.LogError(
+                        "Could not persist the downloading state; provider request was not started. Source={SourceId} PostId={PostId} ErrorCode={ErrorCode} Error={Error}",
+                        pendingItem.SourceId, pendingItem.PostId,
+                        persistResult.Error.Code, persistResult.Error.Message);
+                    return;
+                }
+
+                _items[(downloadingItem.SourceId, downloadingItem.PostId)] = downloadingItem;
+                item = downloadingItem;
             }
             finally { _gate.Release(); }
 
@@ -442,12 +466,20 @@ public sealed class GalleryDownloadQueue
                 var existingPath = FindExistingDownloadedPath(provider, item);
                 if (existingPath is not null)
                 {
-                    await UpdateAsync(item, current => current with
+                    var updateResult = await UpdateAsync(item, current => current with
                     {
                         Status = GalleryDownloadStatus.Completed,
                         DownloadedPath = existingPath,
                         Error = "Already present in destination; reused local file."
                     }, cancellationToken);
+                    if (updateResult.IsFailure)
+                    {
+                        _logger.LogError(
+                            "Could not persist reused gallery file state. Source={SourceId} PostId={PostId} ErrorCode={ErrorCode} Error={Error}",
+                            item.SourceId, item.PostId, updateResult.Error!.Code, updateResult.Error.Message);
+                        return;
+                    }
+
                     await RecordOutcomeSafelyAsync(item, existingPath,
                         GalleryFileNaming.IsSampleFile(existingPath)
                             ? GalleryDownloadOutcomeStatus.Reduced
@@ -467,11 +499,19 @@ public sealed class GalleryDownloadQueue
                         ? $"Remote media is unavailable: {failure.Message}. URL: {item.Post.FileUrl}"
                         : failure.Message;
 
-                    await UpdateAsync(item, current => current with
+                    var updateResult = await UpdateAsync(item, current => current with
                     {
                         Status = unavailable ? GalleryDownloadStatus.Unavailable : GalleryDownloadStatus.Failed,
                         Error = message
                     }, CancellationToken.None);
+                    if (updateResult.IsFailure)
+                    {
+                        _logger.LogError(
+                            "Could not persist gallery download failure state. Source={SourceId} PostId={PostId} ErrorCode={ErrorCode} Error={Error}",
+                            item.SourceId, item.PostId, updateResult.Error!.Code, updateResult.Error.Message);
+                        return;
+                    }
+
                     await RecordOutcomeSafelyAsync(item, null, GalleryDownloadOutcomeStatus.Failed,
                         message, CancellationToken.None);
 
@@ -491,32 +531,45 @@ public sealed class GalleryDownloadQueue
 
                 var path = downloadResult.Value!;
                 var hash = await ComputeSha256Async(path, cancellationToken);
+                string? duplicateOfPath;
                 await _gate.WaitAsync(cancellationToken);
                 try
                 {
-                    var duplicateOfPath = _contentHashPaths.TryGetValue(hash, out existingPath) &&
+                    duplicateOfPath = _contentHashPaths.TryGetValue(hash, out existingPath) &&
                         !string.Equals(existingPath, path, StringComparison.OrdinalIgnoreCase) &&
                         (File.Exists(existingPath) || Directory.Exists(existingPath))
                             ? existingPath
                             : null;
                     if (duplicateOfPath is null)
                         _contentHashPaths[hash] = path;
-
-                    // Keep both physical files. A content match is metadata, not permission
-                    // to delete a newly downloaded file or an entire gallery directory.
-                    var completed = item with
-                    {
-                        Status = GalleryDownloadStatus.Completed,
-                        DownloadedPath = path,
-                        Error = duplicateOfPath is null
-                            ? null
-                            : $"Duplicate content of {Path.GetFileName(duplicateOfPath)}; both files were retained."
-                    };
-                    _items[(item.SourceId, item.PostId)] = completed;
-                    await PersistItemAsync(completed, cancellationToken);
-                    await PersistHashAsync(hash, _contentHashPaths[hash], cancellationToken);
                 }
                 finally { _gate.Release(); }
+
+                // Keep both physical files. A content match is metadata, not permission
+                // to delete a newly downloaded file or an entire gallery directory.
+                var updateResult = await UpdateAsync(item, current => current with
+                {
+                    Status = GalleryDownloadStatus.Completed,
+                    DownloadedPath = path,
+                    Error = duplicateOfPath is null
+                        ? null
+                        : $"Duplicate content of {Path.GetFileName(duplicateOfPath)}; both files were retained."
+                }, cancellationToken);
+                if (updateResult.IsFailure)
+                {
+                    _logger.LogError(
+                        "Downloaded file is present, but queue state could not be persisted. Source={SourceId} PostId={PostId} ErrorCode={ErrorCode} Error={Error}",
+                        item.SourceId, item.PostId, updateResult.Error!.Code, updateResult.Error.Message);
+                    return;
+                }
+
+                var hashResult = await PersistHashAsync(hash, _contentHashPaths[hash], cancellationToken);
+                if (hashResult.IsFailure)
+                {
+                    _logger.LogWarning(
+                        "Could not persist gallery content hash; it will be rebuilt during queue recovery. Source={SourceId} PostId={PostId} ErrorCode={ErrorCode} Error={Error}",
+                        item.SourceId, item.PostId, hashResult.Error!.Code, hashResult.Error.Message);
+                }
 
                 await RecordOutcomeSafelyAsync(item, path,
                     GalleryFileNaming.IsSampleFile(path)
@@ -527,12 +580,28 @@ public sealed class GalleryDownloadQueue
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
-                await UpdateAsync(item, x => x with { Status = GalleryDownloadStatus.Pending, Error = "Paused." }, CancellationToken.None);
+                var pauseResult = await UpdateAsync(
+                    item, x => x with { Status = GalleryDownloadStatus.Pending, Error = "Paused." },
+                    CancellationToken.None);
+                if (pauseResult.IsFailure)
+                    _logger.LogError(
+                        "Could not persist paused gallery queue state. Source={SourceId} PostId={PostId} Error={Error}",
+                        item.SourceId, item.PostId, pauseResult.Error!.Message);
                 throw;
             }
             catch (Exception ex)
             {
-                await UpdateAsync(item, x => x with { Status = GalleryDownloadStatus.Failed, Error = ex.Message }, CancellationToken.None);
+                var failureUpdate = await UpdateAsync(
+                    item, x => x with { Status = GalleryDownloadStatus.Failed, Error = ex.Message },
+                    CancellationToken.None);
+                if (failureUpdate.IsFailure)
+                {
+                    _logger.LogError(
+                        "Could not persist gallery queue failure state. Source={SourceId} PostId={PostId} Error={Error}",
+                        item.SourceId, item.PostId, failureUpdate.Error!.Message);
+                    return;
+                }
+
                 await RecordOutcomeSafelyAsync(item, null, GalleryDownloadOutcomeStatus.Failed, ex.Message, CancellationToken.None);
                 _logger.LogError(ex, "Gallery queue processing failed. Source={SourceId} PostId={PostId}",
                     item.SourceId, item.PostId);
@@ -673,7 +742,7 @@ public sealed class GalleryDownloadQueue
         return Result<string>.Failure(Error.Transient("download.retry_exhausted", "Download retry loop exited without a result."));
     }
 
-    private async Task UpdateAsync(
+    private async Task<OperationResult> UpdateAsync(
         GalleryDownloadQueueItem original,
         Func<GalleryDownloadQueueItem, GalleryDownloadQueueItem> update,
         CancellationToken cancellationToken)
@@ -682,14 +751,28 @@ public sealed class GalleryDownloadQueue
         try
         {
             var key = (original.SourceId, original.PostId);
-            if (_items.TryGetValue(key, out var current) && current.Status == GalleryDownloadStatus.Downloading)
+            if (!_items.TryGetValue(key, out var current) ||
+                current.Status != GalleryDownloadStatus.Downloading)
+                return OperationResult.Success();
+
+            var updated = update(current);
+            var persistResult = await PersistItemAsync(updated, cancellationToken);
+            if (persistResult.IsFailure)
             {
-                var updated = update(current);
-                _items[key] = updated;
-                if (updated.Status == GalleryDownloadStatus.Pending)
-                    RebuildPendingQueues();
-                await PersistItemAsync(updated, cancellationToken);
+                // SQLite still contains Downloading; startup recovery will safely requeue it.
+                _items[key] = current with
+                {
+                    Status = GalleryDownloadStatus.Pending,
+                    Error = persistResult.Error!.Message
+                };
+                RebuildPendingQueues();
+                return persistResult;
             }
+
+            _items[key] = updated;
+            if (updated.Status == GalleryDownloadStatus.Pending)
+                RebuildPendingQueues();
+            return OperationResult.Success();
         }
         finally { _gate.Release(); }
     }
@@ -796,11 +879,9 @@ public sealed class GalleryDownloadQueue
         if (!File.Exists(backupPath)) File.Move(_legacyJsonPath, backupPath);
     }
 
-    private async Task PersistHashAsync(string hash, string path, CancellationToken cancellationToken)
-    {
-        await using var connection = await OpenConnectionAsync(cancellationToken);
-        await UpsertHashAsync(connection, hash, path, cancellationToken);
-    }
+    private Task<OperationResult> PersistHashAsync(
+        string hash, string path, CancellationToken cancellationToken) =>
+        _persistence.PersistHashAsync(hash, path, cancellationToken);
 
     private static async Task UpsertHashAsync(
         SqliteConnection connection, string hash, string path, CancellationToken cancellationToken)
@@ -816,11 +897,9 @@ public sealed class GalleryDownloadQueue
         await command.ExecuteNonQueryAsync(cancellationToken);
     }
 
-    private async Task PersistItemAsync(GalleryDownloadQueueItem item, CancellationToken cancellationToken)
-    {
-        await using var connection = await OpenConnectionAsync(cancellationToken);
-        await UpsertAsync(connection, item, cancellationToken);
-    }
+    private Task<OperationResult> PersistItemAsync(
+        GalleryDownloadQueueItem item, CancellationToken cancellationToken) =>
+        _persistence.PersistItemAsync(item, cancellationToken);
 
     private static async Task UpsertAsync(
         SqliteConnection connection, GalleryDownloadQueueItem item, CancellationToken cancellationToken)
