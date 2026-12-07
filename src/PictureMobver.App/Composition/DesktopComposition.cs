@@ -1,4 +1,5 @@
 using PictureMobver.Application.Sources;
+using PictureMobver.Application.Gallery;
 using PictureMobver.Core.Abstractions;
 using PictureMobver.Infrastructure.Sources;
 
@@ -18,10 +19,12 @@ public sealed class DesktopComposition : IDisposable
         IDisposable[] ownedProviders)
     {
         GalleryProviders = galleryProviders;
+        SearchGalleryPage = new SearchGalleryPageUseCase(galleryProviders);
         _ownedProviders = ownedProviders;
     }
 
     public GallerySourceProviderRegistry GalleryProviders { get; }
+    public SearchGalleryPageUseCase SearchGalleryPage { get; }
 
     public static DesktopComposition Create(XWebViewGalleryProvider xProvider)
     {

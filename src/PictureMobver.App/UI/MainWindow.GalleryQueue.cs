@@ -30,44 +30,12 @@ namespace PictureMobver.App;
 
 public sealed partial class MainWindow
 {
-    private static async Task<GallerySearchPage> SearchGalleryPageWithRetriesAsync(
+    private Task<GallerySearchPage> SearchGalleryPageWithRetriesAsync(
         IGallerySourceProvider provider,
-        GallerySearchRequest request)
-    {
-        const int maxAttempts = 3;
-        Exception? lastError = null;
-
-        for (var attempt = 1; attempt <= maxAttempts; attempt++)
-        {
-            try
-            {
-                return await provider.SearchAsync(request);
-            }
-            catch (HttpRequestException ex) when (IsTransientGalleryHttpFailure(ex) && attempt < maxAttempts)
-            {
-                lastError = ex;
-            }
-            catch (IOException ex) when (attempt < maxAttempts)
-            {
-                lastError = ex;
-            }
-            catch (TimeoutException ex) when (attempt < maxAttempts)
-            {
-                lastError = ex;
-            }
-            catch (TaskCanceledException ex) when (attempt < maxAttempts)
-            {
-                // HttpClient timeouts are retryable; user cancellation is not used by this scan.
-                lastError = ex;
-            }
-
-            await Task.Delay(TimeSpan.FromMilliseconds(750 * attempt));
-        }
-
-        throw new IOException(
-            $"Could not read page {request.Page} from {provider.DisplayName} after {maxAttempts} attempts.",
-            lastError);
-    }
+        GallerySearchRequest request,
+        CancellationToken cancellationToken = default) =>
+        _desktopComposition.SearchGalleryPage.ExecuteAsync(
+            provider.SourceId, request, cancellationToken);
 
     private async Task EnqueueGalleryResultsAsync()
     {
