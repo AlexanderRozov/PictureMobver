@@ -25,7 +25,9 @@ internal sealed record EHentaiArchiveManifest(
     bool Completed,
     DateTimeOffset UpdatedAtUtc);
 
-[JsonSourceGenerationOptions(GenerationMode = JsonSourceGenerationMode.Metadata)]
+[JsonSourceGenerationOptions(
+    GenerationMode = JsonSourceGenerationMode.Metadata,
+    PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase)]
 [JsonSerializable(typeof(PictureMobverLogRecord))]
 [JsonSerializable(typeof(EHentaiArchiveManifest))]
 internal partial class PictureMobverJsonContext : JsonSerializerContext
