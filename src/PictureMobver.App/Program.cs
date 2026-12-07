@@ -1,4 +1,5 @@
 using Avalonia;
+using PictureMobver.App.UI;
 
 namespace PictureMobver.App;
 
@@ -11,7 +12,7 @@ internal static class Program
     }
 
     public static AppBuilder BuildAvaloniaApp() =>
-        AppBuilder.Configure<App>()
+        AppBuilder.Configure<UI.App>()
             .UsePlatformDetect()
             .With(new Win32PlatformOptions
             {
