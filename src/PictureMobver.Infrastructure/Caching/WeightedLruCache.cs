@@ -3,10 +3,9 @@ namespace PictureMobver.Infrastructure.Caching;
 /// <summary>Thread-safe byte-budgeted LRU cache. Values are evicted until the configured budget is met.</summary>
 public sealed class WeightedLruCache<TKey, TValue> where TKey : notnull
 {
-    private sealed record Entry(TValue Value, long Weight);
     private readonly object _gate = new();
-    private readonly Dictionary<TKey, LinkedListNode<(TKey Key, Entry Entry)>> _map = [];
-    private readonly LinkedList<(TKey Key, Entry Entry)> _lru = [];
+    private readonly Dictionary<TKey, LinkedListNode<(TKey Key, WeightedLruCacheEntry<TValue> Entry)>> _map = [];
+    private readonly LinkedList<(TKey Key, WeightedLruCacheEntry<TValue> Entry)> _lru = [];
     private readonly long _capacity;
     private long _weight;
 
@@ -35,7 +34,7 @@ public sealed class WeightedLruCache<TKey, TValue> where TKey : notnull
         {
             RemoveCore(key);
             if (weight > _capacity) return;
-            var entry = new Entry(value, weight);
+            var entry = new WeightedLruCacheEntry<TValue>(value, weight);
             var node = _lru.AddFirst((key, entry));
             _map.Add(key, node);
             _weight += weight;

@@ -110,6 +110,7 @@ Audit evidence: project files, Core abstractions, `FileSortService.cs`, `ImageCa
 ## Change log
 
 | Date | Change | Commit |
+| 2026-12-08 | Split Danbooru, Konachan/Safebooru, cache, viewer-media, animated-image and duplicate-matcher helper types; extracted gallery download state and local-file records | pending |
 | 2026-12-08 | Continued one-type-per-file cleanup: split Core sort/duplicate/retouch models and Infrastructure compression models; extracted RetouchCanvas mask stroke; removed unused nested adaptive lease | pending |
 | 2026-12-08 | Extracted EHentai, Wallhaven and gallery HTTP pipeline test doubles into separate top-level test files | pending |
 | 2026-12-08 | Moved five GalleryBrowserTests fake providers/HTTP handler out of the test class into individually named files | pending |

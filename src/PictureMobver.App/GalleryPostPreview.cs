@@ -7,8 +7,6 @@ using System.Runtime.CompilerServices;
 
 namespace PictureMobver.App;
 
-public enum GalleryDownloadState { None, Active, Done, ReducedQuality, Failed }
-
 // UI-only wrapper keeps Avalonia Bitmap types out of the Core and Infrastructure layers.
 public sealed class GalleryPostPreview : INotifyPropertyChanged, IDisposable
 {

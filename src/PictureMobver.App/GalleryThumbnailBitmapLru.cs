@@ -7,12 +7,10 @@ namespace PictureMobver.App;
 /// </summary>
 public sealed class GalleryThumbnailBitmapLru
 {
-    private sealed record Entry(GalleryPostPreview Item, long Weight);
-
     private readonly object _gate = new();
     private readonly long _capacityBytes;
-    private readonly LinkedList<Entry> _lru = [];
-    private readonly Dictionary<GalleryPostPreview, LinkedListNode<Entry>> _nodes = [];
+    private readonly LinkedList<GalleryThumbnailBitmapLruEntry> _lru = [];
+    private readonly Dictionary<GalleryPostPreview, LinkedListNode<GalleryThumbnailBitmapLruEntry>> _nodes = [];
     private long _currentWeight;
 
     public GalleryThumbnailBitmapLru(long capacityBytes)
@@ -50,7 +48,7 @@ public sealed class GalleryThumbnailBitmapLru
                 return;
             }
 
-            var node = _lru.AddLast(new Entry(item, weight));
+            var node = _lru.AddLast(new GalleryThumbnailBitmapLruEntry(item, weight));
             _nodes[item] = node;
             _currentWeight += weight;
 

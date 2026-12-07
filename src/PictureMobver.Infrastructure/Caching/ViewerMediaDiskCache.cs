@@ -2,10 +2,6 @@ using PictureMobver.Application.Gallery;
 
 namespace PictureMobver.Infrastructure.Caching;
 
-public readonly record struct ViewerMediaCacheKey(string SourceId, long PostId, int MediaIndex);
-
-public sealed record CachedViewerMedia(StagedMediaFile File, bool IsLocal, bool IsSample);
-
 /// <summary>Bounded LRU cache for verified viewer originals stored on disk, never as byte arrays.</summary>
 public sealed class ViewerMediaDiskCache : IAsyncDisposable
 {

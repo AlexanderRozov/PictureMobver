@@ -2,15 +2,6 @@ using SkiaSharp;
 
 namespace PictureMobver.Infrastructure.Imaging;
 
-public sealed record AnimatedImageFrame(int DurationMilliseconds, int RequiredFrame);
-
-public sealed record AnimatedImageMetadata(
-    int Width,
-    int Height,
-    string Format,
-    int RepetitionCount,
-    IReadOnlyList<AnimatedImageFrame> Frames);
-
 /// <summary>
 /// Reads animated GIF/WebP frames through Skia's codec and converts each frame
 /// into a standalone PNG that Avalonia can display.
