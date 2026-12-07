@@ -1,6 +1,9 @@
 using System.Collections.Concurrent;
 using System.Net;
 using System.Text.Json;
+using System.Text.RegularExpressions;
+using Microsoft.Extensions.Logging;
+using PictureMobver.Infrastructure.Diagnostics;
 using PictureMobver.Application.Gallery;
 using PictureMobver.Core.Abstractions;
 using PictureMobver.Core.Models;
@@ -23,45 +26,16 @@ public sealed class EHentaiGalleryProvider(HttpClient? client = null)
     private readonly SemaphoreSlim _viewerCacheGate = new(1, 1);
     private readonly SemaphoreSlim _requestGate = new(1, 1);
     private long _lastRequestTimestamp;
-    private static void Trace(string stage, object? data = null)
+    private readonly ILogger<EHentaiGalleryProvider> _logger = PictureMobverLogging.CreateLogger<EHentaiGalleryProvider>();
+
+    private void Trace(string stage, object? data = null)
     {
-        var details = data is null ? string.Empty : $" | {JsonSerializer.Serialize(data)}";
-        Console.WriteLine($"[E-Hentai] {DateTimeOffset.Now:HH:mm:ss.fff} {stage}{details}");
+        var details = data is null ? string.Empty : JsonSerializer.Serialize(data);
+        details = Regex.Replace(details, @"(?<=/s/)[^/""?]+", "[redacted]");
+        details = Regex.Replace(details, @"(?<=/g/\d+/)[^/""?]+", "[redacted]");
+        details = Regex.Replace(details, @"(https?://[^""\s?]+)\?[^""\s]*", "$1?[query-redacted]");
+        _logger.LogDebug("{Stage} {Details}", stage, details);
     }
-
-    protected override void OnHttpRequestStarting(HttpRequestMessage request) =>
-        Trace("http.request", new
-        {
-            method = request.Method.Method,
-            url = request.RequestUri?.AbsoluteUri,
-            host = request.RequestUri?.Host,
-            referer = request.Headers.Referrer?.AbsoluteUri,
-            accept = string.Join(",", request.Headers.Accept.Select(x => x.ToString())),
-            userAgent = string.Join(" ", request.Headers.UserAgent.Select(x => x.ToString())),
-            range = request.Headers.Range?.ToString()
-        });
-
-    protected override void OnHttpResponseReceived(HttpRequestMessage request, HttpResponseMessage response) =>
-        Trace("http.response", new
-        {
-            method = request.Method.Method,
-            url = request.RequestUri?.AbsoluteUri,
-            status = (int)response.StatusCode,
-            reason = response.ReasonPhrase,
-            contentType = response.Content.Headers.ContentType?.ToString(),
-            contentLength = response.Content.Headers.ContentLength,
-            retryAfter = response.Headers.RetryAfter?.ToString(),
-            location = response.Headers.Location?.ToString()
-        });
-
-    protected override void OnHttpRequestFailed(HttpRequestMessage request, Exception exception) =>
-        Trace("http.error", new
-        {
-            method = request.Method.Method,
-            url = request.RequestUri?.AbsoluteUri,
-            exception = exception.GetType().FullName,
-            message = exception.Message
-        });
 
     public override bool SupportsResumableTransfer => false;
 
