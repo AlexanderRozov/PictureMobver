@@ -261,8 +261,8 @@ public sealed class PixivGalleryProvider : IResumableGalleryDownloadProvider, ID
     {
         var uri = new Uri(preview, UriKind.Absolute);
         var path = uri.AbsolutePath
-            .Replace("/c/250x250_80_a2/", "/img-original/", StringComparison.OrdinalIgnoreCase)
-            .Replace("/c/540x540_70/", "/img-original/", StringComparison.OrdinalIgnoreCase)
+            .Replace("/c/250x250_80_a2/img-master/", "/img-original/", StringComparison.OrdinalIgnoreCase)
+            .Replace("/c/540x540_70/img-master/", "/img-original/", StringComparison.OrdinalIgnoreCase)
             .Replace("/img-master/", "/img-original/", StringComparison.OrdinalIgnoreCase)
             .Replace("_master1200", string.Empty, StringComparison.OrdinalIgnoreCase)
             .Replace("_square1200", string.Empty, StringComparison.OrdinalIgnoreCase)
