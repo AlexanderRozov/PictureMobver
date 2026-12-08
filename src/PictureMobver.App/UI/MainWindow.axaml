@@ -117,7 +117,7 @@
 	  <Grid RowDefinitions="Auto,*,Auto" ColumnDefinitions="380,5,*,5,320">
 		<!-- Top toolbar -->
 		<Border Grid.Row="0" Grid.ColumnSpan="5" Background="#202329" Padding="16,12">
-		  <Grid ColumnDefinitions="*,Auto,Auto,Auto,Auto">
+		  <Grid ColumnDefinitions="*,Auto,Auto,Auto,Auto,Auto">
 			<StackPanel Spacing="4">
 			  <TextBlock Text="PICTUREMOBVER · GALLERY BROWSER" FontSize="17" FontWeight="Bold"/>
 			  <TextBlock x:Name="GalleryStatusLabel" Text="Ready" Foreground="#9299A6" FontSize="11"/>
@@ -131,6 +131,7 @@
             </Border>
 			<Button Grid.Column="2" x:Name="GalleryDestinationButton" Content="Set destination" Margin="0,0,8,0"/>
 			<Button Grid.Column="3" x:Name="SettingsButton2" Content="Source settings"/>
+            <Button Grid.Column="5" x:Name="GalleryLoadingPauseButton" Content="Pause loading" IsEnabled="False" Margin="8,0,0,0" ToolTip.Tip="Pause gallery page discovery and background thumbnail loading without discarding the current progress."/>
             <StackPanel Grid.Column="4" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center" Margin="12,0,0,0"><TextBlock Text="UI" Foreground="#9299A6" VerticalAlignment="Center" FontSize="10"/><Slider x:Name="UiScaleGallerySlider" Minimum="0.8" Maximum="1.2" Value="1" Width="90"/></StackPanel>
 		  </Grid>
 		</Border>

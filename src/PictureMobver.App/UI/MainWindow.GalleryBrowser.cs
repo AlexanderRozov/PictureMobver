@@ -80,6 +80,7 @@ public sealed partial class MainWindow
         _galleryThumbnailNextIndex = 0;
         _galleryThumbnailViewportPrioritySeen.Clear();
         _gallerySearchInProgress = true;
+        UpdateGalleryLoadingPauseButton();
         var livePostKeys = new HashSet<(string SourceId, long Id)>();
         _galleryThumbnailBitmapCache.Clear();
         foreach (var oldItem in _galleryPosts)
@@ -151,6 +152,8 @@ public sealed partial class MainWindow
                          firstPageNumber <= providerPageLimit && !stopLoading;
                          firstPageNumber += pageConcurrency)
                     {
+                        await _galleryLoadingPauseGate.WaitAsync(
+                            _downloadAllRunning ? _downloadAllCancellation?.Token ?? CancellationToken.None : CancellationToken.None);
                         if (_downloadAllSearchCancellationRequested)
                             throw new OperationCanceledException();
                         if (_downloadAllRunning)
@@ -166,6 +169,8 @@ public sealed partial class MainWindow
                             SearchGalleryPageWithRetriesAsync(
                                 provider, new GallerySearchRequest(activeQuery, pageNumber, batchSize)));
                         var pageBatch = await Task.WhenAll(pageTasks);
+                        await _galleryLoadingPauseGate.WaitAsync(
+                            _downloadAllRunning ? _downloadAllCancellation?.Token ?? CancellationToken.None : CancellationToken.None);
                         if (_downloadAllSearchCancellationRequested)
                             throw new OperationCanceledException();
                         if (_downloadAllRunning)
@@ -425,7 +430,36 @@ public sealed partial class MainWindow
             if (!_downloadAllSeedingExistingPosts)
                 _downloadAllDiscoveryChannel?.Writer.TryComplete();
             SetGallerySearchUiState(isLoading: false);
+            UpdateGalleryLoadingPauseButton();
         }
+    }
+
+
+    private void ToggleGalleryLoadingPause()
+    {
+        if (_galleryLoadingPauseGate.IsPaused)
+        {
+            _galleryLoadingPauseGate.Resume();
+            GalleryStatusLabel.Text = "Resuming gallery page and thumbnail loading…";
+        }
+        else
+        {
+            _galleryLoadingPauseGate.Pause();
+            GalleryStatusLabel.Text = "Gallery loading paused · current page/batch will finish, then workers wait";
+        }
+
+        UpdateGalleryLoadingPauseButton();
+    }
+
+    private void UpdateGalleryLoadingPauseButton()
+    {
+        if (GalleryLoadingPauseButton is null) return;
+        var isActive = _gallerySearchInProgress || _galleryThumbnailBatchLoading ||
+                       _galleryThumbnailRestoreLoading;
+        GalleryLoadingPauseButton.IsEnabled = isActive || _galleryLoadingPauseGate.IsPaused;
+        GalleryLoadingPauseButton.Content = _galleryLoadingPauseGate.IsPaused
+            ? "Resume loading"
+            : "Pause loading";
     }
 
     private void SetGallerySearchUiState(bool isLoading)
@@ -438,6 +472,7 @@ public sealed partial class MainWindow
         // Keep the button active during Download all's internal page transition so it can be paused.
         GalleryDownloadAllPagesButton.IsEnabled = !isLoading || _downloadAllRunning || _galleryPosts.Count > 0;
         UpdateGalleryQueueControlState();
+        UpdateGalleryLoadingPauseButton();
     }
 
     private void UpdateGalleryQueueControlState()
@@ -657,6 +692,7 @@ public sealed partial class MainWindow
         var items = _galleryThumbnailItems;
         var token = _galleryThumbnailsCancellation?.Token ?? CancellationToken.None;
         _galleryThumbnailBatchLoading = true;
+        UpdateGalleryLoadingPauseButton();
         try
         {
             // Thumbnail acquisition is a gallery-wide background pipeline. It must not
@@ -717,6 +753,7 @@ public sealed partial class MainWindow
         {
             if (generation == _galleryThumbnailGeneration)
                 _galleryThumbnailBatchLoading = false;
+            UpdateGalleryLoadingPauseButton();
         }
 
         // The pipeline may have evicted bitmaps that are currently in the viewport.
@@ -766,6 +803,7 @@ public sealed partial class MainWindow
                 foreach (var item in posts)
                 {
                     token.ThrowIfCancellationRequested();
+                    await _galleryLoadingPauseGate.WaitAsync(token);
                     if (item.Thumbnail is null)
                         await channel.Writer.WriteAsync(item, token);
                 }
@@ -786,6 +824,7 @@ public sealed partial class MainWindow
                     for (var attempt = 1; attempt <= GalleryPreviewMaxAttempts; attempt++)
                     {
                         token.ThrowIfCancellationRequested();
+                        await _galleryLoadingPauseGate.WaitAsync(token);
                         try
                         {
                             var bitmap = await TryLoadThumbnailAsync(item, token);
@@ -846,7 +885,7 @@ public sealed partial class MainWindow
         GallerySearchProgressBar.IsVisible = true;
         GallerySearchProgressBar.IsIndeterminate = false;
         GallerySearchProgressBar.Value = total == 0 ? 100 : Math.Clamp(settled * 100d / total, 0d, 100d);
-        if (!_downloadAllRunning)
+        if (!_downloadAllRunning && !_galleryLoadingPauseGate.IsPaused)
             GalleryStatusLabel.Text = $"Loading gallery thumbnails · {settled:N0}/{total:N0} settled";
     }
 
