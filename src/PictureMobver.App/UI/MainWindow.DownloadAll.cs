@@ -23,7 +23,6 @@ public sealed partial class MainWindow
     private static readonly string DownloadAllSettingsPath = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "PictureMobver", "gallery-download-all.json");
 
-    private readonly SequentialPostDownloader _postDownloader = new();
     private GalleryDownloadAllSettings _downloadAllSettings = new();
     private CancellationTokenSource? _downloadAllCancellation;
     private bool _downloadAllRunning;
@@ -851,7 +850,7 @@ public sealed partial class MainWindow
             var destination = _galleryDestination!;
             // Off the UI thread: otherwise every await inside the provider hops through the dispatcher.
             result = await Task.Run(
-                () => _postDownloader.DownloadAsync(provider, post, destination, attempts, token, transfer), token);
+                () => _desktopComposition.PostDownloader.DownloadAsync(provider, post, destination, attempts, token, transfer), token);
         }
         catch (OperationCanceledException)
         {

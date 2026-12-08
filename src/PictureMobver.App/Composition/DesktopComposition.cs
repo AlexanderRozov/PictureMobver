@@ -34,7 +34,8 @@ public sealed class DesktopComposition : IDisposable
         SqliteDuplicateIndexRepository duplicateRepository,
         GalleryDownloadQueue galleryQueue,
         GalleryDownloadOutcomeJournal galleryOutcomeJournal,
-        IMediaFileStore mediaFileStore)
+        IMediaFileStore mediaFileStore,
+        SequentialPostDownloader postDownloader)
     {
         GalleryProviders = galleryProviders;
         Rule34Provider = rule34Provider;
@@ -50,6 +51,7 @@ public sealed class DesktopComposition : IDisposable
         GalleryQueue = galleryQueue;
         GalleryOutcomeJournal = galleryOutcomeJournal;
         MediaFileStore = mediaFileStore;
+        PostDownloader = postDownloader;
     }
 
     public GallerySourceProviderRegistry GalleryProviders { get; }
@@ -65,6 +67,7 @@ public sealed class DesktopComposition : IDisposable
     public GalleryDownloadQueue GalleryQueue { get; }
     public GalleryDownloadOutcomeJournal GalleryOutcomeJournal { get; }
     public IMediaFileStore MediaFileStore { get; }
+    public SequentialPostDownloader PostDownloader { get; }
 
     public static DesktopComposition Create(XWebViewGalleryProvider xProvider, string? pixivSessionId = null, string? zerochanUserName = null)
     {
@@ -119,7 +122,8 @@ public sealed class DesktopComposition : IDisposable
             new SqliteDuplicateIndexRepository(),
             queue,
             outcomeJournal,
-            new AtomicMediaFileStore());
+            new AtomicMediaFileStore(),
+            new SequentialPostDownloader());
     }
 
     public void Dispose()
