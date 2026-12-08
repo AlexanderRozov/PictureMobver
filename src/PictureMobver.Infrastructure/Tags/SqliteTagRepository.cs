@@ -51,8 +51,10 @@ public sealed class SqliteTagRepository : ITagRepository
             throw new ArgumentOutOfRangeException(nameof(limit));
 
         await _schemaInitializer.InitializeAsync(cancellationToken).ConfigureAwait(false);
-        var (tagNamespace, name) = TagNormalizer.Split(query);
-        var normalizedName = TagNormalizer.Normalize(name);
+        var (tagNamespace, name) = string.IsNullOrWhiteSpace(query)
+            ? (string.Empty, string.Empty)
+            : TagNormalizer.Split(query);
+        var normalizedName = name.Length == 0 ? string.Empty : TagNormalizer.Normalize(name);
         var normalizedNamespace = string.IsNullOrEmpty(tagNamespace) ? string.Empty : TagNormalizer.Normalize(tagNamespace);
         await using var connection = await OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
         await using var command = connection.CreateCommand();
@@ -306,14 +308,23 @@ public sealed class SqliteTagRepository : ITagRepository
         {
             moveParentRelations.Transaction = tx;
             moveParentRelations.CommandText = """
-                UPDATE tag_parents SET child_tag_id=$target WHERE child_tag_id=$source;
-                UPDATE tag_parents SET parent_tag_id=$target WHERE parent_tag_id=$source;
+                INSERT OR IGNORE INTO tag_parents(child_tag_id, parent_tag_id)
+                SELECT
+                    CASE WHEN child_tag_id=$source THEN $target ELSE child_tag_id END,
+                    CASE WHEN parent_tag_id=$source THEN $target ELSE parent_tag_id END
+                FROM tag_parents
+                WHERE child_tag_id=$source OR parent_tag_id=$source;
+                DELETE FROM tag_parents
+                WHERE child_tag_id=$source OR parent_tag_id=$source;
                 DELETE FROM tag_parents WHERE child_tag_id=parent_tag_id;
                 """;
             moveParentRelations.Parameters.AddWithValue("$target", canonicalTargetId.ToString("N"));
             moveParentRelations.Parameters.AddWithValue("$source", sourceTagId.ToString("N"));
             await moveParentRelations.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
         }
+
+        if (await HasParentCycleAsync(connection, tx, cancellationToken).ConfigureAwait(false))
+            throw new InvalidOperationException("Merging these tags would create a parent-tag cycle.");
 
         await using (var aliases = connection.CreateCommand())
         {
@@ -376,6 +387,28 @@ public sealed class SqliteTagRepository : ITagRepository
         command.Parameters.AddWithValue("$child", childTagId.ToString("N"));
         command.Parameters.AddWithValue("$parent", parentTagId.ToString("N"));
         return Convert.ToInt32(await command.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false), CultureInfo.InvariantCulture) != 0;
+    }
+
+    private static async Task<bool> HasParentCycleAsync(
+        SqliteConnection connection,
+        SqliteTransaction transaction,
+        CancellationToken cancellationToken)
+    {
+        await using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = """
+            WITH RECURSIVE reach(start_id, node_id) AS (
+                SELECT child_tag_id, parent_tag_id FROM tag_parents
+                UNION
+                SELECT reach.start_id, tag_parents.parent_tag_id
+                FROM reach
+                INNER JOIN tag_parents ON tag_parents.child_tag_id=reach.node_id
+            )
+            SELECT EXISTS(SELECT 1 FROM reach WHERE start_id=node_id);
+            """;
+        return Convert.ToInt32(
+            await command.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false),
+            CultureInfo.InvariantCulture) != 0;
     }
 
     private async Task<SqliteConnection> OpenConnectionAsync(CancellationToken cancellationToken)
