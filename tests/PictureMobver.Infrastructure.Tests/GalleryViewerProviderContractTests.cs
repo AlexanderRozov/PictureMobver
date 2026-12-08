@@ -8,6 +8,19 @@ namespace PictureMobver.Infrastructure.Tests;
 
 public sealed class GalleryViewerProviderContractTests
 {
+    [Fact]
+    public void Every_concrete_gallery_source_implements_the_explicit_viewer_contract()
+    {
+        var missing = typeof(EHentaiGalleryProvider).Assembly.GetTypes()
+            .Where(type => type is { IsClass: true, IsAbstract: false } &&
+                           typeof(IGallerySourceProvider).IsAssignableFrom(type))
+            .Where(type => !typeof(IViewerMediaProvider).IsAssignableFrom(type))
+            .Select(type => type.FullName)
+            .ToArray();
+
+        Assert.Empty(missing);
+    }
+
     private static readonly byte[] ExpectedImageBytes = [0xFF, 0xD8, 0xFF, 0xD9];
 
     public static TheoryData<GalleryProviderContractCase> ProviderCases => new()
@@ -122,7 +135,7 @@ public sealed class GalleryViewerProviderContractTests
 
     [Theory]
     [MemberData(nameof(ProviderCases))]
-    public async Task Viewer_contract_reports_count_opens_index_zero_and_rejects_index_one(
+    public async Task Viewer_contract_reports_count_and_opens_every_supported_media_index(
         GalleryProviderContractCase providerCase)
     {
         using var client = CreateClient(providerCase);

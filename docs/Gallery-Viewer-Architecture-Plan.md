@@ -107,12 +107,12 @@ This is the active implementation plan. Work is incremental and follows the six 
 
 ## Stage 6 — Provider contract tests
 
-- [ ] Define a reusable contract test suite for search, count, indexed read, unsupported capability and cancellation.
-- [ ] Parameterize applicable providers with deterministic fake HTTP handlers/fixtures.
-- [ ] Cover E-Hentai multi-page indexed reading and single-image providers separately where contracts differ.
-- [ ] Keep live network smoke tests opt-in; CI tests must be deterministic and offline.
+- [x] Define a reusable parameterized contract suite for search, media count, indexed reads, unsupported single-image indices and cancellation.
+- [x] Parameterize all 12 registered gallery providers with deterministic fake HTTP handlers and fixture-shaped responses; inject the X provider's HTTP client for offline media tests.
+- [x] Cover E-Hentai and Pixiv multi-image indexed reading alongside the single-image providers.
+- [x] Keep live network smoke tests opt-in via `PICTUREMOBVER_RUN_LIVE_GALLERY_TESTS=1`; normal CI contract tests use only fake handlers.
 
-**Exit criteria:** every provider has an explicit contract-test classification and the shared suite passes for all providers that support each capability.
+**Exit criteria:** met. All registered providers have an explicit deterministic contract case; the shared suite verifies search, count, indexed read, cancellation and single-image index rejection. Multi-image sources are exercised at each valid index.
 
 ## Working rules
 
@@ -150,4 +150,5 @@ This is the active implementation plan. Work is incremental and follows the six 
 | 2026-12-08 | Moved provider-settings store and viewer logger creation behind DesktopComposition; windows receive composed services and MainWindow explicitly owns the externally hosted X provider | Release CI run 218 passed |
 | 2026-12-08 | Added a Linux x64 Native AOT publish gate to CI; removed redundant ILCompiler package references from App and test projects | run 218 passed: Linux x64 AOT publish succeeded; 265 tests passed, 7 skipped; no IL2026/IL3050 warnings |
 | 2026-12-08 | Removed the remaining explicit ILCompiler package reference from Infrastructure.Tests; SDK-provided AOT compiler resolution is now consistent across the solution | verified by successful Native AOT run 218 |
+| 2026-12-08 | Added the shared offline contract suite for all 12 gallery providers, including E-Hentai/Pixiv multi-image paths; made X media HTTP injectable for deterministic tests | Release CI run 224 passed: 300 tests, 7 skipped; Native AOT publish succeeded |
 | 2026-12-08 | CI build passed after viewer contract fixes; corrected navigator theory expectations, resumable fake cancellation timing, parser title fixture and several stale test expectations revealed by the first full run | verification rerun pending |
