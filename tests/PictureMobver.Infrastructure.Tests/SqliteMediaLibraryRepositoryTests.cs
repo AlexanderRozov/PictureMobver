@@ -61,6 +61,32 @@ public sealed class SqliteMediaLibraryRepositoryTests
     }
 
     [Fact]
+    public async Task TwoRepositoryInstances_CanInitializeAndRegisterConcurrently()
+    {
+        var directory = CreateTemporaryDirectory();
+        var databasePath = Path.Combine(directory, "media.db");
+        try
+        {
+            var firstRepository = new SqliteMediaLibraryRepository(databasePath);
+            var secondRepository = new SqliteMediaLibraryRepository(databasePath);
+            var assetA = CreateAsset("D");
+            var assetB = CreateAsset("D");
+
+            var registrations = await Task.WhenAll(
+                firstRepository.RegisterAsync(assetA, CreateLocation(assetA.Id, Path.Combine(directory, "a.png"))),
+                secondRepository.RegisterAsync(assetB, CreateLocation(assetB.Id, Path.Combine(directory, "b.png"))));
+
+            Assert.Equal(registrations[0].Id, registrations[1].Id);
+            Assert.Equal(2, (await firstRepository.GetLocationsAsync(registrations[0].Id)).Count);
+        }
+        finally
+        {
+            SqliteConnectionClearPool(databasePath);
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [Fact]
     public async Task MarkLocationUnavailable_DoesNotDeleteAssetOrLocation()
     {
         var directory = CreateTemporaryDirectory();
