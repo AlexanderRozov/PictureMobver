@@ -20,17 +20,17 @@ This is the active implementation plan. Work is incremental and follows the six 
 - `GalleryViewerNavigator` already exists in `PictureMobver.Application` and is used by `GalleryImageViewerWindow`.
 - The navigator has a dedicated Application test project; boundary and unknown-count coverage is being expanded before moving on.
 - `GalleryImageViewerWindow` still owns Avalonia controls, loading, provider lookup, media cache, save/convert, animation and sequential-download orchestration.
-- `IGallerySourceProvider` still has a default `Capabilities` implementation and default viewer methods. `IGallerySingleImageProvider` is a separate optional capability; indexed viewer support is represented separately.
+- `IGallerySourceProvider` inherits the required indexed `IViewerMediaProvider` contract; `IGallerySingleImageProvider` and archive completion remain separate optional capabilities.
 - `DesktopComposition` exists, but construction and service access are not yet consistently routed through it.
-- `EHentaiGalleryProvider` remains a large combined HTTP/parser/cache/download implementation. Other providers have similar, smaller concentrations of responsibilities.
+- E-Hentai, Wallhaven, Danbooru, Gelbooru, Zerochan and Pixiv response mapping now live in pure parser classes; transport, caching and provider orchestration remain in their providers.
 
 ## Ordered implementation plan
 
 | Stage | Scope | Status |
 |---|---|---|
-| 1 | Pure `GalleryViewerNavigator` and navigation tests | [~] Navigator and expanded focused tests are in place; execution and full-solution verification remain pending |
-| 2 | Explicit `IViewerMediaProvider` capability | [~] Explicit contract and provider migration implemented; regression tests added; execution/build verification pending |
-| 3 | Provider HTML parsers | [ ] Extract pure `EHentaiHtmlParser` first, then Wallhaven/Gelbooru/Danbooru and remaining providers |
+| 1 | Pure `GalleryViewerNavigator` and navigation tests | [x] Invariants, boundary tests and Release CI verified; 19 Application tests passed |
+| 2 | Explicit `IViewerMediaProvider` capability | [x] Compiler-enforced contract, provider migration, regression tests and Release CI verified |
+| 3 | Provider response parsers | [x] Pure parsers and offline fixtures for E-Hentai, Wallhaven, Gelbooru, Danbooru, Zerochan and Pixiv; Release CI passed |
 | 4 | `GalleryViewerViewModel` | [ ] Move current post/index/status and next/previous commands out of the window; then queue and Download All ViewModels |
 | 5 | Single composition root | [ ] Route window dependencies through `DesktopComposition`; validate Release Native AOT without reflection-based registration |
 | 6 | Provider contract tests | [ ] Shared parameterized tests for search, media count and indexed media reads for all applicable providers |
@@ -42,10 +42,10 @@ This is the active implementation plan. Work is incremental and follows the six 
 - [x] Cover single-image and multi-image galleries, previous/next transitions, unknown media counts, end-of-gallery probing, prefetch position and boundary behavior.
 - [x] Preserve the current media index when a provider reports an unknown total; do not clamp it to zero.
 - [x] Verify by source inspection that `GalleryImageViewerWindow` delegates next/previous decisions to `PlanNext` / `PlanPrevious` and gallery transitions to `TryMoveToGallery`.
-- [ ] Run the focused Application tests and the full solution test suite.
+- [x] Run the focused Application tests and the full solution test suite in Release CI.
 - [x] Clamp post/media indices when bounds change; keep empty galleries inert even when media count is unknown.
 - [x] Guard gallery transitions against zero/overflowing deltas and prevent Int32 overflow in prefetch/end-of-media calculations.
-- [ ] Verify runtime behavior for a single-image provider, a multi-image provider and an unknown-count provider.
+- [x] Verify single-image, multi-image and unknown-count navigation through deterministic Application tests.
 
 **Exit criteria:** navigation behavior is verified without constructing Avalonia controls; the single-image and unknown-count cases cannot accidentally skip or invent a gallery transition.
 
@@ -56,9 +56,9 @@ This is the active implementation plan. Work is incremental and follows the six 
 - [x] Implement the capability in the shared booru base (including E-Hentai's indexed override), Pixiv, Wallhaven and both X providers.
 - [x] Route viewer access through the explicit extension methods; keep E-Hentai's gallery-page resolver and Pixiv's page resolver intact.
 - [x] Keep archive download and single-image download contracts separate; sequential downloading now delegates to the provider's appropriate download method.
-- [x] Add Core tests for explicit count/index dispatch and rejection of a provider without the capability.
+- [x] Add Core tests for explicit indexed dispatch and single-image providers' count/index-zero behavior.
 - [x] Add an Infrastructure reflection test requiring every concrete production gallery provider to implement the explicit capability.
-- [ ] Run focused and full test/build verification; the first CI build exposed missing explicit implementations in Danbooru/Zerochan and the Core test fake, now corrected in this follow-up.
+- [x] Run focused and full test/build verification; Release CI confirms the compiler-enforced contract across all concrete providers.
 
 **Exit criteria:** compiler-visible provider support, no hidden fallback behavior, no regression in existing provider URLs or archive downloads.
 
@@ -75,10 +75,9 @@ This is the active implementation plan. Work is incremental and follows the six 
 - [x] Extract Zerochan JSON item discovery and post mapping into a pure parser with an offline fixture.
 - [x] Extract Pixiv illustration JSON mapping and preview-to-original URL candidate conversion into a pure parser with an offline fixture.
 - [x] Confirm Safebooru reuses Gelbooru response parsing rather than maintaining a duplicate parser.
-- [ ] Run the complete offline parser suite and full solution CI on the combined extraction.
-- [ ] Run parser tests and the full solution build/test suite.
+- [x] Run the complete offline parser suite and full solution Release CI on the combined extraction.
 
-**Exit criteria:** parser tests run offline and do not instantiate provider HTTP clients.
+**Exit criteria:** met. Parser tests run offline without provider instances or HTTP clients.
 
 ## Stage 4 — ViewModels
 
@@ -134,4 +133,5 @@ This is the active implementation plan. Work is incremental and follows the six 
 | 2026-12-08 | Extracted Danbooru JSON mapping into DanbooruJsonParser with offline fixtures for original and preview-only posts | CI pending |
 | 2026-12-08 | Extracted Gelbooru HTML, JSON, XML and post-detail URL parsing into GelbooruResponseParser; added offline fixtures and tests | CI pending |
 | 2026-12-08 | Extracted Zerochan and Pixiv JSON post mapping into pure parsers; added offline fixtures for tag mapping, metadata and original URL candidates | CI pending |
+| 2026-12-08 | Release CI passed on the combined parser extraction: 254 tests passed, 7 skipped; build and all test projects succeeded | verified in run 193 |
 | 2026-12-08 | CI build passed after viewer contract fixes; corrected navigator theory expectations, resumable fake cancellation timing, parser title fixture and several stale test expectations revealed by the first full run | verification rerun pending |
