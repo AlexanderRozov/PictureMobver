@@ -120,6 +120,8 @@ public sealed partial class MainWindow : Window
         _sorter = _desktopComposition.FileSortService;
         _galleryProviders = _desktopComposition.GalleryProviders;
         _galleryQueueViewModel = new GalleryQueueViewModel(_galleryQueue);
+        _downloadAllViewModel = new DownloadAllViewModel(
+            ToggleDownloadAllAsync, PauseDownloadAll, StopDownloadAll);
         var sourceOptions = _galleryProviders.Providers
             .Select(provider => new GallerySourceOption(provider.SourceId, provider.DisplayName))
             .OrderBy(option => option.Name, StringComparer.OrdinalIgnoreCase)
@@ -208,10 +210,10 @@ public sealed partial class MainWindow : Window
         SettingsButton2.Click += async (_, _) => await ShowGallerySettingsAsync();
         GalleryDownloadCurrentButton.Click += async (_, _) => await EnqueueSelectedGalleryPostAsync();
         GalleryDownloadAllButton.Click += async (_, _) => await EnqueueGalleryResultsAsync();
-        GalleryDownloadAllPagesButton.Click += async (_, _) => await ToggleDownloadAllAsync();
+        GalleryDownloadAllPagesButton.Click += async (_, _) => await _downloadAllViewModel.ToggleCommand.ExecuteAsync();
         GallerySequentialButton.Click += async (_, _) => await StartSequentialGalleryLoadingAsync();
         GallerySequentialStopButton.Click += (_, _) => StopSequentialGalleryLoadingFromPanel();
-        GalleryDownloadAllStopButton.Click += (_, _) => StopDownloadAll();
+        GalleryDownloadAllStopButton.Click += async (_, _) => await _downloadAllViewModel.StopCommand.ExecuteAsync();
         GalleryQueuePauseButton.Click += (_, _) => PauseGalleryDownloads();
         GalleryQueueResumeButton.Click += async (_, _) => await ResumeGalleryDownloadsAsync();
         GalleryQueueOrderComboBox.SelectionChanged += async (_, _) => await ChangeGalleryQueueOrderAsync();
