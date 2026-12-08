@@ -158,7 +158,7 @@ public sealed class GalleryDownloadQueue
 
             if (snapshot.Items.Count == 0 &&
                 !string.IsNullOrWhiteSpace(_legacyJsonPath) &&
-                File.Exists(_legacyJsonPath))
+                TryGetPathAttributes(_legacyJsonPath) is not null)
             {
                 List<GalleryDownloadQueueItem>? legacyItems;
                 try
@@ -186,7 +186,7 @@ public sealed class GalleryDownloadQueue
                     var backupPath = _legacyJsonPath + ".migrated";
                     try
                     {
-                        if (!File.Exists(backupPath)) File.Move(_legacyJsonPath, backupPath);
+                        if (TryGetPathAttributes(backupPath) is null) File.Move(_legacyJsonPath, backupPath);
                     }
                     catch (Exception exception) when (
                         exception is IOException or UnauthorizedAccessException)
@@ -212,7 +212,7 @@ public sealed class GalleryDownloadQueue
                 if (item.Status == GalleryDownloadStatus.Downloading ||
                     (item.Status == GalleryDownloadStatus.Completed &&
                      (string.IsNullOrWhiteSpace(item.DownloadedPath) ||
-                      (!File.Exists(item.DownloadedPath) && !Directory.Exists(item.DownloadedPath)))))
+                      TryGetPathAttributes(item.DownloadedPath) is null)))
                 {
                     item = item with
                     {
@@ -236,7 +236,7 @@ public sealed class GalleryDownloadQueue
             foreach (var pair in snapshot.ContentHashes)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                if (File.Exists(pair.Value) || Directory.Exists(pair.Value))
+                if (TryGetPathAttributes(pair.Value) is not null)
                     contentHashes.TryAdd(pair.Key, pair.Value);
                 else
                     staleHashes.Add(pair.Key);
@@ -255,7 +255,7 @@ public sealed class GalleryDownloadQueue
             foreach (var completed in loadedItems.Values.Where(item =>
                          item.Status == GalleryDownloadStatus.Completed &&
                          !string.IsNullOrWhiteSpace(item.DownloadedPath) &&
-                         (File.Exists(item.DownloadedPath) || Directory.Exists(item.DownloadedPath))))
+                         TryGetPathAttributes(item.DownloadedPath) is not null))
             {
                 if (indexedPaths.Contains(completed.DownloadedPath!)) continue;
                 cancellationToken.ThrowIfCancellationRequested();
@@ -319,7 +319,7 @@ public sealed class GalleryDownloadQueue
                         continue;
                     if (existing.Status == GalleryDownloadStatus.Completed &&
                         !string.IsNullOrWhiteSpace(existing.DownloadedPath) &&
-                        (File.Exists(existing.DownloadedPath) || Directory.Exists(existing.DownloadedPath)))
+                        TryGetPathAttributes(existing.DownloadedPath) is not null)
                         continue;
 
                     pendingUpdates.Add(existing with
@@ -595,7 +595,7 @@ public sealed class GalleryDownloadQueue
                     {
                         duplicateOfPath = _contentHashPaths.TryGetValue(hash, out existingPath) &&
                             !string.Equals(existingPath, path, StringComparison.OrdinalIgnoreCase) &&
-                            (File.Exists(existingPath) || Directory.Exists(existingPath))
+                            TryGetPathAttributes(existingPath) is not null
                                 ? existingPath
                                 : null;
                         if (duplicateOfPath is null)
