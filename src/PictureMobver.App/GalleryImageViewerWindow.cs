@@ -500,7 +500,7 @@ public sealed class GalleryImageViewerWindow : Window
                 _saveToFolderButton.IsEnabled = !_sequentialMode;
                 _saveAsButton.IsEnabled = !_sequentialMode;
                 _saveFormatSelector.IsEnabled = !_preserveOriginalOnly;
-                SetStatus($"Original file ready ({loaded.ByteLength:N0} bytes, SHA-256 verified)); preview unavailable: {ex.Message}";
+                SetStatus($"Original file ready ({loaded.ByteLength:N0} bytes, SHA-256 verified); preview unavailable: {ex.Message}");
                 StartPrefetchNextMedia();
                 return _sequentialMode;
             }
