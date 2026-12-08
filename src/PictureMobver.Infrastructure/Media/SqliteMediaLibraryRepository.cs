@@ -203,6 +203,9 @@ public sealed class SqliteMediaLibraryRepository : IMediaLibraryRepository
         await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
     }
 
+    public Task InitializeAsync(CancellationToken cancellationToken = default) =>
+        EnsureInitializedAsync(cancellationToken);
+
     private async Task EnsureInitializedAsync(CancellationToken cancellationToken)
     {
         if (_initialized)
