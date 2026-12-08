@@ -216,6 +216,7 @@ public sealed partial class MainWindow
                                         ApplyLocalGalleryFile(preview);
                                         preview.PropertyChanged += OnGalleryPostPreviewPropertyChanged;
                                         _galleryPosts.Add(preview);
+                                        _galleryThumbnailItems.Add(preview);
                                         if (!_downloadAllRunning)
                                             GalleryDownloadAllPagesButton.IsEnabled = true;
 
@@ -248,7 +249,6 @@ public sealed partial class MainWindow
                             }
                         }
 
-                        _galleryThumbnailItems = _galleryPosts.ToArray();
                         UpdateGalleryThumbnailCounters();
                         if (_galleryRestoreThumbnailCursor is null &&
                             GalleryBackgroundThumbnailsCheckBox.IsChecked == true &&
@@ -407,7 +407,6 @@ public sealed partial class MainWindow
             GalleryResultsList.SelectedIndex = _galleryPosts.Count > 0 ? 0 : -1;
             // Keep the search-scoped token alive: the new gallery prefetch pipeline
             // must use the token created at search start, not an already-cancelled one.
-            _galleryThumbnailItems = _galleryPosts.ToArray();
             _galleryThumbnailNextIndex = _galleryThumbnailsSuppressedForLargeResult
                 ? _galleryThumbnailItems.Count
                 : _galleryRestoreThumbnailCursor.HasValue
@@ -731,9 +730,13 @@ public sealed partial class MainWindow
         var visibleRows = Math.Max(1, (int)Math.Ceiling(_galleryResultsScrollViewer.Viewport.Height / itemHeight));
         var firstIndex = Math.Max(0, (firstVisibleRow - 2) * columns);
         var itemCount = Math.Min(_galleryThumbnailItems.Count - firstIndex, (visibleRows + 4) * columns);
-        return itemCount <= 0
-            ? []
-            : _galleryThumbnailItems.Skip(firstIndex).Take(itemCount).ToArray();
+        if (itemCount <= 0)
+            return [];
+
+        var window = new GalleryPostPreview[itemCount];
+        for (var i = 0; i < itemCount; i++)
+            window[i] = _galleryThumbnailItems[firstIndex + i];
+        return window;
     }
 
     private void SuppressGalleryThumbnailsForLargeResult(long estimatedTotal)
@@ -814,11 +817,16 @@ public sealed partial class MainWindow
                     .Take(Math.Min(24, GalleryThumbnailBatchSize))
                     .ToArray();
                 var prioritized = visiblePriority.ToHashSet();
-                var background = items
-                    .Skip(_galleryThumbnailNextIndex)
-                    .Where(item => !prioritized.Contains(item) &&
-                                   !item.ThumbnailLoaded && !item.ThumbnailFailed)
-                    .Take(GalleryThumbnailBatchSize - visiblePriority.Length);
+                var background = new List<GalleryPostPreview>(GalleryThumbnailBatchSize - visiblePriority.Length);
+                for (var i = _galleryThumbnailNextIndex;
+                     i < items.Count && background.Count < GalleryThumbnailBatchSize - visiblePriority.Length;
+                     i++)
+                {
+                    var candidate = items[i];
+                    if (!prioritized.Contains(candidate) &&
+                        !candidate.ThumbnailLoaded && !candidate.ThumbnailFailed)
+                        background.Add(candidate);
+                }
                 var batch = visiblePriority.Concat(background).Distinct().ToArray();
 
                 if (batch.Length == 0)
@@ -887,11 +895,8 @@ public sealed partial class MainWindow
 
         // All batches and viewport restoration share the gallery-scoped token.
         // Starting a visible-window restore must not cancel the background pipeline.
-        // Count settled items across the entire gallery, not just this batch or
-        // the viewport restoration window. This keeps progress monotonic and meaningful.
-        _galleryThumbnailSettledCount = _galleryThumbnailItems.Count(
-            item => item.ThumbnailLoaded || item.ThumbnailFailed);
-
+        // _galleryThumbnailSettledCount is maintained incrementally. Re-scanning the
+        // complete result set for every batch would become quadratic for huge galleries.
         var concurrency = GetGalleryThumbnailConcurrency();
         var channel = Channel.CreateBounded<GalleryPostPreview>(
             new BoundedChannelOptions(concurrency * 2)

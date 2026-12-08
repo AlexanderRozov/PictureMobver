@@ -90,7 +90,7 @@ public sealed partial class MainWindow : Window
         new(64L * 1024 * 1024);
     private readonly GalleryThumbnailBitmapLru _galleryThumbnailBitmapCache =
         new(128L * 1024 * 1024);
-    private IReadOnlyList<GalleryPostPreview> _galleryThumbnailItems = [];
+    private List<GalleryPostPreview> _galleryThumbnailItems = [];
     private ScrollViewer? _galleryResultsScrollViewer;
     private int _galleryThumbnailNextIndex;
     private int _galleryThumbnailGeneration;

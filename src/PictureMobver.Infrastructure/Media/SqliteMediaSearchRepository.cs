@@ -52,7 +52,7 @@ public sealed class SqliteMediaSearchRepository : IMediaSearchRepository
             FROM media_assets a
             INNER JOIN media_locations l ON l.asset_id=a.id
             WHERE
-            """ + where + (query.IncludeUnavailable ? "" : " AND l.is_available=1") + """
+            """ + " " + where + (query.IncludeUnavailable ? "" : " AND l.is_available=1") + """
             AND l.id = (
                 SELECT l2.id FROM media_locations l2
                 WHERE l2.asset_id=a.id
@@ -111,7 +111,7 @@ public sealed class SqliteMediaSearchRepository : IMediaSearchRepository
             SELECT COUNT(*)
             FROM media_assets a
             WHERE
-            """ + where + (query.IncludeUnavailable ? "" : """
+            """ + " " + where + (query.IncludeUnavailable ? "" : """
                 AND EXISTS(
                     SELECT 1 FROM media_locations l
                     WHERE l.asset_id=a.id AND l.is_available=1
