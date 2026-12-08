@@ -403,10 +403,15 @@ public sealed partial class MainWindow
             item.ThumbnailFailed = false;
         }
 
-        _galleryThumbnailItems = _galleryPosts.ToArray();
         _galleryThumbnailNextIndex = 0;
+        Interlocked.Exchange(ref _galleryThumbnailLoadedCount, 0);
+        Interlocked.Exchange(ref _galleryThumbnailErrorCount, 0);
+        Interlocked.Exchange(ref _galleryThumbnailSettledCount, 0);
         _galleryThumbnailViewportPrioritySeen.Clear();
-        _ = LoadNextGalleryThumbnailBatchAsync();
+        if (GalleryBackgroundThumbnailsCheckBox.IsChecked == true)
+            _ = LoadNextGalleryThumbnailBatchAsync();
+        else
+            _ = RestoreVisibleGalleryThumbnailWindowAsync();
     }
 
     private void ApplyLocalGalleryFile(GalleryPostPreview preview)
