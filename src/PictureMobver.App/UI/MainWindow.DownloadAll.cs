@@ -716,7 +716,7 @@ public sealed partial class MainWindow
             (failed > 0 ? $" · {failed:N0} failed" : string.Empty) +
             $" · {Math.Min(lanes, state.AllowedLanes)} lane(s)";
         _downloadAllViewModel.UpdatePageProgress(
-            page, _downloadAllSettings.Session?.TotalPages ?? 0, total,
+            page, 0, total,
             completed, skipped, reduced, failed);
         GalleryDownloadAllProgressLabel.Text = text;
         GalleryStatusLabel.Text = "Download all · " + text;
