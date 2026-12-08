@@ -7,6 +7,7 @@ using PictureMobver.Infrastructure.Imaging;
 using PictureMobver.Infrastructure.Downloads;
 using PictureMobver.Application.Gallery;
 using PictureMobver.Core.Abstractions;
+using PictureMobver.Core.Duplicates;
 using PictureMobver.Infrastructure.Files;
 using PictureMobver.Infrastructure.Sources;
 
@@ -35,7 +36,8 @@ public sealed class DesktopComposition : IDisposable
         GalleryDownloadQueue galleryQueue,
         GalleryDownloadOutcomeJournal galleryOutcomeJournal,
         IMediaFileStore mediaFileStore,
-        SequentialPostDownloader postDownloader)
+        SequentialPostDownloader postDownloader,
+        IDuplicateScanner duplicateScanner)
     {
         GalleryProviders = galleryProviders;
         Rule34Provider = rule34Provider;
@@ -52,6 +54,7 @@ public sealed class DesktopComposition : IDisposable
         GalleryOutcomeJournal = galleryOutcomeJournal;
         MediaFileStore = mediaFileStore;
         PostDownloader = postDownloader;
+        DuplicateScanner = duplicateScanner;
     }
 
     public GallerySourceProviderRegistry GalleryProviders { get; }
@@ -68,6 +71,7 @@ public sealed class DesktopComposition : IDisposable
     public GalleryDownloadOutcomeJournal GalleryOutcomeJournal { get; }
     public IMediaFileStore MediaFileStore { get; }
     public SequentialPostDownloader PostDownloader { get; }
+    public IDuplicateScanner DuplicateScanner { get; }
 
     public static DesktopComposition Create(XWebViewGalleryProvider xProvider, string? pixivSessionId = null, string? zerochanUserName = null)
     {
@@ -123,7 +127,8 @@ public sealed class DesktopComposition : IDisposable
             queue,
             outcomeJournal,
             new AtomicMediaFileStore(),
-            new SequentialPostDownloader());
+            new SequentialPostDownloader(),
+            new DuplicateScanner(repository: duplicateRepository));
     }
 
     public void Dispose()
