@@ -14,7 +14,7 @@ using PictureMobver.Infrastructure.Diagnostics;
 namespace PictureMobver.Infrastructure.Sources;
 
 /// <summary>Wallhaven REST API adapter. It deliberately does not inherit Booru parsing behavior.</summary>
-public sealed class WallhavenGalleryProvider : IResumableGalleryDownloadProvider, IDisposable
+public sealed class WallhavenGalleryProvider : IResumableGalleryDownloadProvider, IViewerMediaProvider, IDisposable
 {
     private static readonly HashSet<string> AllowedSorts =
         new(StringComparer.OrdinalIgnoreCase) { "date_added", "relevance", "random", "views", "favorites", "toplist" };
@@ -168,6 +168,23 @@ public sealed class WallhavenGalleryProvider : IResumableGalleryDownloadProvider
     {
         cancellationToken.ThrowIfCancellationRequested();
         return Task.FromResult<IReadOnlyList<string>>(Array.Empty<string>());
+    }
+
+    public Task<int?> GetViewerMediaCountAsync(
+        GalleryPost post, CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        return Task.FromResult<int?>(1);
+    }
+
+    public Task<Stream> OpenViewerReadAsync(
+        GalleryPost post, int mediaIndex, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(post);
+        if (mediaIndex != 0)
+            throw new ArgumentOutOfRangeException(nameof(mediaIndex),
+                "Wallhaven posts expose exactly one viewer image.");
+        return OpenReadAsync(new Uri(post.FileUrl, UriKind.Absolute), cancellationToken);
     }
 
     public async Task<Stream> OpenReadAsync(Uri mediaUri, CancellationToken cancellationToken = default)

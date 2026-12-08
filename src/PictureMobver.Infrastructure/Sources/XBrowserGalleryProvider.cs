@@ -11,7 +11,7 @@ namespace PictureMobver.Infrastructure.Sources;
 /// Reads image posts from an authenticated X timeline using a dedicated external Chromium profile.
 /// Authentication remains inside the browser; PictureMobver never reads or exports browser cookies.
 /// </summary>
-public sealed class XBrowserGalleryProvider : IGallerySourceProvider, IDisposable
+public sealed class XBrowserGalleryProvider : IGallerySourceProvider, IViewerMediaProvider, IDisposable
 {
     private const int MaximumTweetsPerScan = 1_000;
     private static readonly TimeSpan CacheLifetime = TimeSpan.FromMinutes(10);
@@ -97,6 +97,25 @@ public sealed class XBrowserGalleryProvider : IGallerySourceProvider, IDisposabl
     {
         cancellationToken.ThrowIfCancellationRequested();
         return Task.FromResult<IReadOnlyList<string>>([]);
+    }
+
+    public Task<int?> GetViewerMediaCountAsync(
+        GalleryPost post, CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        return Task.FromResult<int?>(1);
+    }
+
+    public Task<Stream> OpenViewerReadAsync(
+        GalleryPost post, int mediaIndex, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(post);
+        if (mediaIndex != 0)
+            throw new ArgumentOutOfRangeException(nameof(mediaIndex),
+                "X posts expose exactly one viewer image.");
+        if (!Uri.TryCreate(post.FileUrl, UriKind.Absolute, out var mediaUri))
+            throw new InvalidDataException("X post has an invalid media URL.");
+        return OpenReadAsync(mediaUri, cancellationToken);
     }
 
     public async Task<Stream> OpenReadAsync(Uri mediaUri, CancellationToken cancellationToken = default)

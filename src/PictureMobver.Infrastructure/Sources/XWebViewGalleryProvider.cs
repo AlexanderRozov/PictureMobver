@@ -15,7 +15,7 @@ namespace PictureMobver.Infrastructure.Sources;
 /// through the same gallery provider contract as the image-board sources.
 /// The provider never reads browser cookies or credentials.
 /// </summary>
-public sealed class XWebViewGalleryProvider : IGallerySourceProvider, IDisposable
+public sealed class XWebViewGalleryProvider : IGallerySourceProvider, IViewerMediaProvider, IDisposable
 {
     private readonly object _sync = new();
     private readonly ILogger<XWebViewGalleryProvider> _logger = PictureMobverLogging.CreateLogger<XWebViewGalleryProvider>();
@@ -188,6 +188,25 @@ public sealed class XWebViewGalleryProvider : IGallerySourceProvider, IDisposabl
                 .ToArray();
             return Task.FromResult(tags);
         }
+    }
+
+    public Task<int?> GetViewerMediaCountAsync(
+        GalleryPost post, CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        return Task.FromResult<int?>(1);
+    }
+
+    public Task<Stream> OpenViewerReadAsync(
+        GalleryPost post, int mediaIndex, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(post);
+        if (mediaIndex != 0)
+            throw new ArgumentOutOfRangeException(nameof(mediaIndex),
+                "X posts expose exactly one viewer image.");
+        if (!Uri.TryCreate(post.FileUrl, UriKind.Absolute, out var mediaUri))
+            throw new InvalidDataException("X post has an invalid media URL.");
+        return OpenReadAsync(mediaUri, cancellationToken);
     }
 
     public async Task<Stream> OpenReadAsync(Uri mediaUri, CancellationToken cancellationToken = default)

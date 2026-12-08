@@ -3,10 +3,9 @@ using PictureMobver.Core.Models;
 namespace PictureMobver.Core.Abstractions;
 
 /// <summary>
-/// Optional capability for sources whose "post" is a container with several viewable images
-/// (an E-Hentai gallery, a Pixiv multi-page work). Sources that do not implement it expose exactly
-/// one viewer image per post. Callers should use <see cref="GallerySourceProviderViewerExtensions"/>
-/// rather than probing the interface themselves.
+/// Explicit viewer-media capability implemented by every gallery source. Single-image sources
+/// return a count of one and accept only index zero; container sources expose their actual
+/// indexed media count and resolve each index according to their own source semantics.
 /// </summary>
 public interface IViewerMediaProvider : IGallerySourceProvider
 {

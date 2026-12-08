@@ -57,14 +57,9 @@ public sealed class SequentialPostDownloader
                 string filePath;
                 if (provider is IGallerySingleImageProvider singleImage)
                 {
-                    // Single image provider
-                    var stream = await provider.OpenViewerReadAsync(post, timeoutCts.Token);
-                    filePath = Path.Combine(destination, Guid.NewGuid().ToString());
-                    using (stream)
-                    using (var file = File.Create(filePath))
-                    {
-                        await stream.CopyToAsync(file, timeoutCts.Token);
-                    }
+                    // Container providers can expose a representative image without downloading the whole container.
+                    filePath = await singleImage.DownloadSingleImageAsync(
+                        post, destination, timeoutCts.Token);
                 }
                 else
                 {

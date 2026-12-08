@@ -113,3 +113,4 @@ This is the active implementation plan. Work is incremental and follows the six 
 | 2026-12-08 | Fixed unknown media-count handling so indexed navigation preserves its current position | `1d3e3ffcbd332f8a3fc0d5125c2d3270bf30caba` |
 | 2026-12-08 | Expanded navigator boundary coverage for empty galleries, final-gallery unknown-count probing, count normalization and end-of-gallery handling; confirmed window delegates navigation decisions to the navigator | test execution pending |
 | 2026-12-08 | Enforced navigator index invariants, empty-gallery behavior and overflow-safe transitions/prefetch; added regression tests | committed; test execution pending |
+| 2026-12-08 | Replaced implicit viewer-read fallback with explicit indexed viewer contract; migrated booru, Pixiv, Wallhaven and X providers; added contract dispatch tests and corrected sequential single-image download to use its dedicated API | implementation committed; build/tests pending |

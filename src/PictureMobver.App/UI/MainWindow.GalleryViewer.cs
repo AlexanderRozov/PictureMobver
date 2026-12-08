@@ -4,6 +4,7 @@ using Avalonia.Input;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform.Storage;
+using PictureMobver.Core.Abstractions;
 using PictureMobver.Core.Models;
 
 namespace PictureMobver.App;

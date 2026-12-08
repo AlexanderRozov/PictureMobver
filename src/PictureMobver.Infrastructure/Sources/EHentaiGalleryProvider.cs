@@ -16,9 +16,7 @@ namespace PictureMobver.Infrastructure.Sources;
 /// </summary>
 public sealed class EHentaiGalleryProvider(HttpClient? client = null)
     : BooruGalleryProviderBase("e-hentai", "E-Hentai", "https://e-hentai.org", client),
-      // IViewerMediaProvider re-lists IGallerySourceProvider on purpose: the base class implements the
-      // interface, and C# builds the interface map per declaring class. Without re-listing, the viewer
-      // members below would not be picked up through the interface.
+      // Re-list the inherited capability so this provider's indexed overrides are used in the interface map.
       IViewerMediaProvider,
       IGallerySingleImageProvider,
       IGalleryArchiveCompletionProvider
