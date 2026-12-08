@@ -2,6 +2,7 @@ using PictureMobver.Application.Sources;
 using PictureMobver.Application.Catalog;
 using PictureMobver.Infrastructure.Caching;
 using PictureMobver.Infrastructure.Duplicates;
+using PictureMobver.Infrastructure.Media;
 using PictureMobver.Infrastructure.Gallery;
 using PictureMobver.Infrastructure.Imaging;
 using PictureMobver.Infrastructure.Downloads;
@@ -37,6 +38,8 @@ public sealed class DesktopComposition : IDisposable
         StreamImageCatalog catalog,
         IImagePreviewProvider previewProvider,
         SqliteDuplicateIndexRepository duplicateRepository,
+        SqliteMediaLibraryRepository mediaLibraryRepository,
+        MediaAssetRegistrar mediaAssetRegistrar,
         GalleryDownloadQueue galleryQueue,
         GalleryDownloadOutcomeJournal galleryOutcomeJournal,
         IMediaFileStore mediaFileStore,
@@ -55,6 +58,8 @@ public sealed class DesktopComposition : IDisposable
         Catalog = catalog;
         PreviewProvider = previewProvider;
         DuplicateRepository = duplicateRepository;
+        MediaLibraryRepository = mediaLibraryRepository;
+        MediaAssetRegistrar = mediaAssetRegistrar;
         GalleryQueue = galleryQueue;
         GalleryOutcomeJournal = galleryOutcomeJournal;
         MediaFileStore = mediaFileStore;
@@ -75,6 +80,8 @@ public sealed class DesktopComposition : IDisposable
     public StreamImageCatalog Catalog { get; }
     public IImagePreviewProvider PreviewProvider { get; }
     public SqliteDuplicateIndexRepository DuplicateRepository { get; }
+    public SqliteMediaLibraryRepository MediaLibraryRepository { get; }
+    public MediaAssetRegistrar MediaAssetRegistrar { get; }
     public GalleryDownloadQueue GalleryQueue { get; }
     public GalleryDownloadOutcomeJournal GalleryOutcomeJournal { get; }
     public IMediaFileStore MediaFileStore { get; }
@@ -130,6 +137,8 @@ public sealed class DesktopComposition : IDisposable
         var queue = new GalleryDownloadQueue();
         var outcomeJournal = new GalleryDownloadOutcomeJournal();
         var duplicateRepository = new SqliteDuplicateIndexRepository();
+        var mediaLibraryRepository = new SqliteMediaLibraryRepository();
+        var mediaAssetRegistrar = new MediaAssetRegistrar(mediaLibraryRepository);
         return new DesktopComposition(
             registry,
             rule34,
@@ -142,6 +151,8 @@ public sealed class DesktopComposition : IDisposable
             catalog,
             previewProvider,
             duplicateRepository,
+            mediaLibraryRepository,
+            mediaAssetRegistrar,
             queue,
             outcomeJournal,
             new AtomicMediaFileStore(),
