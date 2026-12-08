@@ -33,7 +33,7 @@ This is the active implementation plan. Work is incremental and follows the six 
 | 3 | Provider response parsers | [x] Pure parsers and offline fixtures for E-Hentai, Wallhaven, Gelbooru, Danbooru, Zerochan and Pixiv; Release CI passed |
 | 4 | ViewModels for viewer, queue and Download All | [x] Viewer, queue and Download All ViewModels integrated; Release CI verified |
 | 5 | Single composition root | [x] Desktop services, provider settings, viewer cache and logging are composed/injected; shutdown ownership is explicit; Linux x64 Native AOT and Release CI passed |
-| 6 | Provider contract tests | [ ] Shared parameterized tests for search, media count and indexed media reads for all applicable providers |
+| 6 | Provider contract tests | [x] Shared offline parameterized contract suite covers all 12 registered providers, including E-Hentai/Pixiv multi-image reads; Release CI and Native AOT passed |
 
 ## Stage 1 — GalleryViewerNavigator
 
@@ -151,4 +151,5 @@ This is the active implementation plan. Work is incremental and follows the six 
 | 2026-12-08 | Added a Linux x64 Native AOT publish gate to CI; removed redundant ILCompiler package references from App and test projects | run 218 passed: Linux x64 AOT publish succeeded; 265 tests passed, 7 skipped; no IL2026/IL3050 warnings |
 | 2026-12-08 | Removed the remaining explicit ILCompiler package reference from Infrastructure.Tests; SDK-provided AOT compiler resolution is now consistent across the solution | verified by successful Native AOT run 218 |
 | 2026-12-08 | Added the shared offline contract suite for all 12 gallery providers, including E-Hentai/Pixiv multi-image paths; made X media HTTP injectable for deterministic tests | Release CI run 225 passed: 301 tests, 7 skipped; Native AOT publish succeeded |
-| 2026-12-08 | CI build passed after viewer contract fixes; corrected navigator theory expectations, resumable fake cancellation timing, parser title fixture and several stale test expectations revealed by the first full run | verification rerun pending |
+| 2026-12-08 | Corrected navigator theory expectations, resumable fake cancellation timing, parser title fixture and stale test expectations discovered by the first full run | verified by run 226: Release build, Linux x64 Native AOT publish and all tests succeeded; 301 passed, 7 skipped |
+| 2026-12-08 | Final provider-contract verification and architecture plan completion | run 226 passed; commit `c6bdae54f3e431aacf9634e65251a86f5b3236f6` |
