@@ -78,6 +78,9 @@ public sealed partial class MainWindow
         _galleryThumbnailsSuppressedForLargeResult = false;
         _galleryThumbnailItems = [];
         _galleryThumbnailNextIndex = 0;
+        Interlocked.Exchange(ref _galleryThumbnailLoadedCount, 0);
+        Interlocked.Exchange(ref _galleryThumbnailErrorCount, 0);
+        Interlocked.Exchange(ref _galleryThumbnailSettledCount, 0);
         _galleryThumbnailViewportPrioritySeen.Clear();
         _gallerySearchInProgress = true;
         UpdateGalleryLoadingPauseButton();
@@ -191,8 +194,9 @@ public sealed partial class MainWindow
                                 else if (page.TotalPages is int totalPages)
                                     estimatedTotal += (long)totalPages * batchSize;
 
-                                if (estimatedTotal > LargeGalleryThumbnailThreshold ||
-                                    _galleryPosts.Count + page.Posts.Count > LargeGalleryThumbnailThreshold)
+                                if (GalleryLargeResultThumbnailsCheckBox.IsChecked != true &&
+                                    (estimatedTotal > LargeGalleryThumbnailThreshold ||
+                                     _galleryPosts.Count + page.Posts.Count > LargeGalleryThumbnailThreshold))
                                     SuppressGalleryThumbnailsForLargeResult(
                                         Math.Max(estimatedTotal, _galleryPosts.Count + page.Posts.Count));
                             }
@@ -244,9 +248,13 @@ public sealed partial class MainWindow
                         }
 
                         _galleryThumbnailItems = _galleryPosts.ToArray();
-                        if (!_galleryThumbnailBatchLoading &&
+                        UpdateGalleryThumbnailCounters();
+                        if (_galleryRestoreThumbnailCursor is null &&
+                            GalleryBackgroundThumbnailsCheckBox.IsChecked == true &&
+                            !_galleryThumbnailBatchLoading &&
                             _galleryThumbnailNextIndex < _galleryThumbnailItems.Count)
                             _ = LoadNextGalleryThumbnailBatchAsync();
+                        SaveGalleryBrowserState();
 
                         if (_downloadAllRunning && _downloadAllPageLimit > 0 &&
                             firstPageNumber + pageNumbers.Length > _downloadAllPageLimit)
@@ -391,6 +399,7 @@ public sealed partial class MainWindow
                     ? "Partial results · safety limit reached"
                     : $"Page {_galleryPage}";
             GalleryMetadataLabel.Text = $"{_galleryPosts.Count:N0} posts shown · {countSummary}\nQuery: {(string.IsNullOrWhiteSpace(query) ? "(all)" : query)}";
+            UpdateGalleryThumbnailCounters();
             GalleryStatusLabel.Text = completeGalleryLoaded
                 ? $"Loaded {_galleryPosts.Count:N0} results from {selectedProviders.Count} source(s)"
                 : $"Page {_galleryPage} · {_galleryPosts.Count} results from {selectedProviders.Count} source(s)";
@@ -400,16 +409,32 @@ public sealed partial class MainWindow
             _galleryThumbnailItems = _galleryPosts.ToArray();
             _galleryThumbnailNextIndex = _galleryThumbnailsSuppressedForLargeResult
                 ? _galleryThumbnailItems.Count
-                : 0;
+                : _galleryRestoreThumbnailCursor.HasValue
+                    ? Math.Clamp(_galleryRestoreThumbnailCursor.Value, 0, _galleryThumbnailItems.Count)
+                    : 0;
+            _galleryRestoreThumbnailCursor = null;
+            if (_isRestoringGallerySession)
+            {
+                Interlocked.Exchange(ref _galleryThumbnailLoadedCount,
+                    Math.Clamp(_galleryBrowserState.LoadedThumbnailCount, 0, _galleryThumbnailItems.Count));
+                Interlocked.Exchange(ref _galleryThumbnailErrorCount,
+                    Math.Clamp(_galleryBrowserState.ThumbnailErrorCount, 0, _galleryThumbnailItems.Count));
+                for (var i = 0; i < _galleryThumbnailNextIndex; i++)
+                    _galleryThumbnailItems[i].ThumbnailLoaded = true;
+                _isRestoringGallerySession = false;
+            }
             _galleryThumbnailSettledCount = _galleryThumbnailItems.Count(
                 item => item.ThumbnailLoaded || item.ThumbnailFailed);
+            UpdateGalleryThumbnailCounters();
             var finalSearchStatus = incompleteSources.Count == 0
                 ? $"Loaded {_galleryPosts.Count:N0} results from {selectedProviders.Count} source(s)"
                 : $"Loaded {_galleryPosts.Count:N0} results, but some sources may be incomplete: {string.Join("; ", incompleteSources)}";
             GalleryStatusLabel.Text = _galleryThumbnailsSuppressedForLargeResult
                 ? $"{finalSearchStatus} · thumbnails disabled for large gallery"
                 : finalSearchStatus;
-            if (!_galleryThumbnailsSuppressedForLargeResult && _galleryPosts.Count > 0)
+            if (!_galleryThumbnailsSuppressedForLargeResult &&
+                GalleryBackgroundThumbnailsCheckBox.IsChecked == true &&
+                _galleryPosts.Count > 0)
                 _ = LoadNextGalleryThumbnailBatchAsync();
         }
         catch (OperationCanceledException)
@@ -448,6 +473,7 @@ public sealed partial class MainWindow
             GalleryStatusLabel.Text = "Gallery loading paused · current page/batch will finish, then workers wait";
         }
 
+        SaveGalleryBrowserState();
         UpdateGalleryLoadingPauseButton();
     }
 
@@ -517,6 +543,71 @@ public sealed partial class MainWindow
         var target = negative ? _galleryExcludedTags : _gallerySelectedTags;
         target.RemoveAll(x => string.Equals(x, tag, StringComparison.OrdinalIgnoreCase));
         RenderGallerySelectedTags();
+    }
+
+    private void SaveGalleryBrowserState()
+    {
+        if (_galleryBrowserStateStore is null)
+            return;
+
+        var state = new GalleryBrowserSessionState
+        {
+            SelectedSources = _selectedGallerySourceIds.OrderBy(value => value, StringComparer.OrdinalIgnoreCase).ToList(),
+            IncludedTags = _gallerySelectedTags.ToList(),
+            ExcludedTags = _galleryExcludedTags.ToList(),
+            AdvancedQuery = GallerySearchBox.Text ?? string.Empty,
+            Page = _galleryPage,
+            ThumbnailNextIndex = _galleryThumbnailNextIndex,
+            ScrollOffset = _galleryResultsScrollViewer?.Offset.Y ?? _galleryBrowserState.ScrollOffset,
+            AllowLargeResultThumbnails = GalleryLargeResultThumbnailsCheckBox.IsChecked == true,
+            BackgroundThumbnailLoading = GalleryBackgroundThumbnailsCheckBox.IsChecked == true,
+            ThumbnailConcurrency = GetGalleryThumbnailConcurrency(),
+            IsPaused = _galleryLoadingPauseGate.IsPaused,
+            LoadedThumbnailCount = Volatile.Read(ref _galleryThumbnailLoadedCount),
+            ThumbnailErrorCount = Volatile.Read(ref _galleryThumbnailErrorCount)
+        };
+
+        _galleryBrowserState = state;
+        try
+        {
+            _galleryBrowserStateStore.Save(state);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            GalleryStatusLabel.Text = $"Could not save gallery session: {exception.Message}";
+        }
+    }
+
+    private async Task RestoreGalleryBrowserSessionAsync()
+    {
+        var state = _galleryBrowserState;
+        if (string.IsNullOrWhiteSpace(state.AdvancedQuery) &&
+            state.IncludedTags.Count == 0 && state.ExcludedTags.Count == 0)
+            return;
+
+        _gallerySelectedTags.Clear();
+        _gallerySelectedTags.AddRange(state.IncludedTags);
+        _galleryExcludedTags.Clear();
+        _galleryExcludedTags.AddRange(state.ExcludedTags);
+        GallerySearchBox.Text = state.AdvancedQuery;
+        _galleryPage = Math.Max(1, state.Page);
+        _galleryRestoreThumbnailCursor = Math.Max(0, state.ThumbnailNextIndex);
+        _galleryRestoreScrollOffset = Math.Max(0, state.ScrollOffset);
+        _isRestoringGallerySession = true;
+        RenderGallerySelectedTags();
+
+        await SearchGalleryAsync(false);
+
+        if (_galleryResultsScrollViewer is not null)
+            _galleryResultsScrollViewer.Offset = new Avalonia.Vector(
+                _galleryResultsScrollViewer.Offset.X, _galleryRestoreScrollOffset);
+
+        if (GalleryBackgroundThumbnailsCheckBox.IsChecked == true)
+            _ = LoadNextGalleryThumbnailBatchAsync();
+        else
+            await RestoreVisibleGalleryThumbnailWindowAsync();
+
+        UpdateGalleryThumbnailCounters();
     }
 
     private void RenderGallerySelectedTags()
@@ -603,7 +694,13 @@ public sealed partial class MainWindow
             .OfType<ScrollViewer>()
             .FirstOrDefault();
         if (_galleryResultsScrollViewer is not null)
+        {
             _galleryResultsScrollViewer.ScrollChanged += OnGalleryResultsScrollChanged;
+            if (_galleryRestoreScrollOffset > 0)
+                _galleryResultsScrollViewer.Offset = new Avalonia.Vector(
+                    _galleryResultsScrollViewer.Offset.X, _galleryRestoreScrollOffset);
+            _ = RestoreVisibleGalleryThumbnailWindowAsync();
+        }
     }
 
     private async void OnGalleryResultsScrollChanged(object? sender, ScrollChangedEventArgs e)
@@ -614,6 +711,7 @@ public sealed partial class MainWindow
         // The gallery-wide scheduler already owns every pending item. Scrolling only
         // requests restoration of evicted visible bitmaps; it must not start a second
         // producer or compete with the background batch pipeline.
+        _galleryBrowserState.ScrollOffset = _galleryResultsScrollViewer.Offset.Y;
         await RestoreVisibleGalleryThumbnailWindowAsync();
     }
 
@@ -684,6 +782,7 @@ public sealed partial class MainWindow
     private async Task LoadNextGalleryThumbnailBatchAsync()
     {
         if (_galleryThumbnailsSuppressedForLargeResult ||
+            GalleryBackgroundThumbnailsCheckBox.IsChecked != true ||
             _galleryThumbnailBatchLoading || _galleryThumbnailRestoreLoading ||
             _galleryThumbnailNextIndex >= _galleryThumbnailItems.Count)
             return;
@@ -761,9 +860,11 @@ public sealed partial class MainWindow
         if (generation == _galleryThumbnailGeneration && !token.IsCancellationRequested)
         {
             await RestoreVisibleGalleryThumbnailWindowAsync();
-            if (!_galleryThumbnailBatchLoading &&
+            if (GalleryBackgroundThumbnailsCheckBox.IsChecked == true &&
+                !_galleryThumbnailBatchLoading &&
                 _galleryThumbnailNextIndex < _galleryThumbnailItems.Count)
                 _ = LoadNextGalleryThumbnailBatchAsync();
+            SaveGalleryBrowserState();
             if (_galleryThumbnailNextIndex >= items.Count &&
                 string.Equals(GalleryStatusLabel.Text?.Split('·')[0].Trim(),
                     "Loading gallery thumbnails", StringComparison.Ordinal))
@@ -788,8 +889,9 @@ public sealed partial class MainWindow
         _galleryThumbnailSettledCount = _galleryThumbnailItems.Count(
             item => item.ThumbnailLoaded || item.ThumbnailFailed);
 
+        var concurrency = GetGalleryThumbnailConcurrency();
         var channel = Channel.CreateBounded<GalleryPostPreview>(
-            new BoundedChannelOptions(GalleryThumbnailConcurrency * 2)
+            new BoundedChannelOptions(concurrency * 2)
             {
                 FullMode = BoundedChannelFullMode.Wait,
                 SingleWriter = true,
@@ -838,7 +940,7 @@ public sealed partial class MainWindow
                                     item.ThumbnailLoaded = true;
                                     _galleryThumbnailBitmapCache.Touch(item);
                                     if (!wasSettled)
-                                        ReportGalleryThumbnailProgress(_galleryThumbnailItems.Count);
+                                        ReportGalleryThumbnailProgress(_galleryThumbnailItems.Count, failed: false);
                                 }
                             });
                             break;
@@ -856,7 +958,7 @@ public sealed partial class MainWindow
                                 var wasSettled = item.ThumbnailLoaded || item.ThumbnailFailed;
                                 item.ThumbnailFailed = true;
                                 if (!wasSettled)
-                                    ReportGalleryThumbnailProgress(_galleryThumbnailItems.Count);
+                                    ReportGalleryThumbnailProgress(_galleryThumbnailItems.Count, failed: true);
                             });
                         }
                     }
@@ -866,7 +968,7 @@ public sealed partial class MainWindow
         }
 
         var producer = ProduceAsync();
-        var consumers = Enumerable.Range(0, GalleryThumbnailConcurrency)
+        var consumers = Enumerable.Range(0, concurrency)
             .Select(_ => ConsumeAsync())
             .ToArray();
 
@@ -878,10 +980,30 @@ public sealed partial class MainWindow
     }
 
     private int _galleryThumbnailSettledCount;
+    private int _galleryThumbnailLoadedCount;
+    private int _galleryThumbnailErrorCount;
 
-    private void ReportGalleryThumbnailProgress(int total)
+    private int GetGalleryThumbnailConcurrency() =>
+        Math.Clamp((int)Math.Round(GalleryThumbnailConcurrencySlider.Value), 1, 8);
+
+    private void UpdateGalleryThumbnailCounters()
+    {
+        var found = _galleryPosts.Count;
+        var loaded = Volatile.Read(ref _galleryThumbnailLoadedCount);
+        var errors = Volatile.Read(ref _galleryThumbnailErrorCount);
+        var remaining = Math.Max(0, found - loaded - errors);
+        GalleryThumbnailStatsLabel.Text =
+            $"Posts found: {found:N0} · Thumbnails downloaded: {loaded:N0} · Remaining: {remaining:N0} · Errors: {errors:N0}";
+    }
+
+    private void ReportGalleryThumbnailProgress(int total, bool failed)
     {
         var settled = Interlocked.Increment(ref _galleryThumbnailSettledCount);
+        if (failed)
+            Interlocked.Increment(ref _galleryThumbnailErrorCount);
+        else
+            Interlocked.Increment(ref _galleryThumbnailLoadedCount);
+        UpdateGalleryThumbnailCounters();
         GallerySearchProgressBar.IsVisible = true;
         GallerySearchProgressBar.IsIndeterminate = false;
         GallerySearchProgressBar.Value = total == 0 ? 100 : Math.Clamp(settled * 100d / total, 0d, 100d);

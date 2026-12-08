@@ -175,6 +175,14 @@
                 <TextBlock Text="Batch size" Foreground="#9299A6" VerticalAlignment="Center" FontSize="10"/>
                 <Slider x:Name="GalleryPageSizeSlider" Minimum="12" Maximum="200" Value="50" Width="120"/>
               </StackPanel>
+              <CheckBox x:Name="GalleryLargeResultThumbnailsCheckBox" Content="Allow thumbnails for very large results" FontSize="10" ToolTip.Tip="Overrides the safety cutoff for galleries larger than 10,000 posts."/>
+              <CheckBox x:Name="GalleryBackgroundThumbnailsCheckBox" Content="Load thumbnails in the background" IsChecked="True" FontSize="10" ToolTip.Tip="When disabled, only thumbnails in or near the visible area are fetched."/>
+              <StackPanel Orientation="Horizontal" Spacing="8">
+                <TextBlock Text="Thumbnail workers" Foreground="#9299A6" VerticalAlignment="Center" FontSize="10"/>
+                <Slider x:Name="GalleryThumbnailConcurrencySlider" Minimum="1" Maximum="8" Value="4" Width="105" TickFrequency="1" IsSnapToTickEnabled="True"/>
+                <TextBlock x:Name="GalleryThumbnailConcurrencyLabel" Text="4 workers" Foreground="#AAB0BC" VerticalAlignment="Center" FontSize="10"/>
+              </StackPanel>
+              <TextBlock x:Name="GalleryThumbnailStatsLabel" Text="Posts found: 0 · Thumbnails downloaded: 0 · Remaining: 0 · Errors: 0" Foreground="#AAB0BC" FontSize="10" TextWrapping="Wrap"/>
               <TextBlock x:Name="GalleryPageLabel" Text="Page 1" Foreground="#AAB0BC" FontSize="11"/>
             </StackPanel>
           </Grid>

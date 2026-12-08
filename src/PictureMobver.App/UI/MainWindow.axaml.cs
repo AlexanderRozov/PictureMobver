@@ -31,7 +31,6 @@ public sealed partial class MainWindow : Window
 {
     private const int ScanBatchSize = 128;
     private const int MaxGalleryPreviewItems = 100;
-    private const int GalleryThumbnailConcurrency = 8;
     private const int GalleryThumbnailBatchSize = 32;
     private const int LargeGalleryThumbnailThreshold = 10_000;
     private const int GallerySearchPageConcurrency = 4;
@@ -100,6 +99,11 @@ public sealed partial class MainWindow : Window
     private bool _galleryThumbnailsSuppressedForLargeResult;
     private bool _isSyncingGallerySelection;
     private readonly HashSet<GalleryPostPreview> _galleryThumbnailViewportPrioritySeen = [];
+    private readonly GalleryBrowserSessionStateStore _galleryBrowserStateStore;
+    private GalleryBrowserSessionState _galleryBrowserState = new();
+    private int? _galleryRestoreThumbnailCursor;
+    private double _galleryRestoreScrollOffset;
+    private bool _isRestoringGallerySession;
     private CancellationTokenSource? _galleryTagSuggestionCancellation;
     private CancellationTokenSource? _galleryNegativeTagSuggestionCancellation;
 
@@ -111,12 +115,21 @@ public sealed partial class MainWindow : Window
         ConfigureXBrowser();
         Closing += (_, e) =>
         {
+            SaveGalleryBrowserState();
             if (_allowClose) return;
             e.Cancel = true;
             Hide();
         };
         _desktopComposition = DesktopComposition.Create(_xProvider);
         _providerSettingsStore = _desktopComposition.ProviderSettingsStore;
+        _galleryBrowserStateStore = new GalleryBrowserSessionStateStore();
+        _galleryBrowserState = _galleryBrowserStateStore.Load();
+        if (_galleryBrowserState.SelectedSources.Count > 0)
+        {
+            _selectedGallerySourceIds.Clear();
+            foreach (var sourceId in _galleryBrowserState.SelectedSources)
+                _selectedGallerySourceIds.Add(sourceId);
+        }
         _sourceProvider = _desktopComposition.SourceProvider;
         _catalog = _desktopComposition.Catalog;
         _previewProvider = _desktopComposition.PreviewProvider;
@@ -169,6 +182,29 @@ public sealed partial class MainWindow : Window
         GalleryResultsList.DoubleTapped += async (_, _) => await OpenGalleryImageViewerAsync();
         GallerySearchButton.Click += async (_, _) => await SearchGalleryAsync(true);
         GalleryLoadingPauseButton.Click += (_, _) => ToggleGalleryLoadingPause();
+        GalleryLargeResultThumbnailsCheckBox.IsChecked = _galleryBrowserState.AllowLargeResultThumbnails;
+        GalleryBackgroundThumbnailsCheckBox.IsChecked = _galleryBrowserState.BackgroundThumbnailLoading;
+        GalleryThumbnailConcurrencySlider.Value = Math.Clamp(_galleryBrowserState.ThumbnailConcurrency, 1, 8);
+        GalleryThumbnailConcurrencyLabel.Text = $"{(int)GalleryThumbnailConcurrencySlider.Value} workers";
+        GalleryLargeResultThumbnailsCheckBox.IsCheckedChanged += async (_, _) =>
+        {
+            SaveGalleryBrowserState();
+            if (!_gallerySearchInProgress && _galleryPosts.Count > 0)
+                await SearchGalleryAsync(true);
+        };
+        GalleryBackgroundThumbnailsCheckBox.IsCheckedChanged += (_, _) =>
+        {
+            SaveGalleryBrowserState();
+            if (GalleryBackgroundThumbnailsCheckBox.IsChecked == true)
+                _ = LoadNextGalleryThumbnailBatchAsync();
+            else
+                GalleryStatusLabel.Text = "Background thumbnail loading disabled · visible thumbnails remain enabled";
+        };
+        GalleryThumbnailConcurrencySlider.ValueChanged += (_, e) =>
+        {
+            GalleryThumbnailConcurrencyLabel.Text = $"{(int)Math.Round(e.NewValue)} workers";
+            SaveGalleryBrowserState();
+        };
         GalleryAddTagButton.Click += (_, _) => AddGalleryTag(GalleryTagInput.Text);
         GalleryTagInput.KeyDown += (_, e) =>
         {
@@ -253,6 +289,10 @@ public sealed partial class MainWindow : Window
         };
         UpdateControls();
         LoadDownloadAllSettings();
+        if (_galleryBrowserState.IsPaused)
+            _galleryLoadingPauseGate.Pause();
+        UpdateGalleryLoadingPauseButton();
+        _ = RestoreGalleryBrowserSessionAsync();
         XBrowserDestinationLabel.Text = string.IsNullOrWhiteSpace(_galleryDestination) ? "No download folder selected" : _galleryDestination;
         _ = EnsureLocalGalleryFileIndexAsync();
     }
