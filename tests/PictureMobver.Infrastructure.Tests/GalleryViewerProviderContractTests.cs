@@ -69,7 +69,33 @@ public sealed class GalleryViewerProviderContractTests
                     }]
                     """;
                 Assert.Equal(1, xProvider.PublishCapturedPosts(capture));
-            })
+            }),
+        CreateCase("Pixiv", client => new PixivGalleryProvider(client),
+            "pixiv", 123, "i.pximg.net",
+            """{"error":false,"body":{"illustManga":{"data":[{"id":"123","title":"Contract","userName":"Artist","url":"https://i.pximg.net/c/250x250_80_a2/img-master/img/2025/01/01/00/00/00/123_p0_master1200.jpg","width":1200,"height":1600,"tags":{"tags":[{"tag":"contract"}]}}],"total":1,"lastPage":1}}}""",
+            request => request.RequestUri!.AbsolutePath.EndsWith("/pages", StringComparison.Ordinal)
+                ? JsonResponse("""{"error":false,"body":[{"urls":{"original":"https://i.pximg.net/img-original/123_p0.jpg"}},{"urls":{"original":"https://i.pximg.net/img-original/123_p1.jpg"}}]}""")
+                : null,
+            expectedMediaCount: 2),
+        CreateCase("E-Hentai", client => new EHentaiGalleryProvider(client),
+            "e-hentai", 123, "cdn.example.test", string.Empty,
+            request =>
+            {
+                var uri = request.RequestUri!;
+                if (!uri.Host.Equals("e-hentai.org", StringComparison.OrdinalIgnoreCase))
+                    return null;
+                if (uri.AbsolutePath == "/")
+                    return HtmlResponse("<table><tr><td><a href='/g/123/token/'><div class='glink'>Contract Gallery</div></a></td></tr></table>");
+                if (uri.AbsolutePath.StartsWith("/g/", StringComparison.Ordinal))
+                    return HtmlResponse("<div class='gpc'>Showing 1 - 2 of 2 images</div><a href='/s/page1/123-1'>1</a><a href='/s/page2/123-2'>2</a>");
+                if (uri.AbsolutePath.StartsWith("/s/", StringComparison.Ordinal))
+                {
+                    var suffix = uri.AbsolutePath.Contains("page2", StringComparison.Ordinal) ? "2" : "1";
+                    return HtmlResponse($"<html><img id='img' src='https://cdn.example.test/image-{suffix}.jpg'></html>");
+                }
+                return null;
+            },
+            expectedMediaCount: 2)
     };
 
     [Theory]
@@ -106,15 +132,21 @@ public sealed class GalleryViewerProviderContractTests
         var page = await provider.SearchAsync(new GallerySearchRequest("contract", PageSize: 20));
         var post = Assert.Single(page.Posts);
 
-        Assert.Equal(1, await provider.GetViewerMediaCountAsync(post));
+        Assert.Equal(providerCase.ExpectedMediaCount, await provider.GetViewerMediaCountAsync(post));
 
-        await using var stream = await provider.OpenViewerReadAsync(post, 0);
-        using var image = new MemoryStream();
-        await stream.CopyToAsync(image);
-        Assert.Equal(ExpectedImageBytes, image.ToArray());
+        for (var mediaIndex = 0; mediaIndex < providerCase.ExpectedMediaCount; mediaIndex++)
+        {
+            await using var stream = await provider.OpenViewerReadAsync(post, mediaIndex);
+            using var image = new MemoryStream();
+            await stream.CopyToAsync(image);
+            Assert.Equal(ExpectedImageBytes, image.ToArray());
+        }
 
-        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(
-            () => provider.OpenViewerReadAsync(post, 1));
+        if (providerCase.ExpectedMediaCount == 1)
+        {
+            await Assert.ThrowsAsync<ArgumentOutOfRangeException>(
+                () => provider.OpenViewerReadAsync(post, 1));
+        }
     }
 
     [Theory]
@@ -142,8 +174,9 @@ public sealed class GalleryViewerProviderContractTests
         string searchJson,
         Func<HttpRequestMessage, HttpResponseMessage?>? specialResponse = null,
         Action<IGallerySourceProvider>? seed = null,
-        Func<Uri, bool>? isMediaRequest = null) =>
-        new(name, createProvider, sourceId, expectedPostId, mediaHost,
+        Func<Uri, bool>? isMediaRequest = null,
+        int expectedMediaCount = 1) =>
+        new(name, createProvider, sourceId, expectedPostId, mediaHost, expectedMediaCount,
             request =>
             {
                 var uri = request.RequestUri!;
@@ -166,6 +199,12 @@ public sealed class GalleryViewerProviderContractTests
             Content = new StringContent(json, Encoding.UTF8, "application/json")
         };
 
+    private static HttpResponseMessage HtmlResponse(string html) =>
+        new(HttpStatusCode.OK)
+        {
+            Content = new StringContent(html, Encoding.UTF8, "text/html")
+        };
+
     private static HttpResponseMessage ImageResponse() =>
         new(HttpStatusCode.OK)
         {
@@ -182,6 +221,7 @@ public sealed record GalleryProviderContractCase(
     string SourceId,
     long? ExpectedPostId,
     string MediaHost,
+    int ExpectedMediaCount,
     Func<HttpRequestMessage, HttpResponseMessage> Respond,
     Action<IGallerySourceProvider>? Seed = null);
 
