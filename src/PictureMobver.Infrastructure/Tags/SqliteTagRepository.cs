@@ -1,5 +1,6 @@
 using Microsoft.Data.Sqlite;
 using PictureMobver.Core.Tags;
+using PictureMobver.Infrastructure.Media;
 using System.Globalization;
 
 namespace PictureMobver.Infrastructure.Tags;
