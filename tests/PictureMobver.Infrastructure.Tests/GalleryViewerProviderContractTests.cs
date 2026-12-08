@@ -137,7 +137,7 @@ public sealed class GalleryViewerProviderContractTests
         string name,
         Func<HttpClient, IGallerySourceProvider> createProvider,
         string sourceId,
-        long expectedPostId,
+        long? expectedPostId,
         string mediaHost,
         string searchJson,
         Func<HttpRequestMessage, HttpResponseMessage?>? specialResponse = null,
