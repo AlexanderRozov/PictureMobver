@@ -11,6 +11,7 @@ using PictureMobver.App.Configuration;
 using PictureMobver.App.Features.Retouch.Views;
 using PictureMobver.Application.Catalog;
 using PictureMobver.Application.Gallery;
+using PictureMobver.App.ViewModels;
 using PictureMobver.Application.Sources;
 using PictureMobver.Core;
 using PictureMobver.Core.Abstractions;
@@ -36,11 +37,11 @@ public sealed partial class MainWindow : Window
     private const int GallerySearchPageConcurrency = 4;
     private const int GallerySearchSafetyPageLimit = 2_500;
     private const int GalleryPreviewMaxAttempts = 3;
-    private readonly LocalFolderImageSourceProvider _sourceProvider;
+    private readonly LocalFolderImageSourceProvider _sourceProvider = new();
     private readonly StreamImageCatalog _catalog;
     private readonly IImagePreviewProvider _previewProvider;
     private readonly IFileSortService _sorter;
-    private readonly SqliteDuplicateIndexRepository _duplicateRepository;
+    private readonly SqliteDuplicateIndexRepository _duplicateRepository = new();
     private readonly ObservableCollection<ImageFile> _images = [];
     private readonly List<SortDestination> _destinations = [];
     private readonly List<Button> _destinationButtons = [];
@@ -61,9 +62,10 @@ public sealed partial class MainWindow : Window
     private bool _updatingUiScale;
     private readonly HashSet<string> _selectedGallerySourceIds = new(StringComparer.OrdinalIgnoreCase) { "danbooru" };
     private readonly GallerySourceProviderRegistry _galleryProviders;
-    private readonly GalleryDownloadQueue _galleryQueue;
-    private readonly GalleryDownloadOutcomeJournal _galleryOutcomeJournal;
-    private readonly IMediaFileStore _mediaFileStore;
+    private readonly GalleryDownloadQueue _galleryQueue = new();
+    private readonly GalleryQueueViewModel _galleryQueueViewModel;
+    private readonly GalleryDownloadOutcomeJournal _galleryOutcomeJournal = new();
+    private readonly IMediaFileStore _mediaFileStore = new AtomicMediaFileStore();
     private readonly ObservableCollection<GalleryPostPreview> _galleryPosts = [];
     private CancellationTokenSource? _galleryPreviewCancellation;
     private CancellationTokenSource? _galleryThumbnailsCancellation;
@@ -79,7 +81,7 @@ public sealed partial class MainWindow : Window
     private int _galleryPage = 1;
     private bool _galleryHasMore;
     private bool _gallerySearchInProgress;
-    private bool _galleryDownloadRunning;
+    private bool _galleryDownloadRunning { get => _galleryQueueViewModel.IsProcessing; set => _galleryQueueViewModel.SetProcessing(value); }
     private bool _isApplyingQueueOrder;
     private readonly List<string> _gallerySelectedTags = [];
     private readonly List<string> _galleryExcludedTags = [];
@@ -112,18 +114,12 @@ public sealed partial class MainWindow : Window
             e.Cancel = true;
             Hide();
         };
-        
+        _catalog = new StreamImageCatalog(new ImageSourceProviderRegistry([_sourceProvider]));
         var providerSettings = _providerSettingsStore.Load();
         _desktopComposition = DesktopComposition.Create(_xProvider, providerSettings.PixivSessionId, providerSettings.ZerochanUserName);
-        _sourceProvider = _desktopComposition.SourceProvider;
-        _catalog = _desktopComposition.Catalog;
-        _previewProvider = _desktopComposition.PreviewProvider;
         _sorter = _desktopComposition.FileSortService;
-        _duplicateRepository = _desktopComposition.DuplicateRepository;
-        _galleryQueue = _desktopComposition.GalleryQueue;
-        _galleryOutcomeJournal = _desktopComposition.GalleryOutcomeJournal;
-        _mediaFileStore = _desktopComposition.MediaFileStore;
         _galleryProviders = _desktopComposition.GalleryProviders;
+        _galleryQueueViewModel = new GalleryQueueViewModel(_galleryQueue);
         var sourceOptions = _galleryProviders.Providers
             .Select(provider => new GallerySourceOption(provider.SourceId, provider.DisplayName))
             .OrderBy(option => option.Name, StringComparer.OrdinalIgnoreCase)
@@ -151,6 +147,7 @@ public sealed partial class MainWindow : Window
             };
             GallerySourceSelectors.Children.Add(sourceCheckBox);
         }
+        _previewProvider = new CachedImagePreviewProvider(new SkiaImagePreviewProvider(_sourceProvider, maxConcurrentDecodes: 2));
         ImageList.ItemsSource = _images;
         GalleryResultsList.ItemsSource = _galleryPosts;
         GalleryResultsList.AttachedToVisualTree += (_, _) =>

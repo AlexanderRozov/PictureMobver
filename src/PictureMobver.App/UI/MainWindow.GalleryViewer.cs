@@ -201,7 +201,7 @@ public sealed partial class MainWindow
                 }
                 else
                 {
-                    await using var requestPermit = await _galleryQueue.AcquireProviderRequestAsync(post.SourceId, token);
+                    await using var requestPermit = await _galleryQueueViewModel.AcquireProviderRequestAsync(post.SourceId, token);
                     var provider = _galleryProviders.GetRequired(post.SourceId);
                     await using var input = string.Equals(url, post.FileUrl, StringComparison.OrdinalIgnoreCase)
                         ? await provider.OpenViewerReadAsync(post, token)
@@ -216,7 +216,7 @@ public sealed partial class MainWindow
                 using var memory = new MemoryStream(bytes, writable: false);
                 var bitmap = new Bitmap(memory);
                 if (token.IsCancellationRequested) { bitmap.Dispose(); return; }
-                _galleryQueue.ReportProviderRequestSuccess(post.SourceId);
+                _galleryQueueViewModel.ReportProviderRequestSuccess(post.SourceId);
                 _galleryPreviewBitmap = bitmap;
                 GalleryPreviewImage.Source = bitmap;
                 GalleryPreviewErrorLabel.Text = string.Empty;
@@ -227,10 +227,10 @@ public sealed partial class MainWindow
             catch (Exception ex)
             {
                 if (ex is HttpRequestException httpError && IsTransientGalleryHttpFailure(httpError))
-                    _galleryQueue.ReportProviderRequestFailure(post.SourceId,
+                    _galleryQueueViewModel.ReportProviderRequestFailure(post.SourceId,
                         httpError.StatusCode == System.Net.HttpStatusCode.TooManyRequests);
                 else if (ex is IOException || ex is InvalidDataException)
-                    _galleryQueue.ReportProviderRequestFailure(post.SourceId);
+                    _galleryQueueViewModel.ReportProviderRequestFailure(post.SourceId);
                 lastError = new InvalidDataException($"{post.SourceId} #{post.Id}: {ex.Message}", ex);
             }
         }
@@ -453,7 +453,7 @@ public sealed partial class MainWindow
             GalleryStatusLabel.Text = $"No new downloads · {selectedPreviews.Length - ignored - missing.Length:N0} already local · {ignored:N0} ignored by extension filter";
             return;
         }
-        var added = await _galleryQueue.EnqueueAsync(missing, _galleryDestination!);
+        var added = await _galleryQueueViewModel.EnqueueAsync(missing, _galleryDestination!);
         RefreshGalleryQueueView();
         GalleryStatusLabel.Text = $"Queued {added:N0} images · {selectedPreviews.Length - ignored - missing.Length:N0} already local · {ignored:N0} ignored by extension filter";
         await ResumeGalleryDownloadsAsync();

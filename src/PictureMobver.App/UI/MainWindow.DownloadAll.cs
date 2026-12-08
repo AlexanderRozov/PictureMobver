@@ -23,11 +23,13 @@ public sealed partial class MainWindow
     private static readonly string DownloadAllSettingsPath = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "PictureMobver", "gallery-download-all.json");
 
+    private readonly SequentialPostDownloader _postDownloader = new();
     private GalleryDownloadAllSettings _downloadAllSettings = new();
     private CancellationTokenSource? _downloadAllCancellation;
-    private bool _downloadAllRunning;
-    private bool _downloadAllNavigating;
-    private bool _stopDownloadAllRequested;
+    private readonly DownloadAllViewModel _downloadAllViewModel;
+    private bool _downloadAllRunning { get => _downloadAllViewModel.IsRunning; set => _downloadAllViewModel.IsRunning = value; }
+    private bool _downloadAllNavigating { get => _downloadAllViewModel.IsNavigating; set => _downloadAllViewModel.IsNavigating = value; }
+    private bool _stopDownloadAllRequested { get => _downloadAllViewModel.StopRequested; set => _downloadAllViewModel.StopRequested = value; }
     private readonly ObservableCollection<DownloadLane> _downloadLanes = [];
     private const int MaxDownloadLanes = 4;
     private const int DownloadAllChannelCapacity = 500;
@@ -37,10 +39,10 @@ public sealed partial class MainWindow
     private HashSet<string>? _downloadAllScheduledTargets;
     private int _downloadAllPageLimit;
     private int _downloadAllImageLimit;
-    private bool _downloadAllStartingDiscovery;
-    private bool _downloadAllDiscoveryFailed;
-    private bool _downloadAllSearchCancellationRequested;
-    private bool _downloadAllSeedingExistingPosts;
+    private bool _downloadAllStartingDiscovery { get => _downloadAllViewModel.StartingDiscovery; set => _downloadAllViewModel.StartingDiscovery = value; }
+    private bool _downloadAllDiscoveryFailed { get => _downloadAllViewModel.DiscoveryFailed; set => _downloadAllViewModel.DiscoveryFailed = value; }
+    private bool _downloadAllSearchCancellationRequested { get => _downloadAllViewModel.SearchCancellationRequested; set => _downloadAllViewModel.SearchCancellationRequested = value; }
+    private bool _downloadAllSeedingExistingPosts { get => _downloadAllViewModel.SeedingExistingPosts; set => _downloadAllViewModel.SeedingExistingPosts = value; }
 
     // ---- persistence -------------------------------------------------------------------------------
 
@@ -296,6 +298,8 @@ public sealed partial class MainWindow
                 : "Download all";
         GalleryDownloadAllStopButton.IsEnabled = _downloadAllRunning ||
             _downloadAllSettings.Session is { Active: true };
+        _downloadAllViewModel.ToggleCommand.NotifyCanExecuteChanged();
+        _downloadAllViewModel.StopCommand.NotifyCanExecuteChanged();
     }
 
     private void AppendDownloadFailure(int page, GalleryPost post, string? error)
@@ -341,7 +345,7 @@ public sealed partial class MainWindow
     {
         if (_downloadAllRunning)
         {
-            PauseDownloadAll();
+            await _downloadAllViewModel.PauseCommand.ExecuteAsync();
             return;
         }
 
@@ -423,6 +427,7 @@ public sealed partial class MainWindow
 
         _downloadAllCancellation = new CancellationTokenSource();
         var token = _downloadAllCancellation.Token;
+        _downloadAllViewModel.ResetProgress();
         _downloadAllRunning = true;
         _stopDownloadAllRequested = false;
         _downloadAllDiscoveryFailed = false;
@@ -710,6 +715,9 @@ public sealed partial class MainWindow
             (reduced > 0 ? $" · {reduced:N0} sample only" : string.Empty) +
             (failed > 0 ? $" · {failed:N0} failed" : string.Empty) +
             $" · {Math.Min(lanes, state.AllowedLanes)} lane(s)";
+        _downloadAllViewModel.UpdatePageProgress(
+            page, _downloadAllSettings.Session?.TotalPages ?? 0, total,
+            completed, skipped, reduced, failed);
         GalleryDownloadAllProgressLabel.Text = text;
         GalleryStatusLabel.Text = "Download all · " + text;
     }
@@ -850,7 +858,7 @@ public sealed partial class MainWindow
             var destination = _galleryDestination!;
             // Off the UI thread: otherwise every await inside the provider hops through the dispatcher.
             result = await Task.Run(
-                () => _desktopComposition.PostDownloader.DownloadAsync(provider, post, destination, attempts, token, transfer), token);
+                () => _postDownloader.DownloadAsync(provider, post, destination, attempts, token, transfer), token);
         }
         catch (OperationCanceledException)
         {
