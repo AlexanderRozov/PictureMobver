@@ -83,11 +83,12 @@ public sealed class GalleryImageViewerWindow : Window
         bool sequentialMode = false,
         string sequentialFormat = "Original",
         IMediaFileStore? mediaFileStore = null,
+        ViewerMediaDiskCache? viewerMediaCache = null,
         GalleryDownloadOutcomeJournal? outcomeJournal = null)
     {
         _providers = providers;
         _mediaFileStore = mediaFileStore ?? throw new ArgumentNullException(nameof(mediaFileStore));
-        _viewerMediaCache = new ViewerMediaDiskCache(_mediaFileStore, 768L * 1024 * 1024);
+        _viewerMediaCache = viewerMediaCache ?? throw new ArgumentNullException(nameof(viewerMediaCache));
         _outcomeJournal = outcomeJournal;
         _posts = posts;
         _viewModel = new GalleryViewerViewModel(posts, selectedIndex, LoadMediaForViewModelAsync);

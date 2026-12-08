@@ -73,6 +73,10 @@ public sealed class DesktopComposition : IDisposable
     public SequentialPostDownloader PostDownloader { get; }
     public IDuplicateScanner DuplicateScanner { get; }
 
+    /// <summary>Creates a viewer-scoped cache. Ownership transfers to the viewer window, which disposes it on close.</summary>
+    public ViewerMediaDiskCache CreateViewerMediaCache(long capacityBytes = 768L * 1024 * 1024) =>
+        new(MediaFileStore, capacityBytes);
+
     public static DesktopComposition Create(XWebViewGalleryProvider xProvider, string? pixivSessionId = null, string? zerochanUserName = null)
     {
         ArgumentNullException.ThrowIfNull(xProvider);
