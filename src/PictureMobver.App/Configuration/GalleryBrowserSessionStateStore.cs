@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace PictureMobver.App.Configuration;
 
@@ -34,7 +35,9 @@ public sealed class GalleryBrowserSessionStateStore
             if (!File.Exists(SettingsPath))
                 return new GalleryBrowserSessionState();
 
-            return JsonSerializer.Deserialize<GalleryBrowserSessionState>(File.ReadAllText(SettingsPath))
+            return JsonSerializer.Deserialize(
+                       File.ReadAllText(SettingsPath),
+                       GalleryBrowserSessionStateJsonContext.Default.GalleryBrowserSessionState)
                    ?? new GalleryBrowserSessionState();
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or JsonException)
@@ -50,7 +53,12 @@ public sealed class GalleryBrowserSessionStateStore
         Directory.CreateDirectory(directory);
         var temporaryPath = SettingsPath + ".tmp";
         File.WriteAllText(temporaryPath, JsonSerializer.Serialize(
-            state, new JsonSerializerOptions { WriteIndented = true }));
+            state, GalleryBrowserSessionStateJsonContext.Default.GalleryBrowserSessionState));
         File.Move(temporaryPath, SettingsPath, overwrite: true);
     }
 }
+
+
+[JsonSourceGenerationOptions(WriteIndented = true)]
+[JsonSerializable(typeof(GalleryBrowserSessionState))]
+internal partial class GalleryBrowserSessionStateJsonContext : JsonSerializerContext;
