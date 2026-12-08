@@ -733,66 +733,66 @@ public sealed class GalleryDownloadQueue
 
         try
         {
-        var destinationAttributes = TryGetPathAttributes(item.DestinationDirectory);
-        if (destinationAttributes is null ||
-            (destinationAttributes.Value & FileAttributes.Directory) == 0)
-            return Result<string?>.Success(null);
+            var destinationAttributes = TryGetPathAttributes(item.DestinationDirectory);
+            if (destinationAttributes is null ||
+                (destinationAttributes.Value & FileAttributes.Directory) == 0)
+                return Result<string?>.Success(null);
 
-        var baseStem = $"{item.SourceId}_{item.PostId}";
-        var extension = item.Post.FileExtension?.Trim().ToLowerInvariant() ?? string.Empty;
-        if (!extension.StartsWith(".", StringComparison.Ordinal))
-            extension = "." + extension;
-        if (extension.Length is < 2 or > 12 || !extension[1..].All(char.IsAsciiLetterOrDigit))
-            extension = ".jpg";
+            var baseStem = $"{item.SourceId}_{item.PostId}";
+            var extension = item.Post.FileExtension?.Trim().ToLowerInvariant() ?? string.Empty;
+            if (!extension.StartsWith(".", StringComparison.Ordinal))
+                extension = "." + extension;
+            if (extension.Length is < 2 or > 12 || !extension[1..].All(char.IsAsciiLetterOrDigit))
+                extension = ".jpg";
 
-        if (provider is IResumableGalleryDownloadProvider resumable)
-        {
-            var providerFileName = resumable.GetDownloadFileName(item.Post);
-            var providerStem = Path.GetFileNameWithoutExtension(providerFileName);
-            if (providerStem.EndsWith(GalleryFileNaming.SampleSuffix, StringComparison.OrdinalIgnoreCase))
-                providerStem = providerStem[..^GalleryFileNaming.SampleSuffix.Length];
-            if (!string.IsNullOrWhiteSpace(providerStem))
-                baseStem = providerStem;
-            var providerExtension = Path.GetExtension(providerFileName);
-            if (!string.IsNullOrWhiteSpace(providerExtension))
-                extension = providerExtension;
-        }
-
-        var originalCandidate = Path.Combine(item.DestinationDirectory, baseStem + extension);
-        var sampleCandidate = Path.Combine(
-            item.DestinationDirectory, baseStem + GalleryFileNaming.SampleSuffix + extension);
-        var candidates = item.Post.IsSample
-            ? new[] { originalCandidate, sampleCandidate }
-            : new[] { originalCandidate };
-
-        foreach (var candidate in candidates)
-        {
-            var attributes = TryGetPathAttributes(candidate);
-            if (attributes is null || (attributes.Value & FileAttributes.Directory) != 0)
-                continue;
-
-            try
+            if (provider is IResumableGalleryDownloadProvider resumable)
             {
-                if (new FileInfo(candidate).Length > 0 && HasValidImageHeader(candidate))
-                    return Result<string?>.Success(candidate);
+                var providerFileName = resumable.GetDownloadFileName(item.Post);
+                var providerStem = Path.GetFileNameWithoutExtension(providerFileName);
+                if (providerStem.EndsWith(GalleryFileNaming.SampleSuffix, StringComparison.OrdinalIgnoreCase))
+                    providerStem = providerStem[..^GalleryFileNaming.SampleSuffix.Length];
+                if (!string.IsNullOrWhiteSpace(providerStem))
+                    baseStem = providerStem;
+                var providerExtension = Path.GetExtension(providerFileName);
+                if (!string.IsNullOrWhiteSpace(providerExtension))
+                    extension = providerExtension;
             }
-            catch (Exception exception) when (
-                exception is FileNotFoundException or DirectoryNotFoundException)
+
+            var originalCandidate = Path.Combine(item.DestinationDirectory, baseStem + extension);
+            var sampleCandidate = Path.Combine(
+                item.DestinationDirectory, baseStem + GalleryFileNaming.SampleSuffix + extension);
+            var candidates = item.Post.IsSample
+                ? new[] { originalCandidate, sampleCandidate }
+                : new[] { originalCandidate };
+
+            foreach (var candidate in candidates)
             {
-                // The file may disappear between checking its attributes and opening it.
+                var attributes = TryGetPathAttributes(candidate);
+                if (attributes is null || (attributes.Value & FileAttributes.Directory) != 0)
+                    continue;
+
+                try
+                {
+                    if (new FileInfo(candidate).Length > 0 && HasValidImageHeader(candidate))
+                        return Result<string?>.Success(candidate);
+                }
+                catch (Exception exception) when (
+                    exception is FileNotFoundException or DirectoryNotFoundException)
+                {
+                    // The file may disappear between checking its attributes and opening it.
+                }
             }
-        }
 
-        var galleryDirectory = Path.Combine(item.DestinationDirectory, baseStem);
-        if (provider is IGalleryArchiveCompletionProvider archiveProvider)
-            return archiveProvider.IsArchiveDownloadComplete(item.Post, item.DestinationDirectory)
-                ? Result<string?>.Success(galleryDirectory) : Result<string?>.Success(null);
+            var galleryDirectory = Path.Combine(item.DestinationDirectory, baseStem);
+            if (provider is IGalleryArchiveCompletionProvider archiveProvider)
+                return archiveProvider.IsArchiveDownloadComplete(item.Post, item.DestinationDirectory)
+                    ? Result<string?>.Success(galleryDirectory) : Result<string?>.Success(null);
 
-        var galleryAttributes = TryGetPathAttributes(galleryDirectory);
-        return galleryAttributes is not null &&
-               (galleryAttributes.Value & FileAttributes.Directory) != 0
-            ? Result<string?>.Success(galleryDirectory)
-            : Result<string?>.Success(null);
+            var galleryAttributes = TryGetPathAttributes(galleryDirectory);
+            return galleryAttributes is not null &&
+                   (galleryAttributes.Value & FileAttributes.Directory) != 0
+                ? Result<string?>.Success(galleryDirectory)
+                : Result<string?>.Success(null);
         }
         catch (Exception exception) when (
             exception is IOException or UnauthorizedAccessException or System.Security.SecurityException)
