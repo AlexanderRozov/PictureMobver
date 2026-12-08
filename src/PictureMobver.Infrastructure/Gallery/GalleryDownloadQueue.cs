@@ -931,6 +931,14 @@ public sealed class GalleryDownloadQueue
         }
     }
 
+    private Task<OperationResult> PersistHashAsync(
+        string hash, string path, CancellationToken cancellationToken) =>
+        _persistence.PersistHashAsync(hash, path, cancellationToken);
+
+    private Task<OperationResult> PersistItemAsync(
+        GalleryDownloadQueueItem item, CancellationToken cancellationToken) =>
+        _persistence.PersistItemAsync(item, cancellationToken);
+
     private static async Task<Result<T>> ExecuteStorageResultAsync<T>(
         Func<Task<T>> operation,
         string errorCode)
