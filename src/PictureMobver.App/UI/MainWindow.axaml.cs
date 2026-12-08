@@ -81,6 +81,7 @@ public sealed partial class MainWindow : Window
     private int _galleryPage = 1;
     private bool _galleryHasMore;
     private bool _gallerySearchInProgress;
+    private readonly AsyncPauseGate _galleryLoadingPauseGate = new();
     private bool _galleryDownloadRunning { get => _galleryQueueViewModel.IsProcessing; set => _galleryQueueViewModel.SetProcessing(value); }
     private bool _isApplyingQueueOrder;
     private readonly List<string> _gallerySelectedTags = [];
@@ -167,6 +168,7 @@ public sealed partial class MainWindow : Window
         };
         GalleryResultsList.DoubleTapped += async (_, _) => await OpenGalleryImageViewerAsync();
         GallerySearchButton.Click += async (_, _) => await SearchGalleryAsync(true);
+        GalleryLoadingPauseButton.Click += (_, _) => ToggleGalleryLoadingPause();
         GalleryAddTagButton.Click += (_, _) => AddGalleryTag(GalleryTagInput.Text);
         GalleryTagInput.KeyDown += (_, e) =>
         {
