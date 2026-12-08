@@ -1,0 +1,108 @@
+# Gallery Viewer Architecture Refactoring Plan
+
+Branch: `feature/gallery-viewer-architecture`
+Baseline: `main` at `c7ef764c530c7685be6c66381f3523d20936a36f`
+Scope: C# only. Do not modify `main` directly or the Rust repository.
+
+This is the active implementation plan. Work is incremental and follows the six stages below in order. Preserve existing provider behavior and the E-Hentai fixes already present in the baseline.
+
+## Goals
+
+- Move navigation and application decisions out of Avalonia windows.
+- Make provider capabilities explicit and compiler-enforced.
+- Separate deterministic HTML parsing from HTTP, throttling, caching and persistence.
+- Introduce testable ViewModels and keep windows focused on presentation.
+- Centralize object construction and keep Release Native AOT compatibility.
+- Verify every provider through one shared contract suite.
+
+## Baseline audit
+
+- `GalleryViewerNavigator` already exists in `PictureMobver.Application` and is used by `GalleryImageViewerWindow`.
+- The navigator has no dedicated Application test project or focused unit tests yet. Stage 1 therefore starts by adding those tests and tightening the navigation contract only where tests expose a real defect.
+- `GalleryImageViewerWindow` still owns Avalonia controls, loading, provider lookup, media cache, save/convert, animation and sequential-download orchestration.
+- `IGallerySourceProvider` still has a default `Capabilities` implementation and default viewer methods. `IGallerySingleImageProvider` is a separate optional capability; indexed viewer support is represented separately.
+- `DesktopComposition` exists, but construction and service access are not yet consistently routed through it.
+- `EHentaiGalleryProvider` remains a large combined HTTP/parser/cache/download implementation. Other providers have similar, smaller concentrations of responsibilities.
+
+## Ordered implementation plan
+
+| Stage | Scope | Status |
+|---|---|---|
+| 1 | Pure `GalleryViewerNavigator` and navigation tests | [~] Navigator exists and is already called by the window; dedicated unit tests and boundary verification are being added |
+| 2 | Explicit `IViewerMediaProvider` capability | [ ] Replace default viewer methods with explicit interface support; migrate every provider and caller |
+| 3 | Provider HTML parsers | [ ] Extract pure `EHentaiHtmlParser` first, then Wallhaven/Gelbooru/Danbooru and remaining providers |
+| 4 | `GalleryViewerViewModel` | [ ] Move current post/index/status and next/previous commands out of the window; then queue and Download All ViewModels |
+| 5 | Single composition root | [ ] Route window dependencies through `DesktopComposition`; validate Release Native AOT without reflection-based registration |
+| 6 | Provider contract tests | [ ] Shared parameterized tests for search, media count and indexed media reads for all applicable providers |
+
+## Stage 1 — GalleryViewerNavigator
+
+- [x] Navigator state and step planning live in the Application layer, without Avalonia dependencies.
+- [x] Add a dedicated `PictureMobver.Application.Tests` project and include it in the solution.
+- [x] Cover single-image and multi-image galleries, previous/next transitions, unknown media counts, end-of-gallery probing, prefetch position and boundary behavior.
+- [ ] Run the focused Application tests and the full solution test suite.
+- [ ] Keep `GalleryImageViewerWindow` as an adapter over navigator decisions; do not move unrelated loading/rendering code in this stage.
+
+**Exit criteria:** navigation behavior is verified without constructing Avalonia controls; the single-image and unknown-count cases cannot accidentally skip or invent a gallery transition.
+
+## Stage 2 — IViewerMediaProvider
+
+- [ ] Introduce the explicit indexed-viewer provider contract in Core.
+- [ ] Remove default interface methods used to imply viewer support; avoid parallel capability flags for the same feature.
+- [ ] Each provider explicitly implements the interface or is intentionally treated as single-image.
+- [ ] Migrate viewer services/callers to interface checks and add tests for supported/unsupported providers.
+- [ ] Preserve archive download and single-image download contracts; they are distinct capabilities.
+
+**Exit criteria:** compiler-visible provider support, no hidden fallback behavior, no regression in existing provider URLs or archive downloads.
+
+## Stage 3 — Parsers separate from providers
+
+- [ ] Extract `EHentaiHtmlParser` into pure functions with no HttpClient, cache, throttle or file-system dependencies.
+- [ ] Add fixture-based tests from saved HTML fragments, including pagination, viewer token URLs, original media URL and malformed markup.
+- [ ] Extract parsers for Wallhaven, Gelbooru and Danbooru next, then other providers where parsing is mixed into transport.
+- [ ] Keep parsing changes behavior-preserving; do not combine parser extraction with URL policy changes.
+
+**Exit criteria:** parser tests run offline and do not instantiate provider HTTP clients.
+
+## Stage 4 — ViewModels
+
+- [ ] Add `GalleryViewerViewModel` for current post, media index, status, loading state and previous/next commands.
+- [ ] Move orchestration out of `GalleryImageViewerWindow`; window binds to ViewModel and owns only Avalonia presentation/lifecycle.
+- [ ] Add App/Application-level tests for ViewModel commands and async state transitions.
+- [ ] Then extract queue and Download All state into their own ViewModels in separate incremental changes.
+
+**Exit criteria:** no provider lookup or application navigation policy remains in the viewer window; ViewModel tests cover transitions without UI.
+
+## Stage 5 — Composition root
+
+- [ ] Make `DesktopComposition` the single construction point for application services, providers, caches and file services.
+- [ ] Remove direct service construction from windows and code-behind.
+- [ ] Prefer explicit/manual registrations compatible with Native AOT; use DI only after verifying source generation or trimming safety.
+- [ ] Verify Debug build, Release build and Native AOT publish.
+
+**Exit criteria:** windows receive dependencies through constructors/factories; no reflection-dependent runtime discovery is required.
+
+## Stage 6 — Provider contract tests
+
+- [ ] Define a reusable contract test suite for search, count, indexed read, unsupported capability and cancellation.
+- [ ] Parameterize applicable providers with deterministic fake HTTP handlers/fixtures.
+- [ ] Cover E-Hentai multi-page indexed reading and single-image providers separately where contracts differ.
+- [ ] Keep live network smoke tests opt-in; CI tests must be deterministic and offline.
+
+**Exit criteria:** every provider has an explicit contract-test classification and the shared suite passes for all providers that support each capability.
+
+## Working rules
+
+1. Work in the listed order. Do not start the next stage while the current stage has known failing tests or unresolved behavior.
+2. One logical change per commit; update this document in the same commit.
+3. Preserve E-Hentai fixes from the `main` baseline. Do not rewrite its working behavior while extracting boundaries.
+4. Do not modify Rust or push changes to `main`.
+5. Before every branch update, fetch the current branch HEAD and use an expected-SHA lease; never force-push.
+6. Run focused tests after each stage and full tests/build at stage boundaries. Clearly record checks that could not be run.
+7. No broad refactor or mass file splitting without a specific test-backed reason.
+
+## Progress log
+
+| Date | Change | Commit / verification |
+|---|---|---|
+| 2026-12-08 | Created this plan and a dedicated Application test project for the existing navigator | In progress |

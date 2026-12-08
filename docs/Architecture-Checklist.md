@@ -1,4 +1,6 @@
-# Architecture Hardening Checklist
+# Architecture Hardening Checklist (Historical)
+
+> Historical checklist from the previous architecture-hardening effort. The active plan for this branch is [Gallery Viewer Architecture Refactoring Plan](Gallery-Viewer-Architecture-Plan.md). Do not use the old seven-stage checklist as the execution order for the current work.
 
 Branch: `feature/architecture-hardening`
 Baseline: `feature/reliable-download-pipeline` at `d582549fa5ea2a39a6eb5413be0fec2728009d15`

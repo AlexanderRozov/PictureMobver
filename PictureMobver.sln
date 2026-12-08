@@ -14,6 +14,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "PictureMobver.Application",
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "PictureMobver.Infrastructure.Tests", "tests\PictureMobver.Infrastructure.Tests\PictureMobver.Infrastructure.Tests.csproj", "{F7FCDA8B-98EC-40D2-CF6F-9D9120742A06}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "PictureMobver.Application.Tests", "tests\PictureMobver.Application.Tests\PictureMobver.Application.Tests.csproj", "{8A8D4C2B-1F63-4C90-9A7E-2B4F6D8C1A35}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -44,6 +46,10 @@ Global
 		{F7FCDA8B-98EC-40D2-CF6F-9D9120742A06}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{F7FCDA8B-98EC-40D2-CF6F-9D9120742A06}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{F7FCDA8B-98EC-40D2-CF6F-9D9120742A06}.Release|Any CPU.Build.0 = Release|Any CPU
+		{8A8D4C2B-1F63-4C90-9A7E-2B4F6D8C1A35}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{8A8D4C2B-1F63-4C90-9A7E-2B4F6D8C1A35}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{8A8D4C2B-1F63-4C90-9A7E-2B4F6D8C1A35}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{8A8D4C2B-1F63-4C90-9A7E-2B4F6D8C1A35}.Release|Any CPU.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
