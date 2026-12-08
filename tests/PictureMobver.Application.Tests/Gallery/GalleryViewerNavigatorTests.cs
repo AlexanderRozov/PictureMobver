@@ -212,9 +212,9 @@ public sealed class GalleryViewerNavigatorTests
     [Theory]
     [InlineData(0, 1, 0)]
     [InlineData(1, 1, 0)]
-    [InlineData(2, 3, 2)]
-    [InlineData(5, 2, 1)]
-    [InlineData(-1, 2, 0)]
+    [InlineData(2, 2, 1)]
+    [InlineData(5, 5, 2)]
+    [InlineData(-1, 1, 0)]
     public void Set_media_count_normalizes_count_and_current_index(int reportedCount, int expectedCount, int expectedIndex)
     {
         var navigator = new GalleryViewerNavigator

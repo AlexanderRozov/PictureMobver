@@ -31,7 +31,7 @@ internal static class EHentaiHtmlParser
         RegexOptions.IgnoreCase);
 
     private static readonly Regex GalleryTitle = new(
-        @"<[^>]*class=[""'][^""']*\bglink\b[^""']*[""'][^>]*>(?<title>.*?)</[^>]+>", IgnoreCaseSingleLine);
+        @"<div\b[^>]*class=[""'][^""']*\bglink\b[^""']*[""'][^>]*>(?<title>.*?)</div>", IgnoreCaseSingleLine);
 
     private static readonly Regex ImgTag = new(@"<img\b[^>]*>", IgnoreCaseSingleLine);
     private static readonly Regex AnyTag = new(@"<.*?>", RegexOptions.Compiled);
