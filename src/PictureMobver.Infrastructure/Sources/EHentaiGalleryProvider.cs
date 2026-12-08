@@ -461,7 +461,9 @@ public sealed class EHentaiGalleryProvider(HttpClient? client = null)
                    cache.NextGalleryPageUrl is { } nextUrl)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                if (!cache.VisitedGalleryPageUrls.Add(nextUrl))
+                // Do not mark a page as visited until its request and parsing succeed.
+                // A transient HTTP failure must leave the cursor retryable, as in the Rust provider.
+                if (cache.VisitedGalleryPageUrls.Contains(nextUrl))
                 {
                     Trace("viewer.gallery_page.repeated_cursor", new
                     {
@@ -478,13 +480,14 @@ public sealed class EHentaiGalleryProvider(HttpClient? client = null)
                 var html = await GetEHtmlAsync(nextUrl, cancellationToken);
                 var previousCount = cache.ImagePageUrls.Count;
                 AppendViewerImagePages(cache, html);
+                var next = GetNextGalleryPageUrl(html);
+                cache.VisitedGalleryPageUrls.Add(nextUrl);
                 Trace("viewer.gallery_page.parsed", new
                 {
                     galleryId = post.Id, url = nextUrl,
                     addedImagePages = cache.ImagePageUrls.Count - previousCount,
                     totalImagePages = cache.ImagePageUrls.Count
                 });
-                var next = GetNextGalleryPageUrl(html);
                 cache.NextGalleryPageUrl = next;
                 if (next is null) cache.IsComplete = true;
                 if (cache.ExpectedCount.HasValue &&

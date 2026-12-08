@@ -160,3 +160,4 @@ Audit evidence: project files, Core abstractions, `FileSortService.cs`, `ImageCa
 | 2026-12-08 | Moved file sorting behind `IFileSortService`, moved implementation/tests to Infrastructure, removed unused Core filesystem scanner | `a10e31b7b2fcbbfa5ea90f5b27d66dc5d136fdc6` |
 | 2026-12-08 | Created architecture-hardening branch and initial checklist | `6bbc4b980d054bb45481d4c451dbebc7082cb8f9` |
 | 2026-12-08 | Audited Core contracts and added Application Result primitives with focused tests | `67d0f2c18862f413d98f8c1360e8badff27bc08c` |
+| 2026-12-08 | E-Hentai indexed viewer now marks pagination cursors visited only after successful fetch and parsing; added transient-page retry regression test | pending |
