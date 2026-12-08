@@ -113,6 +113,7 @@ public sealed class DesktopComposition : IDisposable
             new SkiaImagePreviewProvider(sourceProvider, maxConcurrentDecodes: 2));
         var queue = new GalleryDownloadQueue();
         var outcomeJournal = new GalleryDownloadOutcomeJournal();
+        var duplicateRepository = new SqliteDuplicateIndexRepository();
         return new DesktopComposition(
             registry,
             rule34,
@@ -123,7 +124,7 @@ public sealed class DesktopComposition : IDisposable
             sourceProvider,
             catalog,
             previewProvider,
-            new SqliteDuplicateIndexRepository(),
+            duplicateRepository,
             queue,
             outcomeJournal,
             new AtomicMediaFileStore(),
