@@ -350,8 +350,12 @@ public sealed class EHentaiGalleryProvider(HttpClient? client = null)
     {
         string[] patterns =
         [
-            @"\bof\s+(?<count>[0-9][0-9,]*)\s+pages?\b",
-            @">\s*(?<count>[0-9][0-9,]*)\s+pages?\s*<"
+            // Gallery metadata row: <td class="gdt2">1,118 pages</td>.
+            // This is the same strong signal the Rust provider uses.
+            @">\s*(?<count>[0-9][0-9,]*)\s+pages?\s*<",
+            // Thumbnail summary: <p class="gpc">Showing 1 - 400 of 1,118 images</p>.
+            // Real gallery pages say "images", not "pages".
+            @"\bof\s+(?<count>[0-9][0-9,]*)\s+(?:images?|pages?)\b"
         ];
 
         foreach (var pattern in patterns)
@@ -389,7 +393,20 @@ public sealed class EHentaiGalleryProvider(HttpClient? client = null)
     {
         Trace("viewer.media_count.begin", new { galleryId = post.Id, galleryUrl = post.FileUrl });
         var cache = await EnsureViewerGalleryCacheAsync(post, 0, cancellationToken);
+        // The metadata total ("Length: N pages" / "Showing … of N images") is the
+        // authority even when only the first listing page is loaded. Falling back to
+        // the discovered count here would under-report a large gallery (and make the
+        // viewer leave it early) whenever a pager markup variant is not recognized.
         var result = cache.ExpectedCount ?? (cache.IsComplete ? cache.ImagePageUrls.Count : null);
+        if (result is null && !cache.IsComplete)
+        {
+            // No total was exposed by the gallery page. Walk the remaining listing
+            // pages so the viewer gets a definite count instead of treating an
+            // unknown count as a one-image gallery (which jumps to the next post).
+            cache = await EnsureViewerGalleryCacheAsync(post, int.MaxValue, cancellationToken);
+            result = cache.ExpectedCount ?? (cache.IsComplete ? cache.ImagePageUrls.Count : null);
+        }
+
         Trace("viewer.media_count.complete", new
         {
             galleryId = post.Id, result,
@@ -439,7 +456,7 @@ public sealed class EHentaiGalleryProvider(HttpClient? client = null)
                 };
                 cache.VisitedGalleryPageUrls.Add(galleryUrl);
                 AppendViewerImagePages(cache, html);
-                cache.NextGalleryPageUrl = GetNextGalleryPageUrl(html);
+                cache.NextGalleryPageUrl = GetNextGalleryPageUrl(html, galleryUrl);
                 // Publish only a fully parsed initial page. A malformed response must not
                 // leave a half-initialized cache that turns the next attempt into a false loop.
                 _viewerGalleryCache[key] = cache;
@@ -482,7 +499,7 @@ public sealed class EHentaiGalleryProvider(HttpClient? client = null)
                 var html = await GetEHtmlAsync(nextUrl, cancellationToken);
                 var previousCount = cache.ImagePageUrls.Count;
                 AppendViewerImagePages(cache, html);
-                var next = GetNextGalleryPageUrl(html);
+                var next = GetNextGalleryPageUrl(html, nextUrl);
                 cache.VisitedGalleryPageUrls.Add(nextUrl);
                 Trace("viewer.gallery_page.parsed", new
                 {
@@ -515,15 +532,34 @@ public sealed class EHentaiGalleryProvider(HttpClient? client = null)
         }
     }
 
-    private string? GetNextGalleryPageUrl(string html)
+    private string? GetNextGalleryPageUrl(string html, string? currentPageUrl = null)
     {
+        // Search results and some legacy gallery layouts expose an explicit "Next"
+        // cursor with id="unext".
         var match = System.Text.RegularExpressions.Regex.Match(
             html, @"<a\b(?=[^>]*\bid\s*=\s*[""']unext[""'])(?=[^>]*\bhref\s*=\s*[""'](?<url>[^""']+)[""'])[^>]*>",
             System.Text.RegularExpressions.RegexOptions.IgnoreCase |
             System.Text.RegularExpressions.RegexOptions.Singleline);
-        return match.Success
-            ? ResolveSitePage(System.Net.WebUtility.HtmlDecode(match.Groups["url"].Value)).AbsoluteUri
-            : null;
+        if (!match.Success)
+        {
+            // Real gallery thumbnail listings paginate with a numeric pager
+            // (<table class="ptt">) whose right-arrow anchor is the next page.
+            // That pager has no id="unext"; on the last page the arrow is plain text.
+            match = System.Text.RegularExpressions.Regex.Match(
+                html, @"<a\b(?=[^>]*\bhref\s*=\s*[""'](?<url>[^""']+[?&]p=[0-9]+[^""']*)[""'])[^>]*>\s*(?:&gt;|>)\s*</a>",
+                System.Text.RegularExpressions.RegexOptions.IgnoreCase |
+                System.Text.RegularExpressions.RegexOptions.Singleline);
+        }
+
+        if (!match.Success)
+            return null;
+
+        var rawUrl = System.Net.WebUtility.HtmlDecode(match.Groups["url"].Value);
+        // A pager href may be relative ("?p=1"); resolve it against the page that
+        // contained it, not the site root, or pagination would jump to the search page.
+        if (currentPageUrl is not null)
+            rawUrl = new Uri(new Uri(currentPageUrl, UriKind.Absolute), rawUrl).AbsoluteUri;
+        return ResolveSitePage(rawUrl).AbsoluteUri;
     }
 
     /// <summary>Opens an E-Hentai image page (/s/...) and returns the URL of the full image on it.</summary>
@@ -806,7 +842,7 @@ public sealed class EHentaiGalleryProvider(HttpClient? client = null)
             if (expectedCount.HasValue && imageIndex >= expectedCount.Value)
                 break;
 
-            var nextUrl = GetNextGalleryPageUrl(pageHtml);
+            var nextUrl = GetNextGalleryPageUrl(pageHtml, galleryUrl);
             if (nextUrl is null) break;
             if (seenGalleryPages.Contains(nextUrl))
                 throw new InvalidDataException("E-Hentai gallery pagination loop detected.");

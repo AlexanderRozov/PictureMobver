@@ -49,6 +49,8 @@ public sealed class GalleryImageViewerWindow : Window
     private int _index;
     private int _currentMediaIndex;
     private int _currentMediaCount = 1;
+    private bool _currentMediaCountKnown = true;
+    private bool _lastLoadOutOfRange;
     private double _fitScale = 1;
     private readonly string? _destinationDirectory;
     private LoadedMedia? _loadedMedia;
@@ -232,23 +234,67 @@ public sealed class GalleryImageViewerWindow : Window
     private async Task NavigateAsync(int delta)
     {
         if (_sequentialMode) return;
-        if (delta > 0 && _currentMediaIndex + 1 < _currentMediaCount)
-            _currentMediaIndex++;
-        else if (delta < 0 && _currentMediaIndex > 0)
-            _currentMediaIndex--;
-        else
+
+        if (delta > 0)
         {
-            var next = _index + delta;
-            if (next < 0 || next >= _posts.Count) return;
-            _index = next;
-            _currentMediaIndex = 0;
+            // Stay inside the gallery while the provider reports another media
+            // index. When the total is unknown (or larger than the real gallery),
+            // probe the next index and only leave once the provider confirms that
+            // it does not exist.
+            var canAdvanceMedia = !_currentMediaCountKnown ||
+                                  _currentMediaIndex + 1 < _currentMediaCount;
+            if (!canAdvanceMedia)
+            {
+                await MoveToGalleryAsync(1);
+                return;
+            }
+
+            var previousMediaIndex = _currentMediaIndex;
+            _currentMediaIndex++;
+            if (await LoadCurrentAsync()) return;
+
+            if (_lastLoadOutOfRange)
+            {
+                // This media index does not exist. Clamp the advertised total so
+                // next/previous stop offering it, then advance to the next post.
+                _currentMediaCount = Math.Max(1, previousMediaIndex + 1);
+                _currentMediaCountKnown = true;
+                _currentMediaIndex = previousMediaIndex;
+                if (!await MoveToGalleryAsync(1))
+                    await LoadCurrentAsync();
+                return;
+            }
+
+            // A transient failure must not silently skip the media we were viewing.
+            _currentMediaIndex = previousMediaIndex;
+            await LoadCurrentAsync();
+            return;
         }
+
+        if (_currentMediaIndex > 0)
+        {
+            _currentMediaIndex--;
+            await LoadCurrentAsync();
+            return;
+        }
+
+        await MoveToGalleryAsync(-1);
+    }
+
+    private async Task<bool> MoveToGalleryAsync(int delta)
+    {
+        var next = _index + delta;
+        if (next < 0 || next >= _posts.Count) return false;
+        _index = next;
+        _currentMediaIndex = 0;
         await LoadCurrentAsync();
+        return true;
     }
 
     private async Task<bool> LoadCurrentAsync()
     {
         if (_posts.Count == 0) return false;
+        _lastLoadOutOfRange = false;
         _prefetchCancellation?.Cancel();
         try { await _prefetchTask; }
         catch (OperationCanceledException) { }
@@ -293,6 +339,7 @@ public sealed class GalleryImageViewerWindow : Window
         {
             var mediaCount = await provider.GetViewerMediaCountAsync(post, token);
             _currentMediaCount = Math.Max(1, mediaCount ?? 1);
+            _currentMediaCountKnown = mediaCount.HasValue;
             _currentMediaIndex = Math.Clamp(_currentMediaIndex, 0, _currentMediaCount - 1);
             _title.Text = $"{post.SourceId} · #{post.Id}" +
                 (_currentMediaCount > 1 ? $" · image {_currentMediaIndex + 1}/{_currentMediaCount}" : string.Empty) +
@@ -469,12 +516,14 @@ public sealed class GalleryImageViewerWindow : Window
         }
         catch (OperationCanceledException)
         {
+            _lastLoadOutOfRange = false;
             if (stagedMedia is not null && _loadedMedia is null)
                 await _mediaFileStore.DeleteStagedAsync(stagedMedia.Path);
             return false;
         }
         catch (Exception ex)
         {
+            _lastLoadOutOfRange = IsViewerOutOfRange(ex);
             if (stagedMedia is not null && _loadedMedia is null)
                 await _mediaFileStore.DeleteStagedAsync(stagedMedia.Path);
             if (token.IsCancellationRequested)
@@ -517,7 +566,9 @@ public sealed class GalleryImageViewerWindow : Window
         {
             var nextPostIndex = _index;
             var nextMediaIndex = _currentMediaIndex + 1;
-            if (nextMediaIndex >= _currentMediaCount)
+            // Only roll over to the next post when the total is known. An unknown
+            // total may still have media at this index, so probe it instead.
+            if (_currentMediaCountKnown && nextMediaIndex >= _currentMediaCount)
             {
                 nextPostIndex++;
                 nextMediaIndex = 0;
@@ -530,7 +581,8 @@ public sealed class GalleryImageViewerWindow : Window
 
             var provider = _providers.GetRequired(post.SourceId);
             var mediaCount = await provider.GetViewerMediaCountAsync(post, cancellationToken);
-            if (nextMediaIndex >= Math.Max(1, mediaCount ?? 1)) return;
+            // A known total bounds the prefetch; an unknown total means "try it".
+            if (mediaCount.HasValue && nextMediaIndex >= Math.Max(1, mediaCount.Value)) return;
             if (_viewerMediaCache.TryGet(cacheKey, out _)) return;
 
             var isLocal = false;
@@ -591,6 +643,11 @@ public sealed class GalleryImageViewerWindow : Window
         }
         return error is IOException or TimeoutException;
     }
+
+    private static bool IsViewerOutOfRange(Exception error) =>
+        error is ArgumentOutOfRangeException ||
+        (error is InvalidDataException &&
+         error.Message.Contains("no image at index", StringComparison.OrdinalIgnoreCase));
 
     private void StartAnimation()
     {
@@ -879,6 +936,7 @@ public sealed class GalleryImageViewerWindow : Window
                 }
 
                 _currentMediaCount = mediaCount;
+                _currentMediaCountKnown = true;
                 for (var mediaIndex = _currentMediaIndex; mediaIndex < mediaCount; mediaIndex++)
                 {
                     if (!_sequentialMode || _sequentialPaused) break;
@@ -996,6 +1054,8 @@ public sealed class GalleryImageViewerWindow : Window
         _previousButton.IsEnabled = !_sequentialMode &&
             (_currentMediaIndex > 0 || _index > 0);
         _nextButton.IsEnabled = !_sequentialMode &&
-            (_currentMediaIndex + 1 < _currentMediaCount || _index < _posts.Count - 1);
+            (!_currentMediaCountKnown ||
+             _currentMediaIndex + 1 < _currentMediaCount ||
+             _index < _posts.Count - 1);
     }
 }
