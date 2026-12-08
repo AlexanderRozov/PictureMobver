@@ -367,6 +367,61 @@ public sealed class EHentaiGalleryProviderTests
     }
 
     [Fact]
+    public async Task Viewer_retries_gallery_initialization_after_malformed_page_response()
+    {
+        var galleryAttempts = 0;
+        var requestedImageHost = string.Empty;
+        using var client = new HttpClient(new EHentaiTestHttpMessageHandler(request =>
+        {
+            var uri = request.RequestUri!;
+            if (uri.Host == "e-hentai.org")
+            {
+                if (uri.AbsolutePath.StartsWith("/s/", StringComparison.Ordinal))
+                {
+                    return new HttpResponseMessage(HttpStatusCode.OK)
+                    {
+                        Content = new StringContent(
+                            "<html><img id='img' src='https://cdn.example.test/page-1.jpg'></html>",
+                            Encoding.UTF8,
+                            "text/html")
+                    };
+                }
+
+                galleryAttempts++;
+                var html = galleryAttempts == 1
+                    ? "<div>1 pages</div><a href='https://unexpected.example.test/s/token/9006-1'>1</a>"
+                    : "<div>1 pages</div><a href='/s/token/9006-1'>1</a>";
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent(html, Encoding.UTF8, "text/html")
+                };
+            }
+
+            requestedImageHost = uri.Host;
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new ByteArrayContent([0xFF, 0xD8, 0xFF])
+                {
+                    Headers = { ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("image/jpeg") }
+                }
+            };
+        }));
+        using var provider = new EHentaiGalleryProvider(client);
+        var post = new GalleryPost("e-hentai", 9006,
+            "https://e-hentai.org/g/9006/token/",
+            "https://e-hentai.org/g/9006/token/", [], null, null, null, null, ".html");
+
+        await Assert.ThrowsAsync<InvalidDataException>(
+            () => provider.OpenViewerReadAsync(post, 0));
+
+        await using var image = await provider.OpenViewerReadAsync(post, 0);
+
+        Assert.Equal(2, galleryAttempts);
+        Assert.Equal("cdn.example.test", requestedImageHost);
+        Assert.True(image.CanRead);
+    }
+
+    [Fact]
     public async Task Viewer_retries_gallery_page_after_transient_http_failure()
     {
         var pageTwoAttempts = 0;

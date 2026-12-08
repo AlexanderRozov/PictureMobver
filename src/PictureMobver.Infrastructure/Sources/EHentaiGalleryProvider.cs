@@ -438,9 +438,11 @@ public sealed class EHentaiGalleryProvider(HttpClient? client = null)
                     ExpectedCount = expectedCount
                 };
                 cache.VisitedGalleryPageUrls.Add(galleryUrl);
-                _viewerGalleryCache[key] = cache;
                 AppendViewerImagePages(cache, html);
                 cache.NextGalleryPageUrl = GetNextGalleryPageUrl(html);
+                // Publish only a fully parsed initial page. A malformed response must not
+                // leave a half-initialized cache that turns the next attempt into a false loop.
+                _viewerGalleryCache[key] = cache;
                 Trace("viewer.gallery_cache.initialized", new
                 {
                     galleryId = post.Id, expectedCount = cache.ExpectedCount,
