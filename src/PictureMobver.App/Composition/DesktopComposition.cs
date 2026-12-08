@@ -42,6 +42,7 @@ public sealed class DesktopComposition : IDisposable
         SqliteMediaLibraryRepository mediaLibraryRepository,
         MediaAssetRegistrar mediaAssetRegistrar,
         SqliteTagRepository tagRepository,
+        SqliteMediaSearchRepository mediaSearchRepository,
         GalleryDownloadQueue galleryQueue,
         GalleryDownloadOutcomeJournal galleryOutcomeJournal,
         IMediaFileStore mediaFileStore,
@@ -63,6 +64,7 @@ public sealed class DesktopComposition : IDisposable
         MediaLibraryRepository = mediaLibraryRepository;
         MediaAssetRegistrar = mediaAssetRegistrar;
         TagRepository = tagRepository;
+        MediaSearchRepository = mediaSearchRepository;
         GalleryQueue = galleryQueue;
         GalleryOutcomeJournal = galleryOutcomeJournal;
         MediaFileStore = mediaFileStore;
@@ -86,6 +88,7 @@ public sealed class DesktopComposition : IDisposable
     public SqliteMediaLibraryRepository MediaLibraryRepository { get; }
     public MediaAssetRegistrar MediaAssetRegistrar { get; }
     public SqliteTagRepository TagRepository { get; }
+    public SqliteMediaSearchRepository MediaSearchRepository { get; }
     public GalleryDownloadQueue GalleryQueue { get; }
     public GalleryDownloadOutcomeJournal GalleryOutcomeJournal { get; }
     public IMediaFileStore MediaFileStore { get; }
@@ -144,6 +147,7 @@ public sealed class DesktopComposition : IDisposable
         var mediaLibraryRepository = new SqliteMediaLibraryRepository();
         var mediaAssetRegistrar = new MediaAssetRegistrar(mediaLibraryRepository);
         var tagRepository = new SqliteTagRepository();
+        var mediaSearchRepository = new SqliteMediaSearchRepository();
         return new DesktopComposition(
             registry,
             rule34,
@@ -159,6 +163,7 @@ public sealed class DesktopComposition : IDisposable
             mediaLibraryRepository,
             mediaAssetRegistrar,
             tagRepository,
+            mediaSearchRepository,
             queue,
             outcomeJournal,
             new AtomicMediaFileStore(),
