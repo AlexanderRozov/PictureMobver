@@ -109,7 +109,7 @@ A gallery result does not always contain a direct image URL. Keep these concepts
 - preview URL;
 - actual image bytes displayed by the full-size viewer.
 
-IGallerySourceProvider.OpenViewerReadAsync(post, cancellationToken) is the provider-owned resolution entry point. The default reads the direct media URL. Page-backed providers override it. E-Hentai resolves gallery page -> first /s/... image page -> actual image URL -> bounded stream. The viewer must not try to decode the gallery HTML as an image. Full-gallery archive/download and opening/saving one image are separate workflows.
+IGallerySourceProvider inherits the required IViewerMediaProvider contract. Every source must implement viewer-media count and indexed read; single-image sources report one item and accept only index zero, while page-backed sources resolve indices themselves. E-Hentai resolves gallery page -> /s/... image page -> actual image URL -> bounded stream. The viewer must not try to decode gallery HTML as an image. Full-gallery archive/download and opening/saving one image are separate workflows.
 
 Sequential loading must serialize: open current item -> await complete full-size bytes and decode -> display -> save the viewer's exact encoded bytes or convert them -> advance. Never advance because a thumbnail arrived or because a request was merely queued. Pause keeps the current item; Stop cancels the current request and prevents more advances. The sequential workflow must not consume or alter ordinary download slots.
 

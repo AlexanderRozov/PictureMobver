@@ -9,7 +9,7 @@ public sealed partial class MainWindow
 {
     private void OpenDuplicateFinderWindow()
     {
-        var window = new DuplicateFinderWindow();
+        var window = new DuplicateFinderWindow(_duplicateRepository, _desktopComposition.DuplicateScanner);
         window.Closed += async (_, _) => await RefreshDuplicateHighlightsAsync();
         window.Show(this);
     }

@@ -1,0 +1,17 @@
+{
+  "@attributes": { "count": "500" },
+  "post": [
+    {
+      "id": 321,
+      "file_url": "https://img.example.test/images/321.jpg",
+      "preview_url": "https://img.example.test/thumbnails/thumbnail_321.jpg",
+      "sample_url": "https://img.example.test/samples/321.jpg",
+      "tags": "blue_hair cat",
+      "width": 1920,
+      "height": 1080,
+      "file_size": 45678,
+      "rating": "safe",
+      "image": "321.jpg"
+    }
+  ]
+}

@@ -11,6 +11,7 @@ using PictureMobver.App.Configuration;
 using PictureMobver.App.Features.Retouch.Views;
 using PictureMobver.Application.Catalog;
 using PictureMobver.Application.Gallery;
+using PictureMobver.App.ViewModels;
 using PictureMobver.Application.Sources;
 using PictureMobver.Core;
 using PictureMobver.Core.Abstractions;
@@ -36,11 +37,11 @@ public sealed partial class MainWindow : Window
     private const int GallerySearchPageConcurrency = 4;
     private const int GallerySearchSafetyPageLimit = 2_500;
     private const int GalleryPreviewMaxAttempts = 3;
-    private readonly LocalFolderImageSourceProvider _sourceProvider = new();
+    private readonly LocalFolderImageSourceProvider _sourceProvider;
     private readonly StreamImageCatalog _catalog;
     private readonly IImagePreviewProvider _previewProvider;
     private readonly IFileSortService _sorter;
-    private readonly SqliteDuplicateIndexRepository _duplicateRepository = new();
+    private readonly SqliteDuplicateIndexRepository _duplicateRepository;
     private readonly ObservableCollection<ImageFile> _images = [];
     private readonly List<SortDestination> _destinations = [];
     private readonly List<Button> _destinationButtons = [];
@@ -57,13 +58,14 @@ public sealed partial class MainWindow : Window
     private bool _sortInProgress;
     private readonly XWebViewGalleryProvider _xProvider = new();
     private readonly DesktopComposition _desktopComposition;
-    private readonly GalleryProviderSettingsStore _providerSettingsStore = new();
+    private readonly GalleryProviderSettingsStore _providerSettingsStore;
     private bool _updatingUiScale;
     private readonly HashSet<string> _selectedGallerySourceIds = new(StringComparer.OrdinalIgnoreCase) { "danbooru" };
     private readonly GallerySourceProviderRegistry _galleryProviders;
-    private readonly GalleryDownloadQueue _galleryQueue = new();
-    private readonly GalleryDownloadOutcomeJournal _galleryOutcomeJournal = new();
-    private readonly IMediaFileStore _mediaFileStore = new AtomicMediaFileStore();
+    private readonly GalleryDownloadQueue _galleryQueue;
+    private readonly GalleryQueueViewModel _galleryQueueViewModel;
+    private readonly GalleryDownloadOutcomeJournal _galleryOutcomeJournal;
+    private readonly IMediaFileStore _mediaFileStore;
     private readonly ObservableCollection<GalleryPostPreview> _galleryPosts = [];
     private CancellationTokenSource? _galleryPreviewCancellation;
     private CancellationTokenSource? _galleryThumbnailsCancellation;
@@ -79,7 +81,7 @@ public sealed partial class MainWindow : Window
     private int _galleryPage = 1;
     private bool _galleryHasMore;
     private bool _gallerySearchInProgress;
-    private bool _galleryDownloadRunning;
+    private bool _galleryDownloadRunning { get => _galleryQueueViewModel.IsProcessing; set => _galleryQueueViewModel.SetProcessing(value); }
     private bool _isApplyingQueueOrder;
     private readonly List<string> _gallerySelectedTags = [];
     private readonly List<string> _galleryExcludedTags = [];
@@ -112,11 +114,21 @@ public sealed partial class MainWindow : Window
             e.Cancel = true;
             Hide();
         };
-        _catalog = new StreamImageCatalog(new ImageSourceProviderRegistry([_sourceProvider]));
-        var providerSettings = _providerSettingsStore.Load();
-        _desktopComposition = DesktopComposition.Create(_xProvider, providerSettings.PixivSessionId, providerSettings.ZerochanUserName);
+        _desktopComposition = DesktopComposition.Create(_xProvider);
+        _providerSettingsStore = _desktopComposition.ProviderSettingsStore;
+        _sourceProvider = _desktopComposition.SourceProvider;
+        _catalog = _desktopComposition.Catalog;
+        _previewProvider = _desktopComposition.PreviewProvider;
+        _duplicateRepository = _desktopComposition.DuplicateRepository;
+        _galleryQueue = _desktopComposition.GalleryQueue;
+        _galleryOutcomeJournal = _desktopComposition.GalleryOutcomeJournal;
+        _mediaFileStore = _desktopComposition.MediaFileStore;
+        _postDownloader = _desktopComposition.PostDownloader;
         _sorter = _desktopComposition.FileSortService;
         _galleryProviders = _desktopComposition.GalleryProviders;
+        _galleryQueueViewModel = new GalleryQueueViewModel(_galleryQueue);
+        _downloadAllViewModel = new DownloadAllViewModel(
+            ToggleDownloadAllAsync, PauseDownloadAll, StopDownloadAll);
         var sourceOptions = _galleryProviders.Providers
             .Select(provider => new GallerySourceOption(provider.SourceId, provider.DisplayName))
             .OrderBy(option => option.Name, StringComparer.OrdinalIgnoreCase)
@@ -144,7 +156,6 @@ public sealed partial class MainWindow : Window
             };
             GallerySourceSelectors.Children.Add(sourceCheckBox);
         }
-        _previewProvider = new CachedImagePreviewProvider(new SkiaImagePreviewProvider(_sourceProvider, maxConcurrentDecodes: 2));
         ImageList.ItemsSource = _images;
         GalleryResultsList.ItemsSource = _galleryPosts;
         GalleryResultsList.AttachedToVisualTree += (_, _) =>
@@ -205,10 +216,10 @@ public sealed partial class MainWindow : Window
         SettingsButton2.Click += async (_, _) => await ShowGallerySettingsAsync();
         GalleryDownloadCurrentButton.Click += async (_, _) => await EnqueueSelectedGalleryPostAsync();
         GalleryDownloadAllButton.Click += async (_, _) => await EnqueueGalleryResultsAsync();
-        GalleryDownloadAllPagesButton.Click += async (_, _) => await ToggleDownloadAllAsync();
+        GalleryDownloadAllPagesButton.Click += async (_, _) => await _downloadAllViewModel.ToggleCommand.ExecuteAsync();
         GallerySequentialButton.Click += async (_, _) => await StartSequentialGalleryLoadingAsync();
         GallerySequentialStopButton.Click += (_, _) => StopSequentialGalleryLoadingFromPanel();
-        GalleryDownloadAllStopButton.Click += (_, _) => StopDownloadAll();
+        GalleryDownloadAllStopButton.Click += async (_, _) => await _downloadAllViewModel.StopCommand.ExecuteAsync();
         GalleryQueuePauseButton.Click += (_, _) => PauseGalleryDownloads();
         GalleryQueueResumeButton.Click += async (_, _) => await ResumeGalleryDownloadsAsync();
         GalleryQueueOrderComboBox.SelectionChanged += async (_, _) => await ChangeGalleryQueueOrderAsync();
@@ -775,6 +786,8 @@ public sealed partial class MainWindow : Window
 
     protected override void OnClosed(EventArgs e)
     {
+        // Stop the viewer before disposing the provider instances it may still be cancelling/awaiting.
+        _sequentialGalleryViewer?.Close();
         _scanCancellation?.Cancel();
         _scanCancellation?.Dispose();
         _previewCancellation?.Cancel();

@@ -60,7 +60,7 @@ public sealed partial class MainWindow
                 if (pendingPosts.Count > 0 && !string.IsNullOrWhiteSpace(_galleryDestination))
                 {
                     XCollectionDiagnostics.Log($"QUEUE_ENQUEUE_START images={pendingPosts.Count} destination={_galleryDestination}");
-                    queued = await _galleryQueue.EnqueueAsync(pendingPosts, _galleryDestination);
+                    queued = await _galleryQueueViewModel.EnqueueAsync(pendingPosts, _galleryDestination);
                     XCollectionDiagnostics.Log($"QUEUE_ENQUEUE_DONE queued={queued}");
                     XBrowserStatusLabel.Text = $"Batch found {pendingPosts.Count:N0} image(s) · {queued:N0} newly queued · downloading before next batch.";
                     await ProcessXBatchDownloadsAsync();
@@ -119,7 +119,7 @@ public sealed partial class MainWindow
             await _galleryQueueInitialization;
             var pending = _xProvider.DrainPendingDownloadPosts();
             XCollectionDiagnostics.Log($"DESTINATION_PENDING_DRAINED images={pending.Count} destination={_galleryDestination}");
-            var queued = await _galleryQueue.EnqueueAsync(pending, _galleryDestination);
+            var queued = await _galleryQueueViewModel.EnqueueAsync(pending, _galleryDestination);
             XCollectionDiagnostics.Log($"DESTINATION_QUEUE_ENQUEUE_DONE queued={queued}");
             if (pending.Count > 0)
                 await ProcessXBatchDownloadsAsync();
@@ -137,7 +137,7 @@ public sealed partial class MainWindow
 
     private void RefreshXCaptureStats()
     {
-        var counts = _galleryQueue.GetStatusCounts("x");
+        var counts = _galleryQueueViewModel.GetStatusCounts("x");
         var total = counts.Pending + counts.Downloading + counts.Completed + counts.Failed + counts.Unavailable;
         XCaptureStatsLabel.Text = $"Posts: {_xProvider.CapturedPostCount:N0} · Posts with images: {_xProvider.PostsWithImagesCount:N0} · Images: {_xProvider.CapturedImageCount:N0} · Queue: {total:N0} · Pending: {counts.Pending:N0} · Downloading: {counts.Downloading:N0} · Downloaded: {counts.Completed:N0} · Failed: {counts.Failed:N0} · Unavailable: {counts.Unavailable:N0}";
     }
@@ -148,14 +148,14 @@ public sealed partial class MainWindow
         XCollectionDiagnostics.Log("DOWNLOAD_PROCESS_START");
         try
         {
-            var downloadTask = _galleryQueue.ProcessPendingAsync(_xProvider);
+            var downloadTask = _galleryQueueViewModel.ProcessPendingAsync(_xProvider);
             while (!downloadTask.IsCompleted)
             {
                 RefreshXCaptureStats();
                 await Task.Delay(250);
             }
             await downloadTask;
-            var finalCounts = _galleryQueue.GetStatusCounts("x");
+            var finalCounts = _galleryQueueViewModel.GetStatusCounts("x");
             XCollectionDiagnostics.Log($"DOWNLOAD_PROCESS_FINISHED pending={finalCounts.Pending} downloading={finalCounts.Downloading} completed={finalCounts.Completed} failed={finalCounts.Failed} unavailable={finalCounts.Unavailable}");
             RefreshXCaptureStats();
         }

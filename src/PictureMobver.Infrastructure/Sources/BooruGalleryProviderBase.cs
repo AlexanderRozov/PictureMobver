@@ -11,7 +11,7 @@ using System.Text.Json;
 namespace PictureMobver.Infrastructure.Sources;
 
 /// <summary>Common HTTP and media handling for booru APIs with provider-specific JSON contracts.</summary>
-public abstract class BooruGalleryProviderBase : IGalleryProgressSourceProvider, IResumableGalleryDownloadProvider, IDisposable
+public abstract class BooruGalleryProviderBase : IGalleryProgressSourceProvider, IResumableGalleryDownloadProvider, IViewerMediaProvider, IDisposable
 {
     private readonly HttpClient _client;
     private readonly ILogger<BooruGalleryProviderBase> _logger = PictureMobverLogging.CreateLogger<BooruGalleryProviderBase>();
@@ -192,6 +192,23 @@ public abstract class BooruGalleryProviderBase : IGalleryProgressSourceProvider,
     {
         cancellationToken.ThrowIfCancellationRequested();
         return Task.FromResult<IReadOnlyList<Uri>>(Array.Empty<Uri>());
+    }
+
+    public virtual Task<int?> GetViewerMediaCountAsync(
+        GalleryPost post, CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        return Task.FromResult<int?>(1);
+    }
+
+    public virtual Task<Stream> OpenViewerReadAsync(
+        GalleryPost post, int mediaIndex, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(post);
+        if (mediaIndex != 0)
+            throw new ArgumentOutOfRangeException(nameof(mediaIndex),
+                "This gallery source exposes exactly one viewer image per post.");
+        return OpenReadAsync(new Uri(post.FileUrl, UriKind.Absolute), cancellationToken);
     }
 
     public virtual async Task<Stream> OpenReadAsync(Uri mediaUri, CancellationToken cancellationToken = default)

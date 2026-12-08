@@ -1,0 +1,17 @@
+{
+  "page": 2,
+  "limit": 20,
+  "total": 42,
+  "items": [
+    {
+      "id": 98765,
+      "full": "https://static.zerochan.net/sample.full.98765.jpg",
+      "url": "https://static.zerochan.net/sample.600.98765.jpg",
+      "width": 1920,
+      "height": 1080,
+      "size": 456789,
+      "rating": "safe",
+      "tags": ["anime", { "name": "blue_hair" }, "portrait"]
+    }
+  ]
+}

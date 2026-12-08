@@ -16,12 +16,24 @@ internal sealed class GalleryBrowserNotFoundProvider : IGallerySourceProvider
             throw new NotSupportedException();
 
         public Task<Stream> OpenReadAsync(Uri mediaUri, CancellationToken cancellationToken = default) =>
-            throw new HttpRequestException("Not found", null, HttpStatusCode.NotFound);
+            throw new HttpRequestException("HTTP 404 Not Found", null, HttpStatusCode.NotFound);
+
+        public Task<int?> GetViewerMediaCountAsync(
+            GalleryPost post, CancellationToken cancellationToken = default) =>
+            Task.FromResult<int?>(1);
+
+        public Task<Stream> OpenViewerReadAsync(
+            GalleryPost post, int mediaIndex, CancellationToken cancellationToken = default)
+        {
+            if (mediaIndex != 0)
+                throw new ArgumentOutOfRangeException(nameof(mediaIndex));
+            return OpenReadAsync(new Uri(post.FileUrl, UriKind.Absolute), cancellationToken);
+        }
 
         public Task<string> DownloadAsync(GalleryPost post, string destinationDirectory, CancellationToken cancellationToken = default)
         {
             if (post.Id == 404)
-                throw new HttpRequestException("Not found", null, HttpStatusCode.NotFound);
+                throw new HttpRequestException("HTTP 404 Not Found", null, HttpStatusCode.NotFound);
 
             Directory.CreateDirectory(destinationDirectory);
             var path = Path.Combine(destinationDirectory, $"gelbooru_{post.Id}.jpg");

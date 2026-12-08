@@ -17,7 +17,7 @@ public sealed partial class MainWindow
     {
         try
         {
-            var loadResult = await _galleryQueue.LoadResultAsync();
+            var loadResult = await _galleryQueueViewModel.LoadAsync();
             if (loadResult.IsFailure)
             {
                 GalleryStatusLabel.Text = $"Queue restore failed: {loadResult.Error!.Message}";
@@ -25,7 +25,7 @@ public sealed partial class MainWindow
             }
 
             _isApplyingQueueOrder = true;
-            GalleryQueueOrderComboBox.SelectedIndex = _galleryQueue.QueueOrder switch
+            GalleryQueueOrderComboBox.SelectedIndex = _galleryQueueViewModel.QueueOrder switch
             {
                 GalleryDownloadOrder.NewestFirst => 1,
                 GalleryDownloadOrder.PostIdAscending => 2,
@@ -442,7 +442,7 @@ public sealed partial class MainWindow
 
     private void UpdateGalleryQueueControlState()
     {
-        var hasPendingItems = _galleryQueue.Items.Any(item =>
+        var hasPendingItems = _galleryQueueViewModel.Items.Any(item =>
             item.Status is global::PictureMobver.Infrastructure.Gallery.GalleryDownloadStatus.Pending
                 or global::PictureMobver.Infrastructure.Gallery.GalleryDownloadStatus.Downloading);
 
@@ -898,7 +898,7 @@ public sealed partial class MainWindow
                     thumbnailUri.Scheme != Uri.UriSchemeHttps)
                     throw new InvalidDataException("Invalid thumbnail URL.");
 
-                await using var requestPermit = await _galleryQueue.AcquireProviderRequestAsync(sourceId, token);
+                await using var requestPermit = await _galleryQueueViewModel.AcquireProviderRequestAsync(sourceId, token);
                 await using var stream = await _galleryProviders.GetRequired(sourceId)
                     .OpenReadAsync(thumbnailUri, token);
                 var candidateBytes = await ReadGalleryImageBytesAsync(stream, 4 * 1024 * 1024, token);
@@ -906,7 +906,7 @@ public sealed partial class MainWindow
                     throw new InvalidDataException("The source returned HTML instead of a thumbnail.");
 
                 imageBytes = candidateBytes;
-                _galleryQueue.ReportProviderRequestSuccess(sourceId);
+                _galleryQueueViewModel.ReportProviderRequestSuccess(sourceId);
 
                 // Bounded in-memory cache: used for back/forward navigation and by the large preview.
                 if (imageBytes.Length <= 512 * 1024)
@@ -918,10 +918,10 @@ public sealed partial class MainWindow
             {
                 lastThumbnailError = ex;
                 if (ex is HttpRequestException httpError && IsTransientGalleryHttpFailure(httpError))
-                    _galleryQueue.ReportProviderRequestFailure(sourceId,
+                    _galleryQueueViewModel.ReportProviderRequestFailure(sourceId,
                         httpError.StatusCode == System.Net.HttpStatusCode.TooManyRequests);
                 else if (ex is InvalidDataException or IOException)
-                    _galleryQueue.ReportProviderRequestFailure(sourceId);
+                    _galleryQueueViewModel.ReportProviderRequestFailure(sourceId);
             }
         }
 

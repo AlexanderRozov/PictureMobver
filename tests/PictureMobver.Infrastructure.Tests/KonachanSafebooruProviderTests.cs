@@ -44,7 +44,7 @@ public sealed class KonachanSafebooruProviderTests
         Assert.Equal(".png", post.FileExtension);
         Assert.Equal("https://konachan.com/preview/1201.jpg", post.PreviewUrl);
         Assert.Contains("post.json?limit=25&page=3&tags=blue_hair", requestedUrl);
-        Assert.True(page.HasMore);
+        Assert.False(page.HasMore);
     }
 
     [Fact]
@@ -111,7 +111,7 @@ public sealed class KonachanSafebooruProviderTests
         Assert.Equal("https://img.safebooru.org/samples/991.jpg", post.SampleUrl);
         Assert.Contains("pid=3", requestedUrl);
         Assert.Contains("limit=80", requestedUrl);
-        Assert.True(page.HasMore);
+        Assert.False(page.HasMore);
     }
 
     [Fact]

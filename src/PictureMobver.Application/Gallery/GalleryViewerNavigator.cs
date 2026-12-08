@@ -25,48 +25,82 @@ public sealed class GalleryViewerNavigator
     private int _mediaIndex;
     private int _mediaCount = 1;
 
-    public int PostCount { get => _postCount; set => _postCount = Math.Max(0, value); }
-    public int PostIndex { get => _postIndex; set => _postIndex = value; }
-    public int MediaIndex { get => _mediaIndex; set => _mediaIndex = value; }
+    public int PostCount
+    {
+        get => _postCount;
+        set
+        {
+            _postCount = Math.Max(0, value);
+            PostIndex = _postIndex;
+        }
+    }
+
+    public int PostIndex
+    {
+        get => _postIndex;
+        set => _postIndex = Math.Clamp(value, 0, Math.Max(0, PostCount - 1));
+    }
+
+    public int MediaIndex
+    {
+        get => _mediaIndex;
+        set => _mediaIndex = Math.Max(0, value);
+    }
+
     public int MediaCount { get => _mediaCount; set => _mediaCount = Math.Max(1, value); }
     public bool MediaCountKnown { get; set; } = true;
 
-    public bool CanAdvanceMedia => !MediaCountKnown || MediaIndex + 1 < MediaCount;
-    public bool CanGoPrevious => MediaIndex > 0 || PostIndex > 0;
-    public bool CanGoNext => CanAdvanceMedia || PostIndex < PostCount - 1;
+    public bool CanAdvanceMedia =>
+        PostCount > 0 && (!MediaCountKnown || (long)MediaIndex + 1 < MediaCount);
+    public bool CanGoPrevious => PostCount > 0 && (MediaIndex > 0 || PostIndex > 0);
+    public bool CanGoNext =>
+        CanAdvanceMedia || (PostCount > 0 && PostIndex < PostCount - 1);
 
     public ViewerStep PlanNext() =>
         CanAdvanceMedia ? ViewerStep.NextMedia
         : PostIndex < PostCount - 1 ? ViewerStep.NextGallery
         : ViewerStep.None;
 
-    public ViewerStep PlanPrevious() =>
-        MediaIndex > 0 ? ViewerStep.PreviousMedia
-        : PostIndex > 0 ? ViewerStep.PreviousGallery
-        : ViewerStep.None;
+    public ViewerStep PlanPrevious()
+    {
+        if (!CanGoPrevious) return ViewerStep.None;
+
+        return MediaIndex > 0 ? ViewerStep.PreviousMedia : ViewerStep.PreviousGallery;
+    }
 
     /// <summary>Applies the count reported by the provider and keeps the image index inside it.</summary>
     public void SetMediaCount(int? count)
     {
-        MediaCount = count ?? 1;
-        MediaCountKnown = count.HasValue;
+        if (!count.HasValue)
+        {
+            // An unknown total must not reset an already selected index. Keep the count display
+            // neutral while allowing the viewer to probe the next indexed item.
+            MediaCount = 1;
+            MediaCountKnown = false;
+            return;
+        }
+
+        MediaCount = count.Value;
+        MediaCountKnown = true;
         MediaIndex = Math.Clamp(MediaIndex, 0, MediaCount - 1);
     }
 
     /// <summary>The provider said image <c>lastValidIndex + 1</c> does not exist: the post ends there.</summary>
     public void MarkMediaEnded(int lastValidIndex)
     {
-        MediaCount = lastValidIndex + 1;
+        // Keep the count representable even for a malformed provider response.
+        var normalizedLastValidIndex = Math.Clamp(lastValidIndex, 0, int.MaxValue - 1);
+        MediaCount = normalizedLastValidIndex + 1;
         MediaCountKnown = true;
-        MediaIndex = Math.Max(0, lastValidIndex);
+        MediaIndex = normalizedLastValidIndex;
     }
 
     /// <summary>Moves to the first image of the neighbouring post. False when there is none.</summary>
     public bool TryMoveToGallery(int delta)
     {
-        var next = PostIndex + delta;
-        if (next < 0 || next >= PostCount) return false;
-        PostIndex = next;
+        var next = (long)PostIndex + delta;
+        if (delta == 0 || next < 0 || next >= PostCount) return false;
+        PostIndex = (int)next;
         MediaIndex = 0;
         return true;
     }
@@ -74,15 +108,20 @@ public sealed class GalleryViewerNavigator
     /// <summary>The position that "next" leads to (used for prefetching), or null at the very end.</summary>
     public ViewerPosition? PeekNext()
     {
+        if (PostCount == 0) return null;
+
         var post = PostIndex;
-        var media = MediaIndex + 1;
+        var nextMedia = (long)MediaIndex + 1;
         // Only roll over to the next post when the total is known: an unknown total may still have
         // an image at this index, so probe it.
-        if (MediaCountKnown && media >= MediaCount)
+        if (MediaCountKnown && nextMedia >= MediaCount)
         {
             post++;
-            media = 0;
+            nextMedia = 0;
         }
-        return post >= PostCount ? null : new ViewerPosition(post, media);
+
+        // ViewerPosition uses Int32 indices. Do not wrap around when the current index is corrupt.
+        if (post >= PostCount || nextMedia > int.MaxValue) return null;
+        return new ViewerPosition(post, (int)nextMedia);
     }
 }

@@ -19,6 +19,18 @@ internal sealed class GalleryBrowserTemporaryNotFoundProvider(int temporaryFailu
         public Task<Stream> OpenReadAsync(Uri mediaUri, CancellationToken cancellationToken = default) =>
             throw new NotSupportedException();
 
+        public Task<int?> GetViewerMediaCountAsync(
+            GalleryPost post, CancellationToken cancellationToken = default) =>
+            Task.FromResult<int?>(1);
+
+        public Task<Stream> OpenViewerReadAsync(
+            GalleryPost post, int mediaIndex, CancellationToken cancellationToken = default)
+        {
+            if (mediaIndex != 0)
+                throw new ArgumentOutOfRangeException(nameof(mediaIndex));
+            return OpenReadAsync(new Uri(post.FileUrl, UriKind.Absolute), cancellationToken);
+        }
+
         public Task<string> DownloadAsync(GalleryPost post, string destinationDirectory, CancellationToken cancellationToken = default)
         {
             cancellationToken.ThrowIfCancellationRequested();

@@ -200,7 +200,7 @@ public sealed class DanbooruGalleryProvider : IGalleryProgressSourceProvider, IR
         var posts = new List<GalleryPost>(rawCount);
         foreach (var element in document.RootElement.EnumerateArray())
         {
-            var post = ParsePost(element);
+            var post = DanbooruJsonParser.ParsePost(element, _baseUri);
             if (post is not null) posts.Add(post);
         }
 
@@ -223,6 +223,24 @@ public sealed class DanbooruGalleryProvider : IGalleryProgressSourceProvider, IR
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .Take(12)
             .ToArray()!;
+    }
+
+    public Task<int?> GetViewerMediaCountAsync(
+        GalleryPost post, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(post);
+        cancellationToken.ThrowIfCancellationRequested();
+        return Task.FromResult<int?>(1);
+    }
+
+    public Task<Stream> OpenViewerReadAsync(
+        GalleryPost post, int mediaIndex, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(post);
+        if (mediaIndex != 0)
+            throw new ArgumentOutOfRangeException(nameof(mediaIndex),
+                "Danbooru posts expose exactly one viewer image.");
+        return OpenReadAsync(new Uri(post.FileUrl, UriKind.Absolute), cancellationToken);
     }
 
     public async Task<Stream> OpenReadAsync(Uri mediaUri, CancellationToken cancellationToken = default)

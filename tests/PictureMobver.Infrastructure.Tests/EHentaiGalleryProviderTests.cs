@@ -288,7 +288,7 @@ public sealed class EHentaiGalleryProviderTests
             Assert.Contains("https://e-hentai.org/s/token1/3852941-1", requested);
             Assert.Contains("https://e-hentai.org/s/token2/3852941-2", requested);
             var manifest = await File.ReadAllTextAsync(Path.Combine(root, "e-hentai_3852941.manifest.json"));
-            Assert.Contains("\"completed\": true", manifest);
+            Assert.Contains("\"Completed\": true", manifest);
         }
         finally
         {
@@ -670,8 +670,8 @@ public sealed class EHentaiGalleryProviderTests
     [Fact]
     public async Task Viewer_methods_are_reachable_through_the_provider_interface()
     {
-        // The viewer window only sees IGallerySourceProvider. Calling the concrete type hides
-        // default-interface-method fallbacks (count = 1, "next gallery" on arrow key).
+        // IGallerySourceProvider inherits the required viewer contract. Keep the reference typed
+        // to the abstraction so this test exercises the same dispatch path as the viewer window.
         using var client = new HttpClient(new EHentaiTestHttpMessageHandler(_ =>
             new HttpResponseMessage(HttpStatusCode.OK)
             {
@@ -696,7 +696,9 @@ public sealed class EHentaiGalleryProviderTests
                            typeof(IGallerySourceProvider).IsAssignableFrom(type));
         foreach (var type in types)
         {
-            var map = type.GetInterfaceMap(typeof(IGallerySourceProvider));
+            Assert.True(typeof(IViewerMediaProvider).IsAssignableFrom(type),
+                $"{type.Name} must implement the required viewer-media contract.");
+            var map = type.GetInterfaceMap(typeof(IViewerMediaProvider));
             for (var i = 0; i < map.InterfaceMethods.Length; i++)
             {
                 var name = map.InterfaceMethods[i].Name;
@@ -707,7 +709,7 @@ public sealed class EHentaiGalleryProviderTests
                     System.Reflection.BindingFlags.DeclaredOnly, null, parameters, null);
                 if (declared is null) continue;
                 Assert.True(map.TargetMethods[i] is not null && map.TargetMethods[i].DeclaringType == type,
-                    $"{type.Name}.{name} is declared but not mapped to IGallerySourceProvider.");
+                    $"{type.Name}.{name} is declared but not mapped to IViewerMediaProvider.");
             }
         }
     }

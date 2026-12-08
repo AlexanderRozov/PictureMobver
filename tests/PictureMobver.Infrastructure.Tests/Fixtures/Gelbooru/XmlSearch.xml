@@ -1,0 +1,7 @@
+<posts count="3">
+  <post id="456" file_url="https://img.example.test/images/456.png"
+        preview_url="https://img.example.test/thumbnails/456.jpg"
+        sample_url="https://img.example.test/samples/456.jpg"
+        tags="landscape sunset" width="800" height="600" file_size="1234"
+        rating="general" image="456.png" />
+</posts>

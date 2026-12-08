@@ -15,19 +15,12 @@ namespace PictureMobver.Infrastructure.Sources;
 /// through the same gallery provider contract as the image-board sources.
 /// The provider never reads browser cookies or credentials.
 /// </summary>
-public sealed class XWebViewGalleryProvider : IGallerySourceProvider, IDisposable
+public sealed class XWebViewGalleryProvider : IGallerySourceProvider, IViewerMediaProvider, IDisposable
 {
     private readonly object _sync = new();
     private readonly ILogger<XWebViewGalleryProvider> _logger = PictureMobverLogging.CreateLogger<XWebViewGalleryProvider>();
-    private readonly HttpClient _httpClient = new(new SocketsHttpHandler
-    {
-        AutomaticDecompression = DecompressionMethods.All,
-        MaxConnectionsPerServer = 8,
-        PooledConnectionLifetime = TimeSpan.FromMinutes(10)
-    })
-    {
-        Timeout = TimeSpan.FromSeconds(45)
-    };
+    private readonly HttpClient _httpClient;
+    private readonly bool _ownsHttpClient;
 
     private readonly Dictionary<long, GalleryPost> _postsById = [];
     private readonly List<long> _captureOrder = [];
@@ -35,9 +28,20 @@ public sealed class XWebViewGalleryProvider : IGallerySourceProvider, IDisposabl
     private readonly HashSet<string> _seenTweetIds = new(StringComparer.Ordinal);
     private readonly HashSet<string> _tweetIdsWithImages = new(StringComparer.Ordinal);
 
-    public XWebViewGalleryProvider()
+    public XWebViewGalleryProvider(HttpClient? httpClient = null)
     {
-        _httpClient.DefaultRequestHeaders.UserAgent.ParseAdd("PictureMobver/0.2 (X gallery media)");
+        _ownsHttpClient = httpClient is null;
+        _httpClient = httpClient ?? new HttpClient(new SocketsHttpHandler
+        {
+            AutomaticDecompression = DecompressionMethods.All,
+            MaxConnectionsPerServer = 8,
+            PooledConnectionLifetime = TimeSpan.FromMinutes(10)
+        })
+        {
+            Timeout = TimeSpan.FromSeconds(45)
+        };
+        if (_httpClient.DefaultRequestHeaders.UserAgent.Count == 0)
+            _httpClient.DefaultRequestHeaders.UserAgent.ParseAdd("PictureMobver/0.2 (X gallery media)");
     }
 
     public string SourceId => "x";
@@ -190,6 +194,25 @@ public sealed class XWebViewGalleryProvider : IGallerySourceProvider, IDisposabl
         }
     }
 
+    public Task<int?> GetViewerMediaCountAsync(
+        GalleryPost post, CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        return Task.FromResult<int?>(1);
+    }
+
+    public Task<Stream> OpenViewerReadAsync(
+        GalleryPost post, int mediaIndex, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(post);
+        if (mediaIndex != 0)
+            throw new ArgumentOutOfRangeException(nameof(mediaIndex),
+                "X posts expose exactly one viewer image.");
+        if (!Uri.TryCreate(post.FileUrl, UriKind.Absolute, out var mediaUri))
+            throw new InvalidDataException("X post has an invalid media URL.");
+        return OpenReadAsync(mediaUri, cancellationToken);
+    }
+
     public async Task<Stream> OpenReadAsync(Uri mediaUri, CancellationToken cancellationToken = default)
     {
         ValidateMediaUri(mediaUri);
@@ -268,7 +291,11 @@ public sealed class XWebViewGalleryProvider : IGallerySourceProvider, IDisposabl
         }
     }
 
-    public void Dispose() => _httpClient.Dispose();
+    public void Dispose()
+    {
+        if (_ownsHttpClient)
+            _httpClient.Dispose();
+    }
 
     private static bool MatchesQuery(GalleryPost post, IReadOnlyList<string> terms)
     {

@@ -11,7 +11,7 @@ namespace PictureMobver.App.Features.Duplicates;
 /// <summary>Explicit on-demand duplicate-finder UI. No scan starts automatically.</summary>
 public sealed class DuplicateFinderWindow : Window
 {
-    private readonly SqliteDuplicateIndexRepository _repository = new();
+    private readonly SqliteDuplicateIndexRepository _repository;
     private readonly IDuplicateScanner _scanner;
     private readonly ObservableCollection<string> _persistentRoots = [];
     private readonly ObservableCollection<string> _temporaryRoots = [];
@@ -32,9 +32,10 @@ public sealed class DuplicateFinderWindow : Window
     private readonly TextBlock _status;
     private CancellationTokenSource? _scanCancellation;
 
-    public DuplicateFinderWindow()
+    public DuplicateFinderWindow(SqliteDuplicateIndexRepository repository, IDuplicateScanner scanner)
     {
-        _scanner = new DuplicateScanner(repository: _repository);
+        _repository = repository ?? throw new ArgumentNullException(nameof(repository));
+        _scanner = scanner ?? throw new ArgumentNullException(nameof(scanner));
         Title = "PictureMobver · Duplicate Finder";
         Width = 1120;
         Height = 780;

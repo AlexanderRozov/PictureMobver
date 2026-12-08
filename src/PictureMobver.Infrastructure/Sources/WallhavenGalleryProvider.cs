@@ -14,7 +14,7 @@ using PictureMobver.Infrastructure.Diagnostics;
 namespace PictureMobver.Infrastructure.Sources;
 
 /// <summary>Wallhaven REST API adapter. It deliberately does not inherit Booru parsing behavior.</summary>
-public sealed class WallhavenGalleryProvider : IResumableGalleryDownloadProvider, IDisposable
+public sealed class WallhavenGalleryProvider : IResumableGalleryDownloadProvider, IViewerMediaProvider, IDisposable
 {
     private static readonly HashSet<string> AllowedSorts =
         new(StringComparer.OrdinalIgnoreCase) { "date_added", "relevance", "random", "views", "favorites", "toplist" };
@@ -141,16 +141,16 @@ public sealed class WallhavenGalleryProvider : IResumableGalleryDownloadProvider
         var posts = new List<GalleryPost>();
         foreach (var item in data.EnumerateArray())
         {
-            if (!TryMapPost(item, out var post))
+            if (!WallhavenJsonParser.TryParsePost(item, out var post))
                 continue;
             posts.Add(post);
         }
 
-        var currentPage = ReadInt(meta, "current_page") ?? pageNumber;
-        var lastPage = ReadInt(meta, "last_page");
-        var total = ReadLong(meta, "total");
+        var currentPage = WallhavenJsonParser.ReadInt(meta, "current_page") ?? pageNumber;
+        var lastPage = WallhavenJsonParser.ReadInt(meta, "last_page");
+        var total = WallhavenJsonParser.ReadLong(meta, "total");
         if (parsed.Sorting.Equals("random", StringComparison.OrdinalIgnoreCase) &&
-            parsed.Seed is null && ReadString(meta, "seed") is { Length: > 0 } returnedSeed)
+            parsed.Seed is null && WallhavenJsonParser.ReadString(meta, "seed") is { Length: > 0 } returnedSeed)
             _randomSeeds[GetRandomSeedKey(parsed)] = returnedSeed;
         _logger.LogDebug("Wallhaven search completed. Page={Page} Items={ItemCount} Total={Total}", currentPage, posts.Count, total);
         return new GallerySearchPage(
@@ -168,6 +168,23 @@ public sealed class WallhavenGalleryProvider : IResumableGalleryDownloadProvider
     {
         cancellationToken.ThrowIfCancellationRequested();
         return Task.FromResult<IReadOnlyList<string>>(Array.Empty<string>());
+    }
+
+    public Task<int?> GetViewerMediaCountAsync(
+        GalleryPost post, CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        return Task.FromResult<int?>(1);
+    }
+
+    public Task<Stream> OpenViewerReadAsync(
+        GalleryPost post, int mediaIndex, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(post);
+        if (mediaIndex != 0)
+            throw new ArgumentOutOfRangeException(nameof(mediaIndex),
+                "Wallhaven posts expose exactly one viewer image.");
+        return OpenReadAsync(new Uri(post.FileUrl, UriKind.Absolute), cancellationToken);
     }
 
     public async Task<Stream> OpenReadAsync(Uri mediaUri, CancellationToken cancellationToken = default)
@@ -280,7 +297,7 @@ public sealed class WallhavenGalleryProvider : IResumableGalleryDownloadProvider
         if (!document.RootElement.TryGetProperty("meta", out var meta) ||
             meta.ValueKind != JsonValueKind.Object)
             throw new InvalidDataException("Wallhaven returned no pagination metadata for random search.");
-        return ReadString(meta, "seed");
+        return WallhavenJsonParser.ReadString(meta, "seed");
     }
 
     private static string GetRandomSeedKey(WallhavenQuery query) =>
@@ -343,92 +360,6 @@ public sealed class WallhavenGalleryProvider : IResumableGalleryDownloadProvider
             Uri.EscapeDataString(pair.Key) + "=" + Uri.EscapeDataString(pair.Value)));
     }
 
-    private static bool TryMapPost(JsonElement item, out GalleryPost post)
-    {
-        post = default!;
-        var externalId = ReadString(item, "id");
-        var fileUrl = ReadString(item, "path");
-        var thumbs = item.TryGetProperty("thumbs", out var thumbObject) &&
-                     thumbObject.ValueKind == JsonValueKind.Object
-            ? thumbObject
-            : default;
-        var previewUrl = ReadString(thumbs, "small") ?? ReadString(thumbs, "large");
-        if (string.IsNullOrWhiteSpace(externalId) ||
-            !TryParseExternalId(externalId, out var numericId) ||
-            !IsHttpsUrl(fileUrl, "w.wallhaven.cc") ||
-            !IsHttpsUrl(previewUrl, "th.wallhaven.cc"))
-            return false;
-
-        var mime = ReadString(item, "file_type");
-        var extension = mime?.ToLowerInvariant() switch
-        {
-            "image/jpeg" => ".jpg",
-            "image/png" => ".png",
-            "image/webp" => ".webp",
-            "image/gif" => ".gif",
-            "image/avif" => ".avif",
-            _ => Path.GetExtension(new Uri(fileUrl!, UriKind.Absolute).AbsolutePath)
-        };
-        if (string.IsNullOrWhiteSpace(extension))
-            extension = ".img";
-
-        var tags = new List<string>();
-        if (item.TryGetProperty("tags", out var tagArray) && tagArray.ValueKind == JsonValueKind.Array)
-        {
-            foreach (var tag in tagArray.EnumerateArray())
-            {
-                var name = ReadString(tag, "name");
-                if (!string.IsNullOrWhiteSpace(name))
-                    tags.Add(name);
-            }
-        }
-
-        post = new GalleryPost(
-            "wallhaven",
-            numericId,
-            previewUrl!,
-            fileUrl!,
-            tags,
-            ReadInt(item, "dimension_x"),
-            ReadInt(item, "dimension_y"),
-            ReadLong(item, "file_size"),
-            ReadString(item, "purity"),
-            extension);
-        return true;
-    }
-
-    private static bool TryParseExternalId(string value, out long id)
-    {
-        id = 0;
-        if (value.Length is < 1 or > 12)
-            return false;
-        try
-        {
-            foreach (var character in value.ToLowerInvariant())
-            {
-                var digit = character is >= '0' and <= '9'
-                    ? character - '0'
-                    : character is >= 'a' and <= 'z'
-                        ? character - 'a' + 10
-                        : -1;
-                if (digit < 0)
-                    return false;
-                id = checked(id * 36 + digit);
-            }
-            return true;
-        }
-        catch (OverflowException)
-        {
-            id = 0;
-            return false;
-        }
-    }
-
-    private static bool IsHttpsUrl(string? value, string expectedHost) =>
-        Uri.TryCreate(value, UriKind.Absolute, out var uri) &&
-        uri.Scheme == Uri.UriSchemeHttps &&
-        uri.Host.Equals(expectedHost, StringComparison.OrdinalIgnoreCase);
-
     private static void ValidateMediaUri(Uri mediaUri)
     {
         ArgumentNullException.ThrowIfNull(mediaUri);
@@ -462,27 +393,6 @@ public sealed class WallhavenGalleryProvider : IResumableGalleryDownloadProvider
             return new GalleryHttpException(message, status, retryDelay, retryDate);
         return new HttpRequestException(message, null, status);
     }
-
-    private static string? ReadString(JsonElement element, string property) =>
-        element.ValueKind == JsonValueKind.Object &&
-        element.TryGetProperty(property, out var value) &&
-        value.ValueKind == JsonValueKind.String
-            ? value.GetString()
-            : null;
-
-    private static int? ReadInt(JsonElement element, string property) =>
-        element.ValueKind == JsonValueKind.Object &&
-        element.TryGetProperty(property, out var value) &&
-        value.TryGetInt32(out var result)
-            ? result
-            : null;
-
-    private static long? ReadLong(JsonElement element, string property) =>
-        element.ValueKind == JsonValueKind.Object &&
-        element.TryGetProperty(property, out var value) &&
-        value.TryGetInt64(out var result)
-            ? result
-            : null;
 
     private static string NormalizeExtension(string? extension)
     {

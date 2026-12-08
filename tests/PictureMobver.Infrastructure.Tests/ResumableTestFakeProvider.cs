@@ -24,6 +24,18 @@ internal sealed class ResumableTestFakeProvider(byte[] payload, CancellationToke
         public Task<Stream> OpenReadAsync(Uri mediaUri, CancellationToken cancellationToken = default) =>
             Task.FromResult<Stream>(new MemoryStream(payload, writable: false));
 
+        public Task<int?> GetViewerMediaCountAsync(
+            GalleryPost post, CancellationToken cancellationToken = default) =>
+            Task.FromResult<int?>(1);
+
+        public Task<Stream> OpenViewerReadAsync(
+            GalleryPost post, int mediaIndex, CancellationToken cancellationToken = default)
+        {
+            if (mediaIndex != 0)
+                throw new ArgumentOutOfRangeException(nameof(mediaIndex));
+            return OpenReadAsync(new Uri(post.FileUrl, UriKind.Absolute), cancellationToken);
+        }
+
         public Task<string> DownloadAsync(GalleryPost post, string destinationDirectory, CancellationToken cancellationToken = default) =>
             throw new NotSupportedException();
 
@@ -40,7 +52,7 @@ internal sealed class ResumableTestFakeProvider(byte[] payload, CancellationToke
             var request = Interlocked.Increment(ref _requestCount);
             if (request == 1)
             {
-                var stream = new CancelAfterFirstChunkStream(payload.AsMemory(0, 4), cancellation);
+                var stream = new ResumableTestCancelAfterFirstChunkStream(payload.AsMemory(0, 4), cancellation);
                 return Task.FromResult(new GalleryMediaResponse(stream, (int)HttpStatusCode.OK,
                     payload.Length, null, null, "\"test-etag\"", null,
                     () => { stream.Dispose(); return ValueTask.CompletedTask; }));

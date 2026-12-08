@@ -1,0 +1,17 @@
+{
+  "id": "abc123",
+  "path": "https://w.wallhaven.cc/full/abc123/wallhaven-abc123.jpg",
+  "file_type": "image/jpeg",
+  "dimension_x": 3840,
+  "dimension_y": 2160,
+  "file_size": 1048576,
+  "purity": "sfw",
+  "thumbs": {
+    "small": "https://th.wallhaven.cc/small/abc123.jpg",
+    "large": "https://th.wallhaven.cc/large/abc123.jpg"
+  },
+  "tags": [
+    { "name": "landscape" },
+    { "name": "mountain" }
+  ]
+}
