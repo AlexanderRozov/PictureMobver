@@ -92,14 +92,17 @@ This is the active implementation plan. Work is incremental and follows the six 
 
 **Exit criteria:** the viewer window no longer owns navigation policy or the authoritative current post/media position; queue and Download All responsibilities are independently testable.
 
-## Stage 5 — Composition root
+## Stage 5 — Unified composition
 
-- [ ] Make `DesktopComposition` the single construction point for application services, providers, caches and file services.
-- [ ] Remove direct service construction from windows and code-behind.
-- [ ] Prefer explicit/manual registrations compatible with Native AOT; use DI only after verifying source generation or trimming safety.
-- [ ] Verify Debug build, Release build and Native AOT publish.
+- [x] Keep provider creation in the explicit, reflection-free `DesktopComposition`.
+- [x] Move local-folder source provider, image catalog and preview pipeline construction into the composition root.
+- [x] Move gallery queue, outcome journal, duplicate-index repository and atomic media file store construction into the composition root.
+- [x] Expose composed services as typed properties and inject them into `MainWindow`; no service container or runtime assembly scanning is introduced.
+- [ ] Move remaining infrastructure/service construction from other windows and feature partials into composition factories.
+- [ ] Define explicit ownership and shutdown for disposable services, including the X/WebView provider boundary.
+- [ ] Run Release CI and Native AOT publish verification.
 
-**Exit criteria:** windows receive dependencies through constructors/factories; no reflection-dependent runtime discovery is required.
+**Exit criteria:** desktop windows consume composed services and own only UI state/lifecycle; composition remains explicit and Native AOT-safe.
 
 ## Stage 6 — Provider contract tests
 
@@ -139,4 +142,5 @@ This is the active implementation plan. Work is incremental and follows the six 
 | 2026-12-08 | Extracted Zerochan and Pixiv JSON post mapping into pure parsers; added offline fixtures for tag mapping, metadata and original URL candidates | CI pending |
 | 2026-12-08 | Release CI passed on the combined parser extraction: 254 tests passed, 7 skipped; build and all test projects succeeded | verified in run 193 |
 | 2026-12-08 | Added GalleryViewerViewModel and AsyncCommand; migrated viewer navigation, current position and status/loading state from window-owned navigator to the Application ViewModel | implementation committed; CI pending |
+| 2026-12-08 | Centralized MainWindow infrastructure construction in DesktopComposition: local source/catalog/preview, gallery queue and outcome journal, duplicate repository, atomic media store | implementation committed; CI pending |
 | 2026-12-08 | CI build passed after viewer contract fixes; corrected navigator theory expectations, resumable fake cancellation timing, parser title fixture and several stale test expectations revealed by the first full run | verification rerun pending |

@@ -1,4 +1,10 @@
 using PictureMobver.Application.Sources;
+using PictureMobver.Application.Catalog;
+using PictureMobver.Infrastructure.Caching;
+using PictureMobver.Infrastructure.Duplicates;
+using PictureMobver.Infrastructure.Gallery;
+using PictureMobver.Infrastructure.Imaging;
+using PictureMobver.Infrastructure.Downloads;
 using PictureMobver.Application.Gallery;
 using PictureMobver.Core.Abstractions;
 using PictureMobver.Infrastructure.Files;
@@ -21,7 +27,14 @@ public sealed class DesktopComposition : IDisposable
         PixivGalleryProvider pixivProvider,
         ZerochanGalleryProvider zerochanProvider,
         IFileSortService fileSortService,
-        IDisposable[] ownedProviders)
+        IDisposable[] ownedProviders,
+        LocalFolderImageSourceProvider sourceProvider,
+        StreamImageCatalog catalog,
+        IImagePreviewProvider previewProvider,
+        SqliteDuplicateIndexRepository duplicateRepository,
+        GalleryDownloadQueue galleryQueue,
+        GalleryDownloadOutcomeJournal galleryOutcomeJournal,
+        IMediaFileStore mediaFileStore)
     {
         GalleryProviders = galleryProviders;
         Rule34Provider = rule34Provider;
@@ -30,6 +43,13 @@ public sealed class DesktopComposition : IDisposable
         FileSortService = fileSortService;
         SearchGalleryPage = new SearchGalleryPageUseCase(galleryProviders);
         _ownedProviders = ownedProviders;
+        SourceProvider = sourceProvider;
+        Catalog = catalog;
+        PreviewProvider = previewProvider;
+        DuplicateRepository = duplicateRepository;
+        GalleryQueue = galleryQueue;
+        GalleryOutcomeJournal = galleryOutcomeJournal;
+        MediaFileStore = mediaFileStore;
     }
 
     public GallerySourceProviderRegistry GalleryProviders { get; }
@@ -38,6 +58,13 @@ public sealed class DesktopComposition : IDisposable
     public ZerochanGalleryProvider ZerochanProvider { get; }
     public IFileSortService FileSortService { get; }
     public SearchGalleryPageUseCase SearchGalleryPage { get; }
+    public LocalFolderImageSourceProvider SourceProvider { get; }
+    public StreamImageCatalog Catalog { get; }
+    public IImagePreviewProvider PreviewProvider { get; }
+    public SqliteDuplicateIndexRepository DuplicateRepository { get; }
+    public GalleryDownloadQueue GalleryQueue { get; }
+    public GalleryDownloadOutcomeJournal GalleryOutcomeJournal { get; }
+    public IMediaFileStore MediaFileStore { get; }
 
     public static DesktopComposition Create(XWebViewGalleryProvider xProvider, string? pixivSessionId = null, string? zerochanUserName = null)
     {
@@ -72,13 +99,27 @@ public sealed class DesktopComposition : IDisposable
         ];
 
         var registry = new GallerySourceProviderRegistry(providers);
+        var sourceProvider = new LocalFolderImageSourceProvider();
+        var imageProviders = new ImageSourceProviderRegistry([sourceProvider]);
+        var catalog = new StreamImageCatalog(imageProviders);
+        IImagePreviewProvider previewProvider = new CachedImagePreviewProvider(
+            new SkiaImagePreviewProvider(sourceProvider, maxConcurrentDecodes: 2));
+        var queue = new GalleryDownloadQueue();
+        var outcomeJournal = new GalleryDownloadOutcomeJournal();
         return new DesktopComposition(
             registry,
             rule34,
             pixiv,
             zerochan,
             new FileSortService(),
-            [danbooru, gelbooru, safebooru, konachan, e621, yandere, rule34, ehentai, wallhaven, pixiv, zerochan]);
+            [danbooru, gelbooru, safebooru, konachan, e621, yandere, rule34, ehentai, wallhaven, pixiv, zerochan],
+            sourceProvider,
+            catalog,
+            previewProvider,
+            new SqliteDuplicateIndexRepository(),
+            queue,
+            outcomeJournal,
+            new AtomicMediaFileStore());
     }
 
     public void Dispose()
