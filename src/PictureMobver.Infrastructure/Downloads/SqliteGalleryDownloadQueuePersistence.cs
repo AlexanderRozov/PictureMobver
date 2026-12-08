@@ -185,9 +185,6 @@ public sealed class SqliteGalleryDownloadQueuePersistence : IGalleryDownloadQueu
             command.CommandText = "DELETE FROM gallery_download_queue WHERE status <> $preserved;";
             command.Parameters.AddWithValue("$preserved", (int)preservedStatus);
             var removed = await command.ExecuteNonQueryAsync(cancellationToken);
-            await using var optimize = connection.CreateCommand();
-            optimize.CommandText = "PRAGMA optimize;";
-            await optimize.ExecuteNonQueryAsync(cancellationToken);
             return removed;
         }, "gallery_queue.clear_storage");
 
@@ -278,7 +275,7 @@ public sealed class SqliteGalleryDownloadQueuePersistence : IGalleryDownloadQueu
     {
         try { return Result<T>.Success(await operation()); }
         catch (OperationCanceledException) { throw; }
-        catch (Exception exception) when (exception is SqliteException or IOException or UnauthorizedAccessException or JsonException)
+        catch (Exception exception) when (exception is SqliteException or IOException or UnauthorizedAccessException or System.Security.SecurityException or JsonException)
         { return Result<T>.Failure(Error.Storage(errorCode, exception.Message)); }
     }
 }
