@@ -41,10 +41,12 @@ public sealed class SqliteMediaLibraryRepositoryTests
         {
             var repository = new SqliteMediaLibraryRepository(databasePath);
             var path = Path.Combine(directory, "image.png");
+            var firstAsset = CreateAsset("A");
             var first = await repository.RegisterAsync(
-                CreateAsset("A"), CreateLocationForPath(Guid.NewGuid(), path));
+                firstAsset, CreateLocation(firstAsset.Id, path));
+            var secondAsset = CreateAsset("B");
             var second = await repository.RegisterAsync(
-                CreateAsset("B"), CreateLocationForPath(Guid.NewGuid(), path));
+                secondAsset, CreateLocation(secondAsset.Id, path));
 
             Assert.NotEqual(first.Id, second.Id);
             var location = await repository.FindLocationByPathAsync(path);
