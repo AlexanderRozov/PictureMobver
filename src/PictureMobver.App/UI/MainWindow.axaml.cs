@@ -58,7 +58,7 @@ public sealed partial class MainWindow : Window
     private bool _sortInProgress;
     private readonly XWebViewGalleryProvider _xProvider = new();
     private readonly DesktopComposition _desktopComposition;
-    private readonly GalleryProviderSettingsStore _providerSettingsStore = new();
+    private readonly GalleryProviderSettingsStore _providerSettingsStore;
     private bool _updatingUiScale;
     private readonly HashSet<string> _selectedGallerySourceIds = new(StringComparer.OrdinalIgnoreCase) { "danbooru" };
     private readonly GallerySourceProviderRegistry _galleryProviders;
@@ -114,8 +114,8 @@ public sealed partial class MainWindow : Window
             e.Cancel = true;
             Hide();
         };
-        var providerSettings = _providerSettingsStore.Load();
-        _desktopComposition = DesktopComposition.Create(_xProvider, providerSettings.PixivSessionId, providerSettings.ZerochanUserName);
+        _desktopComposition = DesktopComposition.Create(_xProvider);
+        _providerSettingsStore = _desktopComposition.ProviderSettingsStore;
         _sourceProvider = _desktopComposition.SourceProvider;
         _catalog = _desktopComposition.Catalog;
         _previewProvider = _desktopComposition.PreviewProvider;

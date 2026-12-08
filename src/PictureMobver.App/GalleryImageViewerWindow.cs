@@ -13,7 +13,6 @@ using PictureMobver.Core.Models;
 using PictureMobver.Infrastructure.Imaging;
 using PictureMobver.Infrastructure.Caching;
 using Microsoft.Extensions.Logging;
-using PictureMobver.Infrastructure.Diagnostics;
 using SkiaSharp;
 using PictureMobver.Infrastructure.Gallery;
 
@@ -59,7 +58,7 @@ public sealed class GalleryImageViewerWindow : Window
     private LoadedMedia? _loadedMedia;
     private readonly IMediaFileStore _mediaFileStore;
     private readonly ViewerMediaDiskCache _viewerMediaCache;
-    private readonly ILogger<GalleryImageViewerWindow> _logger = PictureMobverLogging.CreateLogger<GalleryImageViewerWindow>();
+    private readonly ILogger<GalleryImageViewerWindow> _logger;
     private readonly GalleryDownloadOutcomeJournal? _outcomeJournal;
     private string? _lastSavedPath;
     private bool _preserveOriginalOnly;
@@ -84,11 +83,13 @@ public sealed class GalleryImageViewerWindow : Window
         string sequentialFormat = "Original",
         IMediaFileStore? mediaFileStore = null,
         ViewerMediaDiskCache? viewerMediaCache = null,
+        ILogger<GalleryImageViewerWindow>? logger = null,
         GalleryDownloadOutcomeJournal? outcomeJournal = null)
     {
         _providers = providers;
         _mediaFileStore = mediaFileStore ?? throw new ArgumentNullException(nameof(mediaFileStore));
         _viewerMediaCache = viewerMediaCache ?? throw new ArgumentNullException(nameof(viewerMediaCache));
+        _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         _outcomeJournal = outcomeJournal;
         _posts = posts;
         _viewModel = new GalleryViewerViewModel(posts, selectedIndex, LoadMediaForViewModelAsync);

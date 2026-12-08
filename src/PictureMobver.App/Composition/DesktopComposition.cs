@@ -10,6 +10,9 @@ using PictureMobver.Core.Abstractions;
 using PictureMobver.Core.Duplicates;
 using PictureMobver.Infrastructure.Files;
 using PictureMobver.Infrastructure.Sources;
+using PictureMobver.App.Configuration;
+using PictureMobver.Infrastructure.Diagnostics;
+using Microsoft.Extensions.Logging;
 
 namespace PictureMobver.App.Composition;
 
@@ -28,6 +31,7 @@ public sealed class DesktopComposition : IDisposable
         PixivGalleryProvider pixivProvider,
         ZerochanGalleryProvider zerochanProvider,
         IFileSortService fileSortService,
+        GalleryProviderSettingsStore providerSettingsStore,
         IDisposable[] ownedProviders,
         LocalFolderImageSourceProvider sourceProvider,
         StreamImageCatalog catalog,
@@ -44,6 +48,7 @@ public sealed class DesktopComposition : IDisposable
         PixivProvider = pixivProvider;
         ZerochanProvider = zerochanProvider;
         FileSortService = fileSortService;
+        ProviderSettingsStore = providerSettingsStore;
         SearchGalleryPage = new SearchGalleryPageUseCase(galleryProviders);
         _ownedProviders = ownedProviders;
         SourceProvider = sourceProvider;
@@ -62,7 +67,10 @@ public sealed class DesktopComposition : IDisposable
     public PixivGalleryProvider PixivProvider { get; }
     public ZerochanGalleryProvider ZerochanProvider { get; }
     public IFileSortService FileSortService { get; }
+    public GalleryProviderSettingsStore ProviderSettingsStore { get; }
     public SearchGalleryPageUseCase SearchGalleryPage { get; }
+
+    public ILogger<T> CreateLogger<T>() => PictureMobverLogging.CreateLogger<T>();
     public LocalFolderImageSourceProvider SourceProvider { get; }
     public StreamImageCatalog Catalog { get; }
     public IImagePreviewProvider PreviewProvider { get; }
@@ -77,9 +85,13 @@ public sealed class DesktopComposition : IDisposable
     public ViewerMediaDiskCache CreateViewerMediaCache(long capacityBytes = 768L * 1024 * 1024) =>
         new(MediaFileStore, capacityBytes);
 
-    public static DesktopComposition Create(XWebViewGalleryProvider xProvider, string? pixivSessionId = null, string? zerochanUserName = null)
+    public static DesktopComposition Create(
+        XWebViewGalleryProvider xProvider,
+        GalleryProviderSettingsStore? providerSettingsStore = null)
     {
         ArgumentNullException.ThrowIfNull(xProvider);
+        providerSettingsStore ??= new GalleryProviderSettingsStore();
+        var providerSettings = providerSettingsStore.Load();
 
         var danbooru = new DanbooruGalleryProvider();
         var gelbooru = new GelbooruGalleryProvider();
@@ -90,8 +102,8 @@ public sealed class DesktopComposition : IDisposable
         var rule34 = new Rule34GalleryProvider();
         var ehentai = new EHentaiGalleryProvider();
         var wallhaven = new WallhavenGalleryProvider();
-        var pixiv = new PixivGalleryProvider(sessionId: pixivSessionId);
-        var zerochan = new ZerochanGalleryProvider(userName: zerochanUserName ?? "PictureMobver");
+        var pixiv = new PixivGalleryProvider(sessionId: providerSettings.PixivSessionId);
+        var zerochan = new ZerochanGalleryProvider(userName: providerSettings.ZerochanUserName);
 
         IGallerySourceProvider[] providers =
         [
@@ -124,6 +136,7 @@ public sealed class DesktopComposition : IDisposable
             pixiv,
             zerochan,
             new FileSortService(),
+            providerSettingsStore,
             [danbooru, gelbooru, safebooru, konachan, e621, yandere, rule34, ehentai, wallhaven, pixiv, zerochan],
             sourceProvider,
             catalog,

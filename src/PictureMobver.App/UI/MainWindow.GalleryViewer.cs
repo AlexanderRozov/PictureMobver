@@ -47,7 +47,8 @@ public sealed partial class MainWindow
         var viewer = new GalleryImageViewerWindow(
             _galleryProviders, posts, index, localFiles, _galleryDestination,
             sequentialMode: true, sequentialFormat: format, mediaFileStore: _mediaFileStore,
-            viewerMediaCache: _desktopComposition.CreateViewerMediaCache(), outcomeJournal: _galleryOutcomeJournal);
+            viewerMediaCache: _desktopComposition.CreateViewerMediaCache(),
+            logger: _desktopComposition.CreateLogger<GalleryImageViewerWindow>(), outcomeJournal: _galleryOutcomeJournal);
         _sequentialGalleryViewer = viewer;
         GallerySequentialButton.IsEnabled = false;
         GallerySequentialStopButton.IsEnabled = true;
@@ -87,7 +88,7 @@ public sealed partial class MainWindow
         }
         var viewer = new GalleryImageViewerWindow(_galleryProviders, posts, index, localFiles, _galleryDestination,
             mediaFileStore: _mediaFileStore, viewerMediaCache: _desktopComposition.CreateViewerMediaCache(),
-            outcomeJournal: _galleryOutcomeJournal);
+            logger: _desktopComposition.CreateLogger<GalleryImageViewerWindow>(), outcomeJournal: _galleryOutcomeJournal);
         await viewer.ShowDialog(this);
     }
 
