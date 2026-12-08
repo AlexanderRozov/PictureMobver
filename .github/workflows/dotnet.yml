@@ -22,5 +22,11 @@ jobs:
         run: dotnet restore PictureMobver.sln
       - name: Build
         run: dotnet build PictureMobver.sln --configuration Release --no-restore
+      - name: Install Native AOT prerequisites
+        run: sudo apt-get update && sudo apt-get install -y clang zlib1g-dev
+      - name: Restore Native AOT runtime assets
+        run: dotnet restore src/PictureMobver.App/PictureMobver.App.csproj --runtime linux-x64
+      - name: Publish Native AOT (linux-x64)
+        run: dotnet publish src/PictureMobver.App/PictureMobver.App.csproj --configuration Release --runtime linux-x64 --self-contained true --no-restore -p:PublishAot=true -o artifacts/native-aot
       - name: Test
         run: dotnet test PictureMobver.sln --configuration Release --no-build --logger "trx;LogFileName=test-results.trx"
