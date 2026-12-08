@@ -2,6 +2,8 @@ using PictureMobver.Core.Media;
 using PictureMobver.Core.Tags;
 using PictureMobver.Infrastructure.Media;
 using PictureMobver.Infrastructure.Tags;
+using System.Security.Cryptography;
+using System.Text;
 
 namespace PictureMobver.Infrastructure.Tests;
 
@@ -100,7 +102,8 @@ public sealed class SqliteMediaSearchRepositoryTests
         SqliteMediaLibraryRepository repository, string directory, string suffix)
     {
         var now = DateTimeOffset.UtcNow;
-        var asset = new MediaAsset(Guid.NewGuid(), new string((char)('A' + suffix[0] % 20), 64),
+        var sha256 = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(suffix)));
+        var asset = new MediaAsset(Guid.NewGuid(), sha256,
             null, null, null, false, 640, 480, "PNG", 1000, now, now);
         var path = Path.Combine(directory, Guid.NewGuid().ToString("N") + ".png");
         return await repository.RegisterAsync(asset,
