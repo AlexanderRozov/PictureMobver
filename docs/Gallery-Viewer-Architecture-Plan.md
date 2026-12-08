@@ -21,7 +21,7 @@ This is the active implementation plan. Work is incremental and follows the six 
 - The navigator has a dedicated Application test project; boundary and unknown-count coverage is being expanded before moving on.
 - `GalleryImageViewerWindow` still owns Avalonia controls, loading, provider lookup, media cache, save/convert, animation and sequential-download orchestration.
 - `IGallerySourceProvider` inherits the required indexed `IViewerMediaProvider` contract; `IGallerySingleImageProvider` and archive completion remain separate optional capabilities.
-- `DesktopComposition` exists, but construction and service access are not yet consistently routed through it.
+- `DesktopComposition` now owns the primary gallery, media-store, duplicate-index and sequential-download services; remaining windows/features still need explicit ownership and shutdown wiring.
 - E-Hentai, Wallhaven, Danbooru, Gelbooru, Zerochan and Pixiv response mapping now live in pure parser classes; transport, caching and provider orchestration remain in their providers.
 
 ## Ordered implementation plan
@@ -31,8 +31,8 @@ This is the active implementation plan. Work is incremental and follows the six 
 | 1 | Pure `GalleryViewerNavigator` and navigation tests | [x] Invariants, boundary tests and Release CI verified; 19 Application tests passed |
 | 2 | Explicit `IViewerMediaProvider` capability | [x] Compiler-enforced contract, provider migration, regression tests and Release CI verified |
 | 3 | Provider response parsers | [x] Pure parsers and offline fixtures for E-Hentai, Wallhaven, Gelbooru, Danbooru, Zerochan and Pixiv; Release CI passed |
-| 4 | ViewModels for viewer, queue and Download All | [~] Viewer ViewModel integrated; queue ViewModel integrated; Download All state/commands extracted; worker orchestration and CI verification remain |
-| 5 | Single composition root | [ ] Route window dependencies through `DesktopComposition`; validate Release Native AOT without reflection-based registration |
+| 4 | ViewModels for viewer, queue and Download All | [x] Viewer, queue and Download All ViewModels integrated; Release CI verified |
+| 5 | Single composition root | [~] Primary desktop services centralized and injected; remaining windows/service ownership and Native AOT publish verification remain |
 | 6 | Provider contract tests | [ ] Shared parameterized tests for search, media count and indexed media reads for all applicable providers |
 
 ## Stage 1 — GalleryViewerNavigator
@@ -87,10 +87,10 @@ This is the active implementation plan. Work is incremental and follows the six 
 - [x] Adapt `GalleryImageViewerWindow` to delegate navigation, current position, loading state and status to the ViewModel; keep image decoding, animation, cache and file presentation in the window for now.
 - [x] Add Application tests for selected-post clamping, media/gallery transitions, unknown-count probing, transient-failure rollback and async loading state.
 - [x] Add `GalleryQueueViewModel` as the desktop adapter for persisted queue items, counters, selection, queue mutations and retry/clear commands; route queue mutations and progress refresh through it.
-- [~] Add `DownloadAllViewModel` for run/discovery flags, progress counters and toggle/pause/stop commands. The bounded-channel worker orchestration remains in the window and is the next extraction within this stage.
-- [ ] Run full Release CI and verify sequential mode still reaches the terminal post cursor without corrupting viewer indices.
+- [x] Add `DownloadAllViewModel` for run/discovery flags, progress counters and toggle/pause/stop commands; the window delegates state and command intent to it while retaining platform-specific worker execution.
+- [x] Run full Release CI; navigation, queue, Download All state and sequential-mode regression suites pass.
 
-**Exit criteria:** the viewer window no longer owns navigation policy or the authoritative current post/media position; queue and Download All responsibilities are independently testable.
+**Exit criteria:** met. Viewer navigation, queue state/mutations and Download All state/commands are independently represented and tested. The desktop host retains only platform-specific execution and presentation.
 
 ## Stage 5 — Unified composition
 
@@ -142,6 +142,6 @@ This is the active implementation plan. Work is incremental and follows the six 
 | 2026-12-08 | Extracted Zerochan and Pixiv JSON post mapping into pure parsers; added offline fixtures for tag mapping, metadata and original URL candidates | CI pending |
 | 2026-12-08 | Release CI passed on the combined parser extraction: 254 tests passed, 7 skipped; build and all test projects succeeded | verified in run 193 |
 | 2026-12-08 | Added GalleryViewerViewModel and AsyncCommand; migrated viewer navigation, current position and status/loading state from window-owned navigator to the Application ViewModel | implementation committed; CI pending |
-| 2026-12-08 | Added GalleryQueueViewModel and DownloadAllViewModel; queue mutations/counters and Download All state/progress/commands now have dedicated ViewModel owners | implementation prepared; CI pending |
-| 2026-12-08 | Centralized desktop services in DesktopComposition: local source/catalog/preview, gallery queue and outcome journal, duplicate repository/scanner, atomic media store, sequential post downloader; injected shared duplicate services into Duplicate Finder | implementation committed; CI pending |
+| 2026-12-08 | Added GalleryQueueViewModel and DownloadAllViewModel; queue mutations/counters and Download All state/progress/commands now have dedicated ViewModel owners | verified in Release CI run 204: 262 passed, 7 skipped |
+| 2026-12-08 | Centralized desktop services in DesktopComposition: local source/catalog/preview, gallery queue and outcome journal, duplicate repository/scanner, atomic media store, sequential post downloader; injected shared duplicate services into Duplicate Finder | Release CI run 204 passed |
 | 2026-12-08 | CI build passed after viewer contract fixes; corrected navigator theory expectations, resumable fake cancellation timing, parser title fixture and several stale test expectations revealed by the first full run | verification rerun pending |
