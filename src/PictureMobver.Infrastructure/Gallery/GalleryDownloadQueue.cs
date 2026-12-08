@@ -911,26 +911,6 @@ public sealed class GalleryDownloadQueue
         }
     }
 
-    private static async Task<OperationResult> ExecuteStorageOperationAsync(
-        Func<Task> operation,
-        string errorCode)
-    {
-        try
-        {
-            await operation();
-            return OperationResult.Success();
-        }
-        catch (OperationCanceledException)
-        {
-            throw;
-        }
-        catch (Exception exception) when (
-            exception is SqliteException or IOException or UnauthorizedAccessException)
-        {
-            return OperationResult.Failure(Error.Storage(errorCode, exception.Message));
-        }
-    }
-
     private Task<OperationResult> PersistHashAsync(
         string hash, string path, CancellationToken cancellationToken) =>
         _persistence.PersistHashAsync(hash, path, cancellationToken);
