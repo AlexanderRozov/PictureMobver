@@ -12,7 +12,7 @@ Status legend: [x] verified complete, [~] partially implemented / audit incomple
 |---|---|---|
 | 1 | Architecture audit and Result foundation | [~] Result primitives and failure mapping exist; queue/provider contract migration remains |
 | 2 | Core / Infrastructure boundary cleanup | [x] File sorting moved behind a Core contract; Core source audit found no concrete filesystem, HTTP, SQLite or imaging adapters |
-| 3 | Result integration in download workflows | [~] Provider, outcome journal, queue persistence, hashing and typed queue mutation entry points are in place; SQLite initialization/recovery is isolated behind persistence; legacy mutation methods and remaining filesystem paths still need migration |
+| 3 | Result integration in download workflows | [~] Provider, outcome journal, queue persistence, hashing and typed queue mutation entry points are in place; all queue SQLite reads and mutations are isolated behind persistence; remaining filesystem paths and legacy exception wrappers still need audit |
 | 4 | Application use cases and MainWindow orchestration | [ ] Pending |
 | 5 | CancellationToken coverage | [~] Some contracts already support cancellation; systematic audit pending |
 | 6 | MVVM and immutable Records | [ ] Systematic MVVM migration and DTO/model immutability audit have not started; the separate one-type-per-file cleanup is completed |
@@ -37,6 +37,7 @@ Status legend: [x] verified complete, [~] partially implemented / audit incomple
 - [x] A hash/read failure after a successful download preserves the file and marks the queue item Completed; no network retry is triggered.
 - [x] Add typed `Result` / `OperationResult` entry points for queue load, enqueue, remove, order and clear while preserving existing public methods for compatibility.
 - [x] Move SQLite schema initialization, queue/settings/hash snapshot reads, legacy-item import transaction and stale-hash deletion behind `IGalleryDownloadQueuePersistence`.
+- [x] Move enqueue batch upserts, removal, clear and queue-order writes behind `IGalleryDownloadQueuePersistence`; mutate in-memory queue state only after persistence succeeds.
 - [x] Keep filesystem checks, legacy JSON reading/backup and file hashing outside the SQLite adapter; queue initialization completes only after snapshot and recovery work succeeds.
 - [x] Apply enqueue/remove in-memory changes only after the SQLite transaction commits; update queue order only after its setting is persisted.
 - [~] Added tests for hash storage failure and local provider storage failure without retry; execution is pending.
@@ -120,7 +121,7 @@ Audit evidence: project files, Core abstractions, `FileSortService.cs`, `ImageCa
 ## Change log
 
 | Date | Change | Commit |
-| 2026-12-08 | Isolated SQLite queue initialization and recovery snapshot loading behind the persistence adapter; separated legacy JSON/file checks from database operations and added typed startup failure coverage | `238a443de7ba5c3835e0c575094e595414e2f17f` |
+| 2026-12-08 | Moved enqueue/remove/clear/order SQLite mutations behind the persistence adapter; added a failure-path test proving enqueue does not mutate in-memory state when persistence fails | pending |\n| 2026-12-08 | Isolated SQLite queue initialization and recovery snapshot loading behind the persistence adapter; separated legacy JSON/file checks from database operations and added typed startup failure coverage | `238a443de7ba5c3835e0c575094e595414e2f17f` |
 | 2026-12-08 | Migrated gallery queue UI actions to typed Result methods and display storage errors instead of allowing SQLite exceptions to escape UI handlers | `59ec77991676bc6012ca42661488dcf2674cb3d5` |
 | 2026-12-08 | Added typed queue mutation entry points and deferred in-memory enqueue/remove/order changes until SQLite persistence succeeds; legacy methods remain for compatibility | `6281c956e02dfe3275a4100e8639f132fed8b896` |
 | 2026-12-08 | Isolated queue SHA-256 hashing behind a typed storage result; preserve successfully downloaded files when local hashing fails; added no-retry tests for hash and provider storage failures | `e3a015fbf54deb5938201dfdca02c221b9ce60b9`, `dac2b4fcb6134b710c3ee7c5042fe157a55405d5` |

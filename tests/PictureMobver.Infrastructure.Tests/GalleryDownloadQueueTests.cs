@@ -57,6 +57,28 @@ public sealed class GalleryDownloadQueueTests
     }
 
     [Fact]
+    public async Task Enqueue_does_not_change_memory_when_queue_persistence_fails()
+    {
+        var directory = CreateTemporaryDirectory();
+        try
+        {
+            var persistence = new FailingGalleryDownloadQueuePersistence(failMutations: true);
+            var queue = new GalleryDownloadQueue(Path.Combine(directory, "queue.db"), persistence);
+            await queue.LoadAsync();
+
+            var result = await queue.EnqueueResultAsync([CreatePost(89)], directory);
+
+            Assert.True(result.IsFailure);
+            Assert.Equal("gallery_queue.enqueue_storage", result.Error!.Code);
+            Assert.Empty(queue.Items);
+        }
+        finally
+        {
+            if (Directory.Exists(directory)) Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [Fact]
     public async Task Queue_does_not_start_provider_download_when_initial_state_cannot_be_persisted()
     {
         var directory = CreateTemporaryDirectory();

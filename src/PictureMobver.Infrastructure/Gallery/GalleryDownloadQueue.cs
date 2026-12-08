@@ -23,7 +23,6 @@ public sealed class GalleryDownloadQueue
     private readonly IGalleryDownloadQueuePersistence _persistence;
     private readonly IGalleryFileHashService _fileHashService;
     private static readonly GalleryDownloadProviderAdapter ProviderAdapter = new();
-    private readonly string _connectionString;
     private readonly ILogger<GalleryDownloadQueue> _logger = PictureMobverLogging.CreateLogger<GalleryDownloadQueue>();
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly ConcurrentDictionary<(string SourceId, long PostId), GalleryDownloadQueueItem> _items = new();
@@ -61,13 +60,6 @@ public sealed class GalleryDownloadQueue
         }
 
         _outcomeJournal = new GalleryDownloadOutcomeJournal(_databasePath);
-        _connectionString = new SqliteConnectionStringBuilder
-        {
-            DataSource = _databasePath,
-            Mode = SqliteOpenMode.ReadWriteCreate,
-            Cache = SqliteCacheMode.Shared,
-            Pooling = true
-        }.ToString();
         _persistence = persistence ?? new SqliteGalleryDownloadQueuePersistence(_connectionString);
         _fileHashService = fileHashService ?? new GalleryFileHashService();
     }
@@ -305,14 +297,12 @@ public sealed class GalleryDownloadQueue
         CancellationToken cancellationToken = default)
     {
         if (!_initialized) await LoadAsync(cancellationToken);
+        var postSnapshot = posts.ToArray();
         await _gate.WaitAsync(cancellationToken);
         try
         {
-            await using var connection = await OpenConnectionAsync(cancellationToken);
-            await using var transaction = connection.BeginTransaction();
-            var added = 0;
             var pendingUpdates = new List<GalleryDownloadQueueItem>();
-            foreach (var post in posts)
+            foreach (var post in postSnapshot)
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 var key = (post.SourceId, post.Id);
@@ -325,7 +315,7 @@ public sealed class GalleryDownloadQueue
                         (File.Exists(existing.DownloadedPath) || Directory.Exists(existing.DownloadedPath)))
                         continue;
 
-                    var updated = existing with
+                    pendingUpdates.Add(existing with
                     {
                         Post = post,
                         DestinationDirectory = destinationDirectory,
@@ -333,24 +323,22 @@ public sealed class GalleryDownloadQueue
                         DownloadedPath = null,
                         Error = null,
                         AddedAtUtc = DateTimeOffset.UtcNow
-                    };
-                    await UpsertAsync(connection, transaction, updated, cancellationToken);
-                    pendingUpdates.Add(updated);
-                    added++;
+                    });
                     continue;
                 }
 
-                var item = new GalleryDownloadQueueItem(post.SourceId, post.Id, post,
-                    destinationDirectory, GalleryDownloadStatus.Pending, null, null, DateTimeOffset.UtcNow);
-                await UpsertAsync(connection, transaction, item, cancellationToken);
-                pendingUpdates.Add(item);
-                added++;
+                pendingUpdates.Add(new GalleryDownloadQueueItem(post.SourceId, post.Id, post,
+                    destinationDirectory, GalleryDownloadStatus.Pending, null, null, DateTimeOffset.UtcNow));
             }
-            await transaction.CommitAsync(cancellationToken);
+
+            var persistResult = await _persistence.PersistItemsAsync(pendingUpdates, cancellationToken);
+            if (persistResult.IsFailure)
+                throw new IOException(persistResult.Error!.Message);
+
             foreach (var item in pendingUpdates)
                 _items[(item.SourceId, item.PostId)] = item;
             RebuildPendingQueues();
-            return added;
+            return pendingUpdates.Count;
         }
         finally { _gate.Release(); }
     }
@@ -363,15 +351,9 @@ public sealed class GalleryDownloadQueue
         await _gate.WaitAsync(cancellationToken);
         try
         {
-            await using var connection = await OpenConnectionAsync(cancellationToken);
-            await using var command = connection.CreateCommand();
-            command.CommandText = """
-                INSERT INTO gallery_queue_settings(setting_key, setting_value)
-                VALUES('order', $value)
-                ON CONFLICT(setting_key) DO UPDATE SET setting_value=excluded.setting_value;
-                """;
-            command.Parameters.AddWithValue("$value", order.ToString());
-            await command.ExecuteNonQueryAsync(cancellationToken);
+            var persistResult = await _persistence.PersistQueueOrderAsync(order, cancellationToken);
+            if (persistResult.IsFailure)
+                throw new IOException(persistResult.Error!.Message);
             _queueOrder = order;
             RebuildPendingQueues();
         }
@@ -387,27 +369,18 @@ public sealed class GalleryDownloadQueue
         await _gate.WaitAsync(cancellationToken);
         try
         {
-            await using var connection = await OpenConnectionAsync(cancellationToken);
-            await using var transaction = connection.BeginTransaction();
-            var removed = 0;
-            var removedKeys = new List<(string SourceId, long PostId)>();
-            foreach (var key in keySet)
-            {
-                if (!_items.TryGetValue(key, out var item) || item.Status == GalleryDownloadStatus.Downloading)
-                    continue;
-                await using var command = connection.CreateCommand();
-                command.Transaction = transaction;
-                command.CommandText = "DELETE FROM gallery_download_queue WHERE source_id=$source AND post_id=$id;";
-                command.Parameters.AddWithValue("$source", key.SourceId);
-                command.Parameters.AddWithValue("$id", key.PostId);
-                removed += await command.ExecuteNonQueryAsync(cancellationToken);
-                removedKeys.Add(key);
-            }
-            await transaction.CommitAsync(cancellationToken);
-            foreach (var key in removedKeys)
+            var removableKeys = keySet
+                .Where(key => _items.TryGetValue(key, out var item) &&
+                              item.Status != GalleryDownloadStatus.Downloading)
+                .ToArray();
+            var removeResult = await _persistence.RemoveItemsAsync(removableKeys, cancellationToken);
+            if (removeResult.IsFailure)
+                throw new IOException(removeResult.Error!.Message);
+
+            foreach (var key in removableKeys)
                 _items.TryRemove(key, out _);
             RebuildPendingQueues();
-            return removed;
+            return removeResult.Value;
         }
         finally { _gate.Release(); }
     }
@@ -418,19 +391,17 @@ public sealed class GalleryDownloadQueue
         await _gate.WaitAsync(cancellationToken);
         try
         {
-            await using var connection = await OpenConnectionAsync(cancellationToken);
-            await using var command = connection.CreateCommand();
-            command.CommandText = "DELETE FROM gallery_download_queue WHERE status <> $downloading;";
-            command.Parameters.AddWithValue("$downloading", (int)GalleryDownloadStatus.Downloading);
-            var removed = await command.ExecuteNonQueryAsync(cancellationToken);
-            foreach (var key in _items.Where(x => x.Value.Status != GalleryDownloadStatus.Downloading)
-                         .Select(x => x.Key).ToArray())
+            var clearResult = await _persistence.ClearItemsAsync(
+                GalleryDownloadStatus.Downloading, cancellationToken);
+            if (clearResult.IsFailure)
+                throw new IOException(clearResult.Error!.Message);
+
+            foreach (var key in _items
+                         .Where(pair => pair.Value.Status != GalleryDownloadStatus.Downloading)
+                         .Select(pair => pair.Key).ToArray())
                 _items.TryRemove(key, out _);
-            _pendingBySource.Clear();
-            await using var optimize = connection.CreateCommand();
-            optimize.CommandText = "PRAGMA optimize;";
-            await optimize.ExecuteNonQueryAsync(cancellationToken);
-            return removed;
+            RebuildPendingQueues();
+            return clearResult.Value;
         }
         finally { _gate.Release(); }
     }
@@ -972,56 +943,5 @@ public sealed class GalleryDownloadQueue
         }
     }
 
-    private async Task<SqliteConnection> OpenConnectionAsync(CancellationToken cancellationToken)
-    {
-        var connection = new SqliteConnection(_connectionString);
-        await connection.OpenAsync(cancellationToken);
-        await using var pragma = connection.CreateCommand();
-        pragma.CommandText = "PRAGMA synchronous=NORMAL; PRAGMA busy_timeout=5000;";
-        await pragma.ExecuteNonQueryAsync(cancellationToken);
-        return connection;
-    }
-
-    private Task<OperationResult> PersistHashAsync(
-        string hash, string path, CancellationToken cancellationToken) =>
-        _persistence.PersistHashAsync(hash, path, cancellationToken);
-
-    private Task<OperationResult> PersistItemAsync(
-        GalleryDownloadQueueItem item, CancellationToken cancellationToken) =>
-        _persistence.PersistItemAsync(item, cancellationToken);
-
-    private static async Task UpsertAsync(
-        SqliteConnection connection, SqliteTransaction transaction,
-        GalleryDownloadQueueItem item, CancellationToken cancellationToken)
-    {
-        await using var command = connection.CreateCommand();
-        command.Transaction = transaction;
-        command.CommandText = """
-            INSERT INTO gallery_download_queue
-                (source_id, post_id, post_json, destination_directory, status, downloaded_path, error, added_at_utc)
-            VALUES ($source, $id, $post, $destination, $status, $path, $error, $added)
-            ON CONFLICT(source_id, post_id) DO UPDATE SET
-                post_json=excluded.post_json,
-                destination_directory=excluded.destination_directory,
-                status=excluded.status,
-                downloaded_path=excluded.downloaded_path,
-                error=excluded.error,
-                added_at_utc=excluded.added_at_utc;
-            """;
-        AddParameters(command, item);
-        await command.ExecuteNonQueryAsync(cancellationToken);
-    }
-
-    private static void AddParameters(SqliteCommand command, GalleryDownloadQueueItem item)
-    {
-        command.Parameters.AddWithValue("$source", item.SourceId);
-        command.Parameters.AddWithValue("$id", item.PostId);
-        command.Parameters.AddWithValue("$post", JsonSerializer.Serialize(item.Post, GalleryDownloadQueueJsonContext.Default.GalleryPost));
-        command.Parameters.AddWithValue("$destination", item.DestinationDirectory);
-        command.Parameters.AddWithValue("$status", (int)item.Status);
-        command.Parameters.AddWithValue("$path", (object?)item.DownloadedPath ?? DBNull.Value);
-        command.Parameters.AddWithValue("$error", (object?)item.Error ?? DBNull.Value);
-        command.Parameters.AddWithValue("$added", item.AddedAtUtc.ToUnixTimeMilliseconds());
-    }
 
 }

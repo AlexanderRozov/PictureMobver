@@ -136,6 +136,76 @@ public sealed class SqliteGalleryDownloadQueuePersistence : IGalleryDownloadQueu
             await transaction.CommitAsync(cancellationToken);
         }, "gallery_queue.hash_cleanup");
 
+    public Task<OperationResult> PersistItemsAsync(
+        IReadOnlyList<GalleryDownloadQueueItem> items, CancellationToken cancellationToken = default) =>
+        ExecuteStorageOperationAsync(async () =>
+        {
+            if (items.Count == 0) return;
+            await using var connection = await OpenConnectionAsync(cancellationToken);
+            await using var transaction = connection.BeginTransaction();
+            foreach (var item in items)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                await using var command = connection.CreateCommand();
+                command.Transaction = transaction;
+                AddQueueItem(command, item);
+                await command.ExecuteNonQueryAsync(cancellationToken);
+            }
+            await transaction.CommitAsync(cancellationToken);
+        }, "gallery_queue.enqueue_storage");
+
+    public Task<Result<int>> RemoveItemsAsync(
+        IReadOnlyList<(string SourceId, long PostId)> keys, CancellationToken cancellationToken = default) =>
+        ExecuteStorageResultAsync(async () =>
+        {
+            if (keys.Count == 0) return 0;
+            await using var connection = await OpenConnectionAsync(cancellationToken);
+            await using var transaction = connection.BeginTransaction();
+            var removed = 0;
+            foreach (var key in keys)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                await using var command = connection.CreateCommand();
+                command.Transaction = transaction;
+                command.CommandText = "DELETE FROM gallery_download_queue WHERE source_id=$source AND post_id=$id;";
+                command.Parameters.AddWithValue("$source", key.SourceId);
+                command.Parameters.AddWithValue("$id", key.PostId);
+                removed += await command.ExecuteNonQueryAsync(cancellationToken);
+            }
+            await transaction.CommitAsync(cancellationToken);
+            return removed;
+        }, "gallery_queue.remove_storage");
+
+    public Task<Result<int>> ClearItemsAsync(
+        GalleryDownloadStatus preservedStatus, CancellationToken cancellationToken = default) =>
+        ExecuteStorageResultAsync(async () =>
+        {
+            await using var connection = await OpenConnectionAsync(cancellationToken);
+            await using var command = connection.CreateCommand();
+            command.CommandText = "DELETE FROM gallery_download_queue WHERE status <> $preserved;";
+            command.Parameters.AddWithValue("$preserved", (int)preservedStatus);
+            var removed = await command.ExecuteNonQueryAsync(cancellationToken);
+            await using var optimize = connection.CreateCommand();
+            optimize.CommandText = "PRAGMA optimize;";
+            await optimize.ExecuteNonQueryAsync(cancellationToken);
+            return removed;
+        }, "gallery_queue.clear_storage");
+
+    public Task<OperationResult> PersistQueueOrderAsync(
+        GalleryDownloadOrder order, CancellationToken cancellationToken = default) =>
+        ExecuteStorageOperationAsync(async () =>
+        {
+            await using var connection = await OpenConnectionAsync(cancellationToken);
+            await using var command = connection.CreateCommand();
+            command.CommandText = """
+                INSERT INTO gallery_queue_settings(setting_key, setting_value)
+                VALUES('order', $value)
+                ON CONFLICT(setting_key) DO UPDATE SET setting_value=excluded.setting_value;
+                """;
+            command.Parameters.AddWithValue("$value", order.ToString());
+            await command.ExecuteNonQueryAsync(cancellationToken);
+        }, "gallery_queue.order_storage");
+
     public Task<OperationResult> PersistItemAsync(
         GalleryDownloadQueueItem item, CancellationToken cancellationToken = default) =>
         ExecuteStorageOperationAsync(async () =>
