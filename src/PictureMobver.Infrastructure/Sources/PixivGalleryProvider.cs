@@ -11,7 +11,7 @@ using System.Text.Json;
 namespace PictureMobver.Infrastructure.Sources;
 
 /// <summary>Pixiv public AJAX search adapter. PHPSESSID can be supplied for account-gated results.</summary>
-public sealed class PixivGalleryProvider : IResumableGalleryDownloadProvider, IDisposable
+public sealed class PixivGalleryProvider : IResumableGalleryDownloadProvider, IViewerMediaProvider, IDisposable
 {
     private static readonly Uri SiteUri = new("https://www.pixiv.net/");
     private readonly HttpClient _client;

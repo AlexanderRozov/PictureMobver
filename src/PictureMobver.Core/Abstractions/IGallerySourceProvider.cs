@@ -13,13 +13,8 @@ public interface IGallerySourceProvider
     Task<Stream> OpenReadAsync(Uri mediaUri, CancellationToken cancellationToken = default);
     Task<Stream> OpenViewerReadAsync(GalleryPost post, CancellationToken cancellationToken = default) =>
         OpenReadAsync(new Uri(post.FileUrl, UriKind.Absolute), cancellationToken);
-    Task<int?> GetViewerMediaCountAsync(GalleryPost post, CancellationToken cancellationToken = default) =>
-        Task.FromResult<int?>(1);
-    Task<Stream> OpenViewerReadAsync(
-        GalleryPost post, int mediaIndex, CancellationToken cancellationToken = default) =>
-        mediaIndex == 0
-            ? OpenViewerReadAsync(post, cancellationToken)
-            : throw new ArgumentOutOfRangeException(nameof(mediaIndex), "This gallery source exposes one viewer image per post.");
+    // Multi-image posts: implement IViewerMediaProvider. Callers use the extension methods in
+    // GallerySourceProviderViewerExtensions (GetViewerMediaCountOrSingleAsync / OpenViewerMediaAsync).
     /// <summary>Returns alternate original URLs to try after the indexed URL fails with 404.</summary>
     Task<IReadOnlyList<Uri>> ResolveOriginalMediaUrlsAsync(GalleryPost post, CancellationToken cancellationToken = default) =>
         Task.FromResult<IReadOnlyList<Uri>>(Array.Empty<Uri>());

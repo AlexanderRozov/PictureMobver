@@ -8,6 +8,7 @@ using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using PictureMobver.Application.Gallery;
 using PictureMobver.Application.Sources;
+using PictureMobver.Core.Abstractions;
 using PictureMobver.Core.Models;
 using PictureMobver.Infrastructure.Imaging;
 using PictureMobver.Infrastructure.Caching;
@@ -46,10 +47,12 @@ public sealed class GalleryImageViewerWindow : Window
     private CancellationTokenSource? _loadCancellation;
     private CancellationTokenSource? _prefetchCancellation;
     private Task _prefetchTask = Task.CompletedTask;
-    private int _index;
-    private int _currentMediaIndex;
-    private int _currentMediaCount = 1;
-    private bool _currentMediaCountKnown = true;
+    private readonly GalleryViewerNavigator _navigator = new();
+    // Thin aliases over the navigator so the rest of this window keeps its vocabulary.
+    private int _index { get => _navigator.PostIndex; set => _navigator.PostIndex = value; }
+    private int _currentMediaIndex { get => _navigator.MediaIndex; set => _navigator.MediaIndex = value; }
+    private int _currentMediaCount { get => _navigator.MediaCount; set => _navigator.MediaCount = value; }
+    private bool _currentMediaCountKnown { get => _navigator.MediaCountKnown; set => _navigator.MediaCountKnown = value; }
     private bool _lastLoadOutOfRange;
     private double _fitScale = 1;
     private readonly string? _destinationDirectory;
@@ -87,6 +90,7 @@ public sealed class GalleryImageViewerWindow : Window
         _viewerMediaCache = new ViewerMediaDiskCache(_mediaFileStore, 768L * 1024 * 1024);
         _outcomeJournal = outcomeJournal;
         _posts = posts;
+        _navigator.PostCount = posts.Count;
         _localFiles = localFiles ?? new Dictionary<(string SourceId, long Id), LocalGalleryFile>();
         _destinationDirectory = destinationDirectory;
         _sequentialMode = sequentialMode;
@@ -237,56 +241,58 @@ public sealed class GalleryImageViewerWindow : Window
 
         if (delta > 0)
         {
-            // Stay inside the gallery while the provider reports another media
-            // index. When the total is unknown (or larger than the real gallery),
-            // probe the next index and only leave once the provider confirms that
-            // it does not exist.
-            var canAdvanceMedia = !_currentMediaCountKnown ||
-                                  _currentMediaIndex + 1 < _currentMediaCount;
-            if (!canAdvanceMedia)
+            switch (_navigator.PlanNext())
             {
-                await MoveToGalleryAsync(1);
-                return;
+                case ViewerStep.NextGallery:
+                    await MoveToGalleryAsync(1);
+                    return;
+                case ViewerStep.NextMedia:
+                    await AdvanceMediaAsync();
+                    return;
+                default:
+                    return;
             }
-
-            var previousMediaIndex = _currentMediaIndex;
-            _currentMediaIndex++;
-            if (await LoadCurrentAsync()) return;
-
-            if (_lastLoadOutOfRange)
-            {
-                // This media index does not exist. Clamp the advertised total so
-                // next/previous stop offering it, then advance to the next post.
-                _currentMediaCount = Math.Max(1, previousMediaIndex + 1);
-                _currentMediaCountKnown = true;
-                _currentMediaIndex = previousMediaIndex;
-                if (!await MoveToGalleryAsync(1))
-                    await LoadCurrentAsync();
-                return;
-            }
-
-            // A transient failure must not silently skip the media we were viewing.
-            _currentMediaIndex = previousMediaIndex;
-            await LoadCurrentAsync();
-            return;
         }
 
-        if (_currentMediaIndex > 0)
+        switch (_navigator.PlanPrevious())
         {
-            _currentMediaIndex--;
-            await LoadCurrentAsync();
+            case ViewerStep.PreviousMedia:
+                _navigator.MediaIndex--;
+                await LoadCurrentAsync();
+                return;
+            case ViewerStep.PreviousGallery:
+                await MoveToGalleryAsync(-1);
+                return;
+        }
+    }
+
+    /// <summary>
+    /// Stays inside the gallery while the provider has another image. When the total is unknown the next
+    /// index is probed, and the gallery is left only after the provider confirms it does not exist.
+    /// </summary>
+    private async Task AdvanceMediaAsync()
+    {
+        var previousMediaIndex = _navigator.MediaIndex;
+        _navigator.MediaIndex++;
+        if (await LoadCurrentAsync()) return;
+
+        if (_lastLoadOutOfRange)
+        {
+            // That index does not exist: stop advertising it, then go on to the next post.
+            _navigator.MarkMediaEnded(previousMediaIndex);
+            if (!await MoveToGalleryAsync(1))
+                await LoadCurrentAsync();
             return;
         }
 
-        await MoveToGalleryAsync(-1);
+        // A transient failure must not silently skip the image we were viewing.
+        _navigator.MediaIndex = previousMediaIndex;
+        await LoadCurrentAsync();
     }
 
     private async Task<bool> MoveToGalleryAsync(int delta)
     {
-        var next = _index + delta;
-        if (next < 0 || next >= _posts.Count) return false;
-        _index = next;
-        _currentMediaIndex = 0;
+        if (!_navigator.TryMoveToGallery(delta)) return false;
         await LoadCurrentAsync();
         return true;
     }
@@ -337,10 +343,8 @@ public sealed class GalleryImageViewerWindow : Window
 
         try
         {
-            var mediaCount = await provider.GetViewerMediaCountAsync(post, token);
-            _currentMediaCount = Math.Max(1, mediaCount ?? 1);
-            _currentMediaCountKnown = mediaCount.HasValue;
-            _currentMediaIndex = Math.Clamp(_currentMediaIndex, 0, _currentMediaCount - 1);
+            var mediaCount = await provider.GetViewerMediaCountOrSingleAsync(post, token);
+            _navigator.SetMediaCount(mediaCount);
             _title.Text = $"{post.SourceId} · #{post.Id}" +
                 (_currentMediaCount > 1 ? $" · image {_currentMediaIndex + 1}/{_currentMediaCount}" : string.Empty) +
                 $" · {post.DimensionsText} · {post.FileExtension}";
@@ -397,7 +401,7 @@ public sealed class GalleryImageViewerWindow : Window
                             try
                             {
                                 await using var source = candidateIndex == 0
-                                    ? await provider.OpenViewerReadAsync(post, _currentMediaIndex, token)
+                                    ? await provider.OpenViewerMediaAsync(post, _currentMediaIndex, token)
                                     : await provider.OpenReadAsync(candidates[candidateIndex], token);
                                 stagedMedia = await _mediaFileStore.StageAsync(source, post.FileExtension,
                                     512L * 1024 * 1024, token);
@@ -564,23 +568,16 @@ public sealed class GalleryImageViewerWindow : Window
         var cached = false;
         try
         {
-            var nextPostIndex = _index;
-            var nextMediaIndex = _currentMediaIndex + 1;
-            // Only roll over to the next post when the total is known. An unknown
-            // total may still have media at this index, so probe it instead.
-            if (_currentMediaCountKnown && nextMediaIndex >= _currentMediaCount)
-            {
-                nextPostIndex++;
-                nextMediaIndex = 0;
-            }
-            if (nextPostIndex >= _posts.Count) return;
+            if (_navigator.PeekNext() is not { } nextPosition) return;
+            var nextPostIndex = nextPosition.PostIndex;
+            var nextMediaIndex = nextPosition.MediaIndex;
 
             var post = _posts[nextPostIndex];
             var cacheKey = new ViewerMediaCacheKey(post.SourceId, post.Id, nextMediaIndex);
             if (_viewerMediaCache.TryGet(cacheKey, out _)) return;
 
             var provider = _providers.GetRequired(post.SourceId);
-            var mediaCount = await provider.GetViewerMediaCountAsync(post, cancellationToken);
+            var mediaCount = await provider.GetViewerMediaCountOrSingleAsync(post, cancellationToken);
             // A known total bounds the prefetch; an unknown total means "try it".
             if (mediaCount.HasValue && nextMediaIndex >= Math.Max(1, mediaCount.Value)) return;
             if (_viewerMediaCache.TryGet(cacheKey, out _)) return;
@@ -604,7 +601,7 @@ public sealed class GalleryImageViewerWindow : Window
             }
             else
             {
-                await using var source = await provider.OpenViewerReadAsync(post, nextMediaIndex, cancellationToken);
+                await using var source = await provider.OpenViewerMediaAsync(post, nextMediaIndex, cancellationToken);
                 stagedMedia = await _mediaFileStore.StageAsync(source, post.FileExtension,
                     512L * 1024 * 1024, cancellationToken);
             }
@@ -917,7 +914,7 @@ public sealed class GalleryImageViewerWindow : Window
                 int mediaCount;
                 try
                 {
-                    mediaCount = Math.Max(1, await provider.GetViewerMediaCountAsync(
+                    mediaCount = Math.Max(1, await provider.GetViewerMediaCountOrSingleAsync(
                         post, _loadCancellation?.Token ?? CancellationToken.None) ?? 1);
                 }
                 catch (OperationCanceledException) when (_loadCancellation?.IsCancellationRequested == true)
@@ -1051,11 +1048,7 @@ public sealed class GalleryImageViewerWindow : Window
 
     private void UpdateNavigationButtons()
     {
-        _previousButton.IsEnabled = !_sequentialMode &&
-            (_currentMediaIndex > 0 || _index > 0);
-        _nextButton.IsEnabled = !_sequentialMode &&
-            (!_currentMediaCountKnown ||
-             _currentMediaIndex + 1 < _currentMediaCount ||
-             _index < _posts.Count - 1);
+        _previousButton.IsEnabled = !_sequentialMode && _navigator.CanGoPrevious;
+        _nextButton.IsEnabled = !_sequentialMode && _navigator.CanGoNext;
     }
 }
