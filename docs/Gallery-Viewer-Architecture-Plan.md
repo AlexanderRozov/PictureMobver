@@ -31,7 +31,7 @@ This is the active implementation plan. Work is incremental and follows the six 
 | 1 | Pure `GalleryViewerNavigator` and navigation tests | [x] Invariants, boundary tests and Release CI verified; 19 Application tests passed |
 | 2 | Explicit `IViewerMediaProvider` capability | [x] Compiler-enforced contract, provider migration, regression tests and Release CI verified |
 | 3 | Provider response parsers | [x] Pure parsers and offline fixtures for E-Hentai, Wallhaven, Gelbooru, Danbooru, Zerochan and Pixiv; Release CI passed |
-| 4 | `GalleryViewerViewModel` | [ ] Move current post/index/status and next/previous commands out of the window; then queue and Download All ViewModels |
+| 4 | `GalleryViewerViewModel` | [~] Added an Application-layer ViewModel and async commands; viewer window now delegates navigation/state. Queue and Download All ViewModels remain |
 | 5 | Single composition root | [ ] Route window dependencies through `DesktopComposition`; validate Release Native AOT without reflection-based registration |
 | 6 | Provider contract tests | [ ] Shared parameterized tests for search, media count and indexed media reads for all applicable providers |
 
@@ -81,12 +81,16 @@ This is the active implementation plan. Work is incremental and follows the six 
 
 ## Stage 4 — ViewModels
 
-- [ ] Add `GalleryViewerViewModel` for current post, media index, status, loading state and previous/next commands.
-- [ ] Move orchestration out of `GalleryImageViewerWindow`; window binds to ViewModel and owns only Avalonia presentation/lifecycle.
-- [ ] Add App/Application-level tests for ViewModel commands and async state transitions.
-- [ ] Then extract queue and Download All state into their own ViewModels in separate incremental changes.
+- [x] Add an Avalonia-independent `GalleryViewerViewModel` in Application for current post, post/media indices, media count, loading state and status.
+- [x] Add a small framework-independent `AsyncCommand` implementation with observable `CanExecute` updates.
+- [x] Move next/previous navigation commands and unknown-count/out-of-range transition policy into the ViewModel.
+- [x] Adapt `GalleryImageViewerWindow` to delegate navigation, current position, loading state and status to the ViewModel; keep image decoding, animation, cache and file presentation in the window for now.
+- [x] Add Application tests for selected-post clamping, media/gallery transitions, unknown-count probing, transient-failure rollback and async loading state.
+- [ ] Extract gallery queue state and commands into a queue ViewModel.
+- [ ] Extract Download All orchestration and progress state into a dedicated ViewModel.
+- [ ] Run full Release CI and verify sequential mode still reaches the terminal post cursor without corrupting viewer indices.
 
-**Exit criteria:** no provider lookup or application navigation policy remains in the viewer window; ViewModel tests cover transitions without UI.
+**Exit criteria:** the viewer window no longer owns navigation policy or the authoritative current post/media position; queue and Download All responsibilities are independently testable.
 
 ## Stage 5 — Composition root
 
@@ -134,4 +138,5 @@ This is the active implementation plan. Work is incremental and follows the six 
 | 2026-12-08 | Extracted Gelbooru HTML, JSON, XML and post-detail URL parsing into GelbooruResponseParser; added offline fixtures and tests | CI pending |
 | 2026-12-08 | Extracted Zerochan and Pixiv JSON post mapping into pure parsers; added offline fixtures for tag mapping, metadata and original URL candidates | CI pending |
 | 2026-12-08 | Release CI passed on the combined parser extraction: 254 tests passed, 7 skipped; build and all test projects succeeded | verified in run 193 |
+| 2026-12-08 | Added GalleryViewerViewModel and AsyncCommand; migrated viewer navigation, current position and status/loading state from window-owned navigator to the Application ViewModel | implementation committed; CI pending |
 | 2026-12-08 | CI build passed after viewer contract fixes; corrected navigator theory expectations, resumable fake cancellation timing, parser title fixture and several stale test expectations revealed by the first full run | verification rerun pending |
