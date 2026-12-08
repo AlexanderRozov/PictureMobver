@@ -19,15 +19,8 @@ public sealed class XWebViewGalleryProvider : IGallerySourceProvider, IViewerMed
 {
     private readonly object _sync = new();
     private readonly ILogger<XWebViewGalleryProvider> _logger = PictureMobverLogging.CreateLogger<XWebViewGalleryProvider>();
-    private readonly HttpClient _httpClient = new(new SocketsHttpHandler
-    {
-        AutomaticDecompression = DecompressionMethods.All,
-        MaxConnectionsPerServer = 8,
-        PooledConnectionLifetime = TimeSpan.FromMinutes(10)
-    })
-    {
-        Timeout = TimeSpan.FromSeconds(45)
-    };
+    private readonly HttpClient _httpClient;
+    private readonly bool _ownsHttpClient;
 
     private readonly Dictionary<long, GalleryPost> _postsById = [];
     private readonly List<long> _captureOrder = [];
@@ -35,9 +28,20 @@ public sealed class XWebViewGalleryProvider : IGallerySourceProvider, IViewerMed
     private readonly HashSet<string> _seenTweetIds = new(StringComparer.Ordinal);
     private readonly HashSet<string> _tweetIdsWithImages = new(StringComparer.Ordinal);
 
-    public XWebViewGalleryProvider()
+    public XWebViewGalleryProvider(HttpClient? httpClient = null)
     {
-        _httpClient.DefaultRequestHeaders.UserAgent.ParseAdd("PictureMobver/0.2 (X gallery media)");
+        _ownsHttpClient = httpClient is null;
+        _httpClient = httpClient ?? new HttpClient(new SocketsHttpHandler
+        {
+            AutomaticDecompression = DecompressionMethods.All,
+            MaxConnectionsPerServer = 8,
+            PooledConnectionLifetime = TimeSpan.FromMinutes(10)
+        })
+        {
+            Timeout = TimeSpan.FromSeconds(45)
+        };
+        if (_httpClient.DefaultRequestHeaders.UserAgent.Count == 0)
+            _httpClient.DefaultRequestHeaders.UserAgent.ParseAdd("PictureMobver/0.2 (X gallery media)");
     }
 
     public string SourceId => "x";
@@ -287,7 +291,11 @@ public sealed class XWebViewGalleryProvider : IGallerySourceProvider, IViewerMed
         }
     }
 
-    public void Dispose() => _httpClient.Dispose();
+    public void Dispose()
+    {
+        if (_ownsHttpClient)
+            _httpClient.Dispose();
+    }
 
     private static bool MatchesQuery(GalleryPost post, IReadOnlyList<string> terms)
     {
