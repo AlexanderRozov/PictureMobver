@@ -186,6 +186,37 @@ public sealed class GalleryDownloadQueueTests
     }
 
     [Fact]
+    public async Task Inaccessible_existing_file_is_reported_and_not_downloaded_again()
+    {
+        var directory = CreateTemporaryDirectory();
+        FileStream? lockStream = null;
+        try
+        {
+            var existingPath = Path.Combine(directory, "fake_94.png");
+            await File.WriteAllBytesAsync(existingPath, PngBytes);
+            lockStream = new FileStream(existingPath, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+
+            var provider = new QueueTestFakeProvider(PngBytes);
+            var queue = new GalleryDownloadQueue(Path.Combine(directory, "queue.db"));
+            await queue.LoadAsync();
+            Assert.Equal(1, await queue.EnqueueAsync([CreatePost(94)], directory));
+
+            await queue.ProcessPendingAsync(provider);
+
+            Assert.Equal(0, provider.DownloadCalls);
+            Assert.Equal(1, queue.GetStatusCounts("fake").Failed);
+            Assert.Contains(queue.Items, item =>
+                item.PostId == 94 &&
+                item.Error is not null);
+        }
+        finally
+        {
+            lockStream?.Dispose();
+            if (Directory.Exists(directory)) Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [Fact]
     public async Task Existing_sample_does_not_satisfy_an_original_download()
     {
         var directory = CreateTemporaryDirectory();

@@ -122,6 +122,7 @@ Audit evidence: project files, Core abstractions, `FileSortService.cs`, `ImageCa
 ## Change log
 
 | 2026-12-08 | Distinguish missing gallery files from inaccessible paths during local reuse checks; propagate access and I/O failures instead of silently starting a new download | `dc145b125ba134e4b6c7ece8d34cd1708e258dbf` |
+| 2026-12-08 | Return typed storage errors from existing-file inspection; do not start a provider download when a local candidate cannot be read; add an exclusive-file-lock regression test | pending |
 | Date | Change | Commit |
 | 2026-12-08 | Preserve original typed persistence errors through legacy queue exception wrappers; added assertions for enqueue/order/remove/clear error codes and state consistency | `6099cdb7f207e6e246783e23a426ababcace71ca`, `4cdb0c363467c62bbfdb17475c65684aeaac53d2` |
 | 2026-12-08 | Moved enqueue/remove/clear/order SQLite mutations behind the persistence adapter; added a failure-path test proving enqueue does not mutate in-memory state when persistence fails | `7d1a60f860d9ebe1dfe5eb612b9aac7e28547143`, `a2f7e57c2e2d9608a3e24a0a7440887e923f3114`, `c4dbd2912edb81905584aa17f6779e993b8b74bc`, `a45622cb13cd3f4e04471c5080d39f9a24037663` |

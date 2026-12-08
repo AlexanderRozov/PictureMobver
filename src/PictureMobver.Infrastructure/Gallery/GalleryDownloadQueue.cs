@@ -517,7 +517,36 @@ public sealed class GalleryDownloadQueue
             });
             try
             {
-                var existingPath = FindExistingDownloadedPath(provider, item);
+                var existingPathResult = FindExistingDownloadedPath(provider, item);
+                if (existingPathResult.IsFailure)
+                {
+                    var localFileError = existingPathResult.Error!;
+                    var failureUpdate = await UpdateAsync(
+                        item,
+                        current => current with
+                        {
+                            Status = GalleryDownloadStatus.Failed,
+                            Error = localFileError.Message
+                        },
+                        CancellationToken.None);
+                    if (failureUpdate.IsFailure)
+                    {
+                        _logger.LogError(
+                            "Could not persist local file check failure. Source={SourceId} PostId={PostId} ErrorCode={ErrorCode}",
+                            item.SourceId, item.PostId, failureUpdate.Error!.Code);
+                        return;
+                    }
+
+                    await RecordOutcomeSafelyAsync(
+                        item, null, GalleryDownloadOutcomeStatus.Failed,
+                        localFileError.Message, CancellationToken.None);
+                    _logger.LogError(
+                        "Could not inspect an existing gallery file; provider download was not started. Source={SourceId} PostId={PostId} ErrorCode={ErrorCode} Error={Error}",
+                        item.SourceId, item.PostId, localFileError.Code, localFileError.Message);
+                    continue;
+                }
+
+                var existingPath = existingPathResult.Value;
                 if (existingPath is not null)
                 {
                     var updateResult_first = await UpdateAsync(item, current => current with
@@ -697,14 +726,17 @@ public sealed class GalleryDownloadQueue
         }
     }
 
-    private static string? FindExistingDownloadedPath(
+    private static Result<string?> FindExistingDownloadedPath(
         IGallerySourceProvider provider,
         GalleryDownloadQueueItem item)
     {
+
+        try
+        {
         var destinationAttributes = TryGetPathAttributes(item.DestinationDirectory);
         if (destinationAttributes is null ||
             (destinationAttributes.Value & FileAttributes.Directory) == 0)
-            return null;
+            return Result<string?>.Success(null);
 
         var baseStem = $"{item.SourceId}_{item.PostId}";
         var extension = item.Post.FileExtension?.Trim().ToLowerInvariant() ?? string.Empty;
@@ -742,7 +774,7 @@ public sealed class GalleryDownloadQueue
             try
             {
                 if (new FileInfo(candidate).Length > 0 && HasValidImageHeader(candidate))
-                    return candidate;
+                    return Result<string?>.Success(candidate);
             }
             catch (Exception exception) when (
                 exception is FileNotFoundException or DirectoryNotFoundException)
@@ -754,13 +786,20 @@ public sealed class GalleryDownloadQueue
         var galleryDirectory = Path.Combine(item.DestinationDirectory, baseStem);
         if (provider is IGalleryArchiveCompletionProvider archiveProvider)
             return archiveProvider.IsArchiveDownloadComplete(item.Post, item.DestinationDirectory)
-                ? galleryDirectory : null;
+                ? Result<string?>.Success(galleryDirectory) : Result<string?>.Success(null);
 
         var galleryAttributes = TryGetPathAttributes(galleryDirectory);
         return galleryAttributes is not null &&
                (galleryAttributes.Value & FileAttributes.Directory) != 0
-            ? galleryDirectory
-            : null;
+            ? Result<string?>.Success(galleryDirectory)
+            : Result<string?>.Success(null);
+        }
+        catch (Exception exception) when (
+            exception is IOException or UnauthorizedAccessException or System.Security.SecurityException)
+        {
+            return Result<string?>.Failure(
+                Error.Storage("gallery_queue.local_file_check", exception.Message));
+        }
     }
 
     private static FileAttributes? TryGetPathAttributes(string path)
