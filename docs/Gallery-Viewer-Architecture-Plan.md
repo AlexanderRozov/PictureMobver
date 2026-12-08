@@ -64,10 +64,12 @@ This is the active implementation plan. Work is incremental and follows the six 
 
 ## Stage 3 — Parsers separate from providers
 
-- [ ] Extract `EHentaiHtmlParser` into pure functions with no HttpClient, cache, throttle or file-system dependencies.
-- [ ] Add fixture-based tests from saved HTML fragments, including pagination, viewer token URLs, original media URL and malformed markup.
-- [ ] Extract parsers for Wallhaven, Gelbooru and Danbooru next, then other providers where parsing is mixed into transport.
-- [ ] Keep parsing changes behavior-preserving; do not combine parser extraction with URL policy changes.
+- [x] Confirmed `EHentaiHtmlParser` is a stateless parser with no HTTP, cache, throttle or file-system dependencies.
+- [x] Exposed internals only to the Infrastructure test assembly; production visibility remains internal.
+- [x] Added embedded saved HTML fixtures for search listing, gallery listing, image page and malformed markup.
+- [x] Added offline tests for gallery metadata/title/thumbnail, search and gallery pagination, image candidate precedence, external-host filtering, bandwidth pages and unsafe URL rejection.
+- [ ] Audit and extract Wallhaven, Gelbooru and Danbooru parsing from provider transport where still mixed.
+- [ ] Run parser tests and the full solution build/test suite.
 
 **Exit criteria:** parser tests run offline and do not instantiate provider HTTP clients.
 
@@ -119,3 +121,4 @@ This is the active implementation plan. Work is incremental and follows the six 
 | 2026-12-08 | Replaced implicit viewer-read fallback with explicit indexed viewer contract; migrated booru, Pixiv, Wallhaven and X providers; added contract dispatch tests and corrected sequential single-image download to use its dedicated API | implementation committed; build/tests pending |
 | 2026-12-08 | Added provider-wide reflection coverage and routed sequential downloads through provider-owned download APIs | build/tests pending |
 | 2026-12-08 | Made the viewer contract a required base interface of every gallery provider; migrated all test doubles and updated E-Hentai interface-map coverage | build/tests pending |
+| 2026-12-08 | Added embedded E-Hentai HTML fixtures and isolated parser regression tests; parser remains pure and internal to Infrastructure | test execution pending |
