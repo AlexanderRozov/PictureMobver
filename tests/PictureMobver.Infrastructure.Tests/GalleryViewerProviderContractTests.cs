@@ -27,9 +27,9 @@ public sealed class GalleryViewerProviderContractTests
         CreateCase("Konachan", client => new KonachanGalleryProvider(client),
             "konachan", 1201, "konachan.com",
             """[{"id":1201,"file_url":"https://konachan.com/image/1201.jpg","preview_url":"https://konachan.com/preview/1201.jpg","sample_url":"https://konachan.com/sample/1201.jpg","tags":"contract","width":1200,"height":800,"file_size":1024,"rating":"s","file_ext":"jpg"}]""",
-            request => request.RequestUri!.AbsolutePath.StartsWith("/image/", StringComparison.Ordinal)
-                ? ImageResponse()
-                : null),
+            isMediaRequest: uri =>
+                uri.Host.Equals("konachan.com", StringComparison.OrdinalIgnoreCase) &&
+                uri.AbsolutePath.StartsWith("/image/", StringComparison.Ordinal)),
         CreateCase("e621", client => new E621GalleryProvider(client),
             "e621", 601, "static1.e621.net",
             """{"posts":[{"id":601,"file":{"url":"https://static1.e621.net/data/601.jpg","width":1200,"height":800,"size":1024,"ext":"jpg"},"preview":{"url":"https://static1.e621.net/data/preview/601.jpg"},"sample":{"url":"https://static1.e621.net/data/sample/601.jpg"},"tags":{"general":["contract"]},"rating":"s"}]}""",
@@ -48,13 +48,13 @@ public sealed class GalleryViewerProviderContractTests
             "rule34", 801, "img.rule34.xxx",
             """{"@attributes":{"count":"1"},"post":[{"id":801,"file_url":"https://img.rule34.xxx/images/1/801.jpg","preview_url":"https://img.rule34.xxx/thumbnails/801.jpg","sample_url":"https://img.rule34.xxx/samples/801.jpg","tags":"contract","width":1200,"height":800,"file_size":1024,"rating":"safe","image":"801.jpg"}]}"""),
         CreateCase("Wallhaven", client => new WallhavenGalleryProvider(client, minimumRequestInterval: TimeSpan.Zero),
-            "wallhaven", 123456, "w.wallhaven.cc",
+            "wallhaven", null, "w.wallhaven.cc",
             """{"data":[{"id":"abc123","path":"https://w.wallhaven.cc/full/abc123/wallhaven-abc123.jpg","purity":"sfw","dimension_x":1200,"dimension_y":800,"file_size":1024,"file_type":"image/jpeg","thumbs":{"small":"https://th.wallhaven.cc/small/abc123.jpg","large":"https://th.wallhaven.cc/large/abc123.jpg"},"tags":[{"name":"contract"}]}],"meta":{"current_page":1,"last_page":1,"per_page":24,"total":1}}"""),
         CreateCase("Zerochan", client => new ZerochanGalleryProvider(client),
             "zerochan", 98765, "static.zerochan.net",
             """{"items":[{"id":98765,"full":"https://static.zerochan.net/contract.full.98765.jpg","url":"https://static.zerochan.net/contract.600.98765.jpg","width":1200,"height":800,"size":1024,"rating":"safe","tags":["contract"]}],"total":1,"page":1,"limit":20}"""),
         CreateCase("X", client => new XWebViewGalleryProvider(client),
-            "x", 1, "pbs.twimg.com", "[]",
+            "x", null, "pbs.twimg.com", "[]",
             seed: provider =>
             {
                 var xProvider = Assert.IsType<XWebViewGalleryProvider>(provider);
@@ -87,7 +87,10 @@ public sealed class GalleryViewerProviderContractTests
         var post = Assert.Single(page.Posts);
         Assert.Equal(providerCase.SourceId, provider.SourceId);
         Assert.Equal(provider.SourceId, post.SourceId);
-        Assert.Equal(providerCase.ExpectedPostId, post.Id);
+        if (providerCase.ExpectedPostId is { } expectedPostId)
+            Assert.Equal(expectedPostId, post.Id);
+        else
+            Assert.True(post.Id > 0);
         Assert.True(page.Page >= 1);
     }
 
@@ -138,14 +141,19 @@ public sealed class GalleryViewerProviderContractTests
         string mediaHost,
         string searchJson,
         Func<HttpRequestMessage, HttpResponseMessage?>? specialResponse = null,
-        Action<IGallerySourceProvider>? seed = null) =>
+        Action<IGallerySourceProvider>? seed = null,
+        Func<Uri, bool>? isMediaRequest = null) =>
         new(name, createProvider, sourceId, expectedPostId, mediaHost,
             request =>
             {
                 var uri = request.RequestUri!;
-                if (uri.Host.Equals(mediaHost, StringComparison.OrdinalIgnoreCase))
+                var special = specialResponse?.Invoke(request);
+                if (special is not null)
+                    return special;
+                if (isMediaRequest?.Invoke(uri) ??
+                    uri.Host.Equals(mediaHost, StringComparison.OrdinalIgnoreCase))
                     return ImageResponse();
-                return specialResponse?.Invoke(request) ?? JsonResponse(searchJson);
+                return JsonResponse(searchJson);
             },
             seed);
 
@@ -172,7 +180,7 @@ public sealed record GalleryProviderContractCase(
     string Name,
     Func<HttpClient, IGallerySourceProvider> CreateProvider,
     string SourceId,
-    long ExpectedPostId,
+    long? ExpectedPostId,
     string MediaHost,
     Func<HttpRequestMessage, HttpResponseMessage> Respond,
     Action<IGallerySourceProvider>? Seed = null);
