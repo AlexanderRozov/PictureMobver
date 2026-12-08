@@ -52,7 +52,7 @@ internal sealed class ResumableTestFakeProvider(byte[] payload, CancellationToke
             var request = Interlocked.Increment(ref _requestCount);
             if (request == 1)
             {
-                var stream = new CancelAfterFirstChunkStream(payload.AsMemory(0, 4), cancellation);
+                var stream = new ResumableTestCancelAfterFirstChunkStream(payload.AsMemory(0, 4), cancellation);
                 return Task.FromResult(new GalleryMediaResponse(stream, (int)HttpStatusCode.OK,
                     payload.Length, null, null, "\"test-etag\"", null,
                     () => { stream.Dispose(); return ValueTask.CompletedTask; }));

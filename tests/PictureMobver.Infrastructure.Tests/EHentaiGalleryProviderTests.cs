@@ -288,7 +288,7 @@ public sealed class EHentaiGalleryProviderTests
             Assert.Contains("https://e-hentai.org/s/token1/3852941-1", requested);
             Assert.Contains("https://e-hentai.org/s/token2/3852941-2", requested);
             var manifest = await File.ReadAllTextAsync(Path.Combine(root, "e-hentai_3852941.manifest.json"));
-            Assert.Contains("\"completed\": true", manifest);
+            Assert.Contains("\"Completed\": true", manifest);
         }
         finally
         {

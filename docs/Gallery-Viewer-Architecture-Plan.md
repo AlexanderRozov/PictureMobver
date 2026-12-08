@@ -125,3 +125,4 @@ This is the active implementation plan. Work is incremental and follows the six 
 | 2026-12-08 | Added embedded E-Hentai HTML fixtures and isolated parser regression tests; parser remains pure and internal to Infrastructure | test execution pending |
 | 2026-12-08 | Fixed CI-discovered explicit viewer-contract omissions in Danbooru, Zerochan and Core test fakes | awaiting CI rerun |
 | 2026-12-08 | Extracted Wallhaven API mapping into WallhavenJsonParser with offline JSON fixture coverage | CI pending |
+| 2026-12-08 | CI build passed after viewer contract fixes; corrected navigator theory expectations, resumable fake cancellation timing, parser title fixture and several stale test expectations revealed by the first full run | verification rerun pending |
