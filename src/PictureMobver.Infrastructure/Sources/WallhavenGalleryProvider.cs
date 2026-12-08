@@ -146,11 +146,11 @@ public sealed class WallhavenGalleryProvider : IResumableGalleryDownloadProvider
             posts.Add(post);
         }
 
-        var currentPage = ReadInt(meta, "current_page") ?? pageNumber;
+        var currentPage = WallhavenJsonParser.ReadInt(meta, "current_page") ?? pageNumber;
         var lastPage = ReadInt(meta, "last_page");
-        var total = ReadLong(meta, "total");
+        var total = WallhavenJsonParser.ReadLong(meta, "total");
         if (parsed.Sorting.Equals("random", StringComparison.OrdinalIgnoreCase) &&
-            parsed.Seed is null && ReadString(meta, "seed") is { Length: > 0 } returnedSeed)
+            parsed.Seed is null && WallhavenJsonParser.ReadString(meta, "seed") is { Length: > 0 } returnedSeed)
             _randomSeeds[GetRandomSeedKey(parsed)] = returnedSeed;
         _logger.LogDebug("Wallhaven search completed. Page={Page} Items={ItemCount} Total={Total}", currentPage, posts.Count, total);
         return new GallerySearchPage(

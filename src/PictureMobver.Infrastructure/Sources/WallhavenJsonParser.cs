@@ -74,17 +74,17 @@ internal static class WallhavenJsonParser
         uri.Scheme == Uri.UriSchemeHttps &&
         uri.Host.Equals(expectedHost, StringComparison.OrdinalIgnoreCase);
 
-    private static string? ReadString(JsonElement element, string property) =>
+    internal static string? ReadString(JsonElement element, string property) =>
         element.ValueKind == JsonValueKind.Object &&
         element.TryGetProperty(property, out var value) &&
         value.ValueKind == JsonValueKind.String ? value.GetString() : null;
 
-    private static int? ReadInt(JsonElement element, string property) =>
+    internal static int? ReadInt(JsonElement element, string property) =>
         element.ValueKind == JsonValueKind.Object &&
         element.TryGetProperty(property, out var value) &&
         value.TryGetInt32(out var result) ? result : null;
 
-    private static long? ReadLong(JsonElement element, string property) =>
+    internal static long? ReadLong(JsonElement element, string property) =>
         element.ValueKind == JsonValueKind.Object &&
         element.TryGetProperty(property, out var value) &&
         value.TryGetInt64(out var result) ? result : null;
