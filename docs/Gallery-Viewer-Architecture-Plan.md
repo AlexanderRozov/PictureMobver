@@ -32,7 +32,7 @@ This is the active implementation plan. Work is incremental and follows the six 
 | 2 | Explicit `IViewerMediaProvider` capability | [x] Compiler-enforced contract, provider migration, regression tests and Release CI verified |
 | 3 | Provider response parsers | [x] Pure parsers and offline fixtures for E-Hentai, Wallhaven, Gelbooru, Danbooru, Zerochan and Pixiv; Release CI passed |
 | 4 | ViewModels for viewer, queue and Download All | [x] Viewer, queue and Download All ViewModels integrated; Release CI verified |
-| 5 | Single composition root | [~] Desktop services and viewer cache are composed/injected; shutdown ownership is explicit; Linux Native AOT publish is running in CI |
+| 5 | Single composition root | [~] Desktop services and viewer cache are composed/injected; shutdown ownership is explicit; Native AOT package configuration is being corrected after the first publish attempt |
 | 6 | Provider contract tests | [ ] Shared parameterized tests for search, media count and indexed media reads for all applicable providers |
 
 ## Stage 1 — GalleryViewerNavigator
@@ -101,7 +101,7 @@ This is the active implementation plan. Work is incremental and follows the six 
 - [x] Remove duplicate service construction from MainWindow and feature windows; shared services are injected from DesktopComposition. X/WebView provider and settings store remain explicit host/configuration boundaries.
 - [x] Define ownership and shutdown: MainWindow closes the modeless sequential viewer, disposes DesktopComposition and the host-owned X provider; each viewer owns and asynchronously disposes its viewer-scoped media cache.
 - [x] Run Release build/test CI (265 passed, 7 skipped in run 211).
-- [~] Run Linux x64 Native AOT publish in CI; run 214 is in progress and trimming/AOT output is not yet verified.
+- [~] Run Linux x64 Native AOT publish in CI; first attempt failed because the project explicitly referenced Microsoft.DotNet.ILCompiler in addition to the SDK-provided AOT package. The redundant reference is removed; rerun pending.
 
 **Exit criteria:** desktop windows consume composed services and own only UI state/lifecycle; composition remains explicit and Native AOT-safe.
 
@@ -147,5 +147,5 @@ This is the active implementation plan. Work is incremental and follows the six 
 | 2026-12-08 | Centralized desktop services in DesktopComposition: local source/catalog/preview, gallery queue and outcome journal, duplicate repository/scanner, atomic media store, sequential post downloader; injected shared duplicate services into Duplicate Finder | Release CI run 204 passed |
 | 2026-12-08 | Removed duplicate infrastructure construction from MainWindow; source provider, catalog, preview pipeline, duplicate repository, queue, outcome journal, media file store and sequential downloader now come from the shared DesktopComposition instance | Release CI run 211 passed: 265 tests, 7 skipped |
 | 2026-12-08 | Moved viewer disk-cache creation into a DesktopComposition factory; the viewer owns and asynchronously disposes its cache, while MainWindow owns the externally supplied X/WebView provider | Release CI run 212 passed |
-| 2026-12-08 | Added a Linux x64 Native AOT publish gate to CI so the reflection-free composition root is validated by an actual AOT publish, not only a Release build | run 214 in progress |
+| 2026-12-08 | Added a Linux x64 Native AOT publish gate to CI; first run exposed a redundant explicit ILCompiler package reference, now removed before rerun | run 214 failed on package configuration; rerun pending |
 | 2026-12-08 | CI build passed after viewer contract fixes; corrected navigator theory expectations, resumable fake cancellation timing, parser title fixture and several stale test expectations revealed by the first full run | verification rerun pending |
