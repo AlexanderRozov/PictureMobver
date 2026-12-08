@@ -5,6 +5,7 @@ using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using PictureMobver.App.Configuration;
 using PictureMobver.Core.Models;
 using PictureMobver.Infrastructure.Gallery;
 using System.Threading.Channels;
@@ -799,6 +800,8 @@ public sealed partial class MainWindow
             // VirtualizingWrapPanel.
             while (_galleryThumbnailNextIndex < items.Count)
             {
+                if (GalleryBackgroundThumbnailsCheckBox.IsChecked != true)
+                    break;
                 token.ThrowIfCancellationRequested();
                 if (generation != _galleryThumbnailGeneration) return;
 
@@ -1003,7 +1006,8 @@ public sealed partial class MainWindow
             Interlocked.Increment(ref _galleryThumbnailErrorCount);
         else
             Interlocked.Increment(ref _galleryThumbnailLoadedCount);
-        UpdateGalleryThumbnailCounters();
+        if (settled % 16 == 0 || settled >= total)
+            UpdateGalleryThumbnailCounters();
         GallerySearchProgressBar.IsVisible = true;
         GallerySearchProgressBar.IsIndeterminate = false;
         GallerySearchProgressBar.Value = total == 0 ? 100 : Math.Clamp(settled * 100d / total, 0d, 100d);
