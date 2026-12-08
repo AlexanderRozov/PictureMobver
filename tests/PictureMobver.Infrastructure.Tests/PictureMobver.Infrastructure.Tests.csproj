@@ -17,6 +17,8 @@
     <EmbeddedResource Include="Fixtures\EHentai\*.html" />
     <EmbeddedResource Include="Fixtures\*.json" />
     <EmbeddedResource Include="Fixtures\Gelbooru\*.*" />
+    <EmbeddedResource Include="Fixtures\Zerochan\*.json" />
+    <EmbeddedResource Include="Fixtures\Pixiv\*.json" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\src\PictureMobver.Infrastructure\PictureMobver.Infrastructure.csproj" />

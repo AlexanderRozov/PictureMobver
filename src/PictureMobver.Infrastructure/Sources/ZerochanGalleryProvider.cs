@@ -83,11 +83,11 @@ public sealed class ZerochanGalleryProvider : IResumableGalleryDownloadProvider,
         await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
         using var document = await JsonDocument.ParseAsync(stream, cancellationToken: cancellationToken);
         var root = document.RootElement;
-        var items = FindItems(root);
+        var items = ZerochanJsonParser.FindItems(root);
         var posts = new List<GalleryPost>();
         foreach (var item in items)
         {
-            if (TryMapPost(item, out var post))
+            if (ZerochanJsonParser.TryMapPost(item, out var post))
                 posts.Add(post);
         }
 
@@ -225,43 +225,6 @@ public sealed class ZerochanGalleryProvider : IResumableGalleryDownloadProvider,
 
     private static GalleryHttpException CreateHttpException(string message, HttpResponseMessage response) =>
         new(message, response.StatusCode, response.Headers.RetryAfter?.Delta, response.Headers.RetryAfter?.Date);
-
-    private static IEnumerable<JsonElement> FindItems(JsonElement root)
-    {
-        if (root.ValueKind == JsonValueKind.Array)
-            return root.EnumerateArray().ToArray();
-        foreach (var name in new[] { "items", "data", "images" })
-            if (root.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.Array)
-                return value.EnumerateArray().ToArray();
-        throw new InvalidDataException("Zerochan returned an unrecognized JSON response: image list is missing.");
-    }
-
-    private static bool TryMapPost(JsonElement item, out GalleryPost post)
-    {
-        post = null!;
-        var id = ReadLong(item, "id");
-        var file = ReadString(item, "full") ?? ReadString(item, "url");
-        var preview = ReadString(item, "url") ?? file;
-        if (id is null || string.IsNullOrWhiteSpace(file) || string.IsNullOrWhiteSpace(preview))
-            return false;
-
-        var tags = new List<string>();
-        if (item.TryGetProperty("tags", out var tagArray) && tagArray.ValueKind == JsonValueKind.Array)
-        {
-            foreach (var tag in tagArray.EnumerateArray())
-            {
-                var value = tag.ValueKind == JsonValueKind.String ? tag.GetString() : ReadString(tag, "name");
-                if (!string.IsNullOrWhiteSpace(value)) tags.Add(value);
-            }
-        }
-
-        var extension = Path.GetExtension(new Uri(file).AbsolutePath);
-        if (string.IsNullOrWhiteSpace(extension)) extension = ".jpg";
-        post = new GalleryPost("zerochan", id.Value, preview, file, tags,
-            ReadInt(item, "width"), ReadInt(item, "height"), ReadLong(item, "size"),
-            ReadString(item, "rating"), extension);
-        return true;
-    }
 
     private static (List<string> Tags, string? Sort, string? Time, string? Dimension, string? Color, bool Strict)
         ParseQuery(string query)

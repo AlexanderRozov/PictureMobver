@@ -99,7 +99,7 @@ public sealed class PixivGalleryProvider : IResumableGalleryDownloadProvider, IV
         var posts = new List<GalleryPost>();
         foreach (var item in data.EnumerateArray().Take(pageSize))
         {
-            if (TryMapPost(item, out var post))
+            if (PixivJsonParser.TryMapPost(item, out var post))
                 posts.Add(post);
         }
 
@@ -247,45 +247,6 @@ public sealed class PixivGalleryProvider : IResumableGalleryDownloadProvider, IV
             throw new GalleryHttpException($"{operation} failed with HTTP {(int)response.StatusCode}.",
                 response.StatusCode, response.Headers.RetryAfter?.Delta, response.Headers.RetryAfter?.Date);
         await Task.CompletedTask;
-    }
-
-    private static bool TryMapPost(JsonElement item, out GalleryPost post)
-    {
-        post = null!;
-        var id = ReadLong(item, "id");
-        var preview = ReadString(item, "url");
-        if (id is null || string.IsNullOrWhiteSpace(preview)) return false;
-        var tags = new List<string>();
-        if (item.TryGetProperty("tags", out var tagObject) &&
-            tagObject.ValueKind == JsonValueKind.Object &&
-            tagObject.TryGetProperty("tags", out var tagArray) && tagArray.ValueKind == JsonValueKind.Array)
-        {
-            foreach (var tag in tagArray.EnumerateArray())
-                if (ReadString(tag, "tag") is { Length: > 0 } value) tags.Add(value);
-        }
-
-        var file = ConvertToOriginalCandidate(preview, id.Value);
-        var extension = Path.GetExtension(new Uri(file).AbsolutePath);
-        if (string.IsNullOrWhiteSpace(extension)) extension = ".jpg";
-        post = new GalleryPost("pixiv", id.Value, preview, file, tags,
-            ReadInt(item, "width"), ReadInt(item, "height"), ReadLong(item, "fileSize"),
-            ReadString(item, "illustType"), extension);
-        return true;
-    }
-
-    private static string ConvertToOriginalCandidate(string preview, long id)
-    {
-        var uri = new Uri(preview, UriKind.Absolute);
-        var path = uri.AbsolutePath
-            .Replace("/c/250x250_80_a2/img-master/", "/img-original/", StringComparison.OrdinalIgnoreCase)
-            .Replace("/c/540x540_70/img-master/", "/img-original/", StringComparison.OrdinalIgnoreCase)
-            .Replace("/img-master/", "/img-original/", StringComparison.OrdinalIgnoreCase)
-            .Replace("_master1200", string.Empty, StringComparison.OrdinalIgnoreCase)
-            .Replace("_square1200", string.Empty, StringComparison.OrdinalIgnoreCase)
-            .Replace("_custom1200", string.Empty, StringComparison.OrdinalIgnoreCase);
-        if (!path.Contains("/img-original/", StringComparison.OrdinalIgnoreCase))
-            path = $"/img-original/{id}_p0.jpg";
-        return new UriBuilder(uri) { Path = path }.Uri.AbsoluteUri;
     }
 
     private static (string Word, string Order, string Mode, string SearchMode, string Type, string? AiType)

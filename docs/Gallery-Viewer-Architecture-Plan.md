@@ -72,7 +72,10 @@ This is the active implementation plan. Work is incremental and follows the six 
 - [x] Extract Danbooru JSON-to-post mapping into a pure parser with fixture coverage for original-media and sample-only responses.
 - [x] Extract Gelbooru HTML/JSON/XML and post-detail original-URL parsing into a pure response parser with saved HTML/JSON/XML fixtures.
 - [x] Move Wallhaven API item mapping and metadata-field parsing into a pure JSON parser.
-- [ ] Audit remaining Zerochan and Pixiv response mapping for parser/transport coupling.
+- [x] Extract Zerochan JSON item discovery and post mapping into a pure parser with an offline fixture.
+- [x] Extract Pixiv illustration JSON mapping and preview-to-original URL candidate conversion into a pure parser with an offline fixture.
+- [x] Confirm Safebooru reuses Gelbooru response parsing rather than maintaining a duplicate parser.
+- [ ] Run the complete offline parser suite and full solution CI on the combined extraction.
 - [ ] Run parser tests and the full solution build/test suite.
 
 **Exit criteria:** parser tests run offline and do not instantiate provider HTTP clients.
@@ -130,4 +133,5 @@ This is the active implementation plan. Work is incremental and follows the six 
 | 2026-12-08 | Extracted Wallhaven API mapping into WallhavenJsonParser with offline JSON fixture coverage | CI pending |
 | 2026-12-08 | Extracted Danbooru JSON mapping into DanbooruJsonParser with offline fixtures for original and preview-only posts | CI pending |
 | 2026-12-08 | Extracted Gelbooru HTML, JSON, XML and post-detail URL parsing into GelbooruResponseParser; added offline fixtures and tests | CI pending |
+| 2026-12-08 | Extracted Zerochan and Pixiv JSON post mapping into pure parsers; added offline fixtures for tag mapping, metadata and original URL candidates | CI pending |
 | 2026-12-08 | CI build passed after viewer contract fixes; corrected navigator theory expectations, resumable fake cancellation timing, parser title fixture and several stale test expectations revealed by the first full run | verification rerun pending |
