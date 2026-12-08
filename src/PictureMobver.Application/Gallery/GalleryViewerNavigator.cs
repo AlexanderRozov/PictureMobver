@@ -48,8 +48,17 @@ public sealed class GalleryViewerNavigator
     /// <summary>Applies the count reported by the provider and keeps the image index inside it.</summary>
     public void SetMediaCount(int? count)
     {
-        MediaCount = count ?? 1;
-        MediaCountKnown = count.HasValue;
+        if (!count.HasValue)
+        {
+            // An unknown total must not reset an already selected index. Keep the count display
+            // neutral while allowing the viewer to probe the next indexed item.
+            MediaCount = 1;
+            MediaCountKnown = false;
+            return;
+        }
+
+        MediaCount = count.Value;
+        MediaCountKnown = true;
         MediaIndex = Math.Clamp(MediaIndex, 0, MediaCount - 1);
     }
 

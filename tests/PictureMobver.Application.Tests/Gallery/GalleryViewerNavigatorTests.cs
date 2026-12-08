@@ -97,6 +97,27 @@ public sealed class GalleryViewerNavigatorTests
     }
 
     [Fact]
+    public void Unknown_media_count_preserves_current_media_index()
+    {
+        var navigator = new GalleryViewerNavigator
+        {
+            PostCount = 1,
+            PostIndex = 0,
+            MediaIndex = 3,
+            MediaCount = 4,
+            MediaCountKnown = true
+        };
+
+        navigator.SetMediaCount(null);
+
+        Assert.Equal(3, navigator.MediaIndex);
+        Assert.Equal(1, navigator.MediaCount);
+        Assert.False(navigator.MediaCountKnown);
+        Assert.Equal(ViewerStep.NextMedia, navigator.PlanNext());
+        Assert.Equal(new ViewerPosition(0, 4), navigator.PeekNext());
+    }
+
+    [Fact]
     public void Unknown_media_count_moves_to_next_gallery_only_after_probe_reports_end()
     {
         var navigator = new GalleryViewerNavigator

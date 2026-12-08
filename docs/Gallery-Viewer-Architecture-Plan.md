@@ -28,7 +28,7 @@ This is the active implementation plan. Work is incremental and follows the six 
 
 | Stage | Scope | Status |
 |---|---|---|
-| 1 | Pure `GalleryViewerNavigator` and navigation tests | [~] Navigator exists and is already called by the window; dedicated unit tests and boundary verification are being added |
+| 1 | Pure `GalleryViewerNavigator` and navigation tests | [~] Navigator and focused unit tests are in place; execution and full-solution verification remain pending |
 | 2 | Explicit `IViewerMediaProvider` capability | [ ] Replace default viewer methods with explicit interface support; migrate every provider and caller |
 | 3 | Provider HTML parsers | [ ] Extract pure `EHentaiHtmlParser` first, then Wallhaven/Gelbooru/Danbooru and remaining providers |
 | 4 | `GalleryViewerViewModel` | [ ] Move current post/index/status and next/previous commands out of the window; then queue and Download All ViewModels |
@@ -40,6 +40,7 @@ This is the active implementation plan. Work is incremental and follows the six 
 - [x] Navigator state and step planning live in the Application layer, without Avalonia dependencies.
 - [x] Add a dedicated `PictureMobver.Application.Tests` project and include it in the solution.
 - [x] Cover single-image and multi-image galleries, previous/next transitions, unknown media counts, end-of-gallery probing, prefetch position and boundary behavior.
+- [x] Preserve the current media index when a provider reports an unknown total; do not clamp it to zero.
 - [ ] Run the focused Application tests and the full solution test suite.
 - [ ] Keep `GalleryImageViewerWindow` as an adapter over navigator decisions; do not move unrelated loading/rendering code in this stage.
 
@@ -105,4 +106,5 @@ This is the active implementation plan. Work is incremental and follows the six 
 
 | Date | Change | Commit / verification |
 |---|---|---|
-| 2026-12-08 | Created this plan and a dedicated Application test project for the existing navigator | In progress |
+| 2026-12-08 | Created this plan and a dedicated Application test project for the existing navigator | `190fb44bc284b9518556e344cb816cd2ff4fc48c` |
+| 2026-12-08 | Added Application navigator tests and fixed unknown media-count handling so indexed navigation preserves its current position | pending test execution |
