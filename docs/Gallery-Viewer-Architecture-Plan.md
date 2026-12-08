@@ -58,7 +58,7 @@ This is the active implementation plan. Work is incremental and follows the six 
 - [x] Keep archive download and single-image download contracts separate; sequential downloading now delegates to the provider's appropriate download method.
 - [x] Add Core tests for explicit count/index dispatch and rejection of a provider without the capability.
 - [x] Add an Infrastructure reflection test requiring every concrete production gallery provider to implement the explicit capability.
-- [ ] Run focused and full test/build verification.
+- [ ] Run focused and full test/build verification; the first CI build exposed missing explicit implementations in Danbooru/Zerochan and the Core test fake, now corrected in this follow-up.
 
 **Exit criteria:** compiler-visible provider support, no hidden fallback behavior, no regression in existing provider URLs or archive downloads.
 
@@ -122,3 +122,4 @@ This is the active implementation plan. Work is incremental and follows the six 
 | 2026-12-08 | Added provider-wide reflection coverage and routed sequential downloads through provider-owned download APIs | build/tests pending |
 | 2026-12-08 | Made the viewer contract a required base interface of every gallery provider; migrated all test doubles and updated E-Hentai interface-map coverage | build/tests pending |
 | 2026-12-08 | Added embedded E-Hentai HTML fixtures and isolated parser regression tests; parser remains pure and internal to Infrastructure | test execution pending |
+| 2026-12-08 | Fixed CI-discovered explicit viewer-contract omissions in Danbooru, Zerochan and Core test fakes | awaiting CI rerun |

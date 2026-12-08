@@ -108,6 +108,24 @@ public sealed class ZerochanGalleryProvider : IResumableGalleryDownloadProvider,
         return Task.FromResult<IReadOnlyList<string>>(Array.Empty<string>());
     }
 
+    public Task<int?> GetViewerMediaCountAsync(
+        GalleryPost post, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(post);
+        cancellationToken.ThrowIfCancellationRequested();
+        return Task.FromResult<int?>(1);
+    }
+
+    public Task<Stream> OpenViewerReadAsync(
+        GalleryPost post, int mediaIndex, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(post);
+        if (mediaIndex != 0)
+            throw new ArgumentOutOfRangeException(nameof(mediaIndex),
+                "Zerochan posts expose exactly one viewer image.");
+        return OpenReadAsync(new Uri(post.FileUrl, UriKind.Absolute), cancellationToken);
+    }
+
     public async Task<Stream> OpenReadAsync(Uri mediaUri, CancellationToken cancellationToken = default)
     {
         ValidateMediaUri(mediaUri);
