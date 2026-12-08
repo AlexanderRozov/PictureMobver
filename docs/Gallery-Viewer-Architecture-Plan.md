@@ -29,7 +29,7 @@ This is the active implementation plan. Work is incremental and follows the six 
 | Stage | Scope | Status |
 |---|---|---|
 | 1 | Pure `GalleryViewerNavigator` and navigation tests | [~] Navigator and expanded focused tests are in place; execution and full-solution verification remain pending |
-| 2 | Explicit `IViewerMediaProvider` capability | [ ] Replace default viewer methods with explicit interface support; migrate every provider and caller |
+| 2 | Explicit `IViewerMediaProvider` capability | [~] Explicit contract and provider migration implemented; regression tests added; execution/build verification pending |
 | 3 | Provider HTML parsers | [ ] Extract pure `EHentaiHtmlParser` first, then Wallhaven/Gelbooru/Danbooru and remaining providers |
 | 4 | `GalleryViewerViewModel` | [ ] Move current post/index/status and next/previous commands out of the window; then queue and Download All ViewModels |
 | 5 | Single composition root | [ ] Route window dependencies through `DesktopComposition`; validate Release Native AOT without reflection-based registration |
@@ -51,11 +51,14 @@ This is the active implementation plan. Work is incremental and follows the six 
 
 ## Stage 2 — IViewerMediaProvider
 
-- [ ] Introduce the explicit indexed-viewer provider contract in Core.
-- [ ] Remove default interface methods used to imply viewer support; avoid parallel capability flags for the same feature.
-- [ ] Each provider explicitly implements the interface or is intentionally treated as single-image.
-- [ ] Migrate viewer services/callers to interface checks and add tests for supported/unsupported providers.
-- [ ] Preserve archive download and single-image download contracts; they are distinct capabilities.
+- [x] Make indexed viewer access an explicit Core contract; single-image sources report a count of one and accept only index zero.
+- [x] Remove the default viewer-read method from `IGallerySourceProvider`; extension methods require the explicit capability and fail clearly if it is missing.
+- [x] Implement the capability in the shared booru base (including E-Hentai's indexed override), Pixiv, Wallhaven and both X providers.
+- [x] Route viewer access through the explicit extension methods; keep E-Hentai's gallery-page resolver and Pixiv's page resolver intact.
+- [x] Keep archive download and single-image download contracts separate; sequential downloading now delegates to the provider's appropriate download method.
+- [x] Add Core tests for explicit count/index dispatch and rejection of a provider without the capability.
+- [x] Add an Infrastructure reflection test requiring every concrete production gallery provider to implement the explicit capability.
+- [ ] Run focused and full test/build verification.
 
 **Exit criteria:** compiler-visible provider support, no hidden fallback behavior, no regression in existing provider URLs or archive downloads.
 
@@ -114,3 +117,4 @@ This is the active implementation plan. Work is incremental and follows the six 
 | 2026-12-08 | Expanded navigator boundary coverage for empty galleries, final-gallery unknown-count probing, count normalization and end-of-gallery handling; confirmed window delegates navigation decisions to the navigator | test execution pending |
 | 2026-12-08 | Enforced navigator index invariants, empty-gallery behavior and overflow-safe transitions/prefetch; added regression tests | committed; test execution pending |
 | 2026-12-08 | Replaced implicit viewer-read fallback with explicit indexed viewer contract; migrated booru, Pixiv, Wallhaven and X providers; added contract dispatch tests and corrected sequential single-image download to use its dedicated API | implementation committed; build/tests pending |
+| 2026-12-08 | Added provider-wide reflection coverage and routed sequential downloads through provider-owned download APIs | build/tests pending |
