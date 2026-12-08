@@ -18,7 +18,7 @@ This is the active implementation plan. Work is incremental and follows the six 
 ## Baseline audit
 
 - `GalleryViewerNavigator` already exists in `PictureMobver.Application` and is used by `GalleryImageViewerWindow`.
-- The navigator has no dedicated Application test project or focused unit tests yet. Stage 1 therefore starts by adding those tests and tightening the navigation contract only where tests expose a real defect.
+- The navigator has a dedicated Application test project; boundary and unknown-count coverage is being expanded before moving on.
 - `GalleryImageViewerWindow` still owns Avalonia controls, loading, provider lookup, media cache, save/convert, animation and sequential-download orchestration.
 - `IGallerySourceProvider` still has a default `Capabilities` implementation and default viewer methods. `IGallerySingleImageProvider` is a separate optional capability; indexed viewer support is represented separately.
 - `DesktopComposition` exists, but construction and service access are not yet consistently routed through it.
@@ -28,7 +28,7 @@ This is the active implementation plan. Work is incremental and follows the six 
 
 | Stage | Scope | Status |
 |---|---|---|
-| 1 | Pure `GalleryViewerNavigator` and navigation tests | [~] Navigator and focused unit tests are in place; execution and full-solution verification remain pending |
+| 1 | Pure `GalleryViewerNavigator` and navigation tests | [~] Navigator and expanded focused tests are in place; execution and full-solution verification remain pending |
 | 2 | Explicit `IViewerMediaProvider` capability | [ ] Replace default viewer methods with explicit interface support; migrate every provider and caller |
 | 3 | Provider HTML parsers | [ ] Extract pure `EHentaiHtmlParser` first, then Wallhaven/Gelbooru/Danbooru and remaining providers |
 | 4 | `GalleryViewerViewModel` | [ ] Move current post/index/status and next/previous commands out of the window; then queue and Download All ViewModels |
@@ -41,8 +41,9 @@ This is the active implementation plan. Work is incremental and follows the six 
 - [x] Add a dedicated `PictureMobver.Application.Tests` project and include it in the solution.
 - [x] Cover single-image and multi-image galleries, previous/next transitions, unknown media counts, end-of-gallery probing, prefetch position and boundary behavior.
 - [x] Preserve the current media index when a provider reports an unknown total; do not clamp it to zero.
+- [x] Verify by source inspection that `GalleryImageViewerWindow` delegates next/previous decisions to `PlanNext` / `PlanPrevious` and gallery transitions to `TryMoveToGallery`.
 - [ ] Run the focused Application tests and the full solution test suite.
-- [ ] Keep `GalleryImageViewerWindow` as an adapter over navigator decisions; do not move unrelated loading/rendering code in this stage.
+- [ ] Verify runtime behavior for a single-image provider, a multi-image provider and an unknown-count provider.
 
 **Exit criteria:** navigation behavior is verified without constructing Avalonia controls; the single-image and unknown-count cases cannot accidentally skip or invent a gallery transition.
 
@@ -107,4 +108,5 @@ This is the active implementation plan. Work is incremental and follows the six 
 | Date | Change | Commit / verification |
 |---|---|---|
 | 2026-12-08 | Created this plan and a dedicated Application test project for the existing navigator | `190fb44bc284b9518556e344cb816cd2ff4fc48c` |
-| 2026-12-08 | Added Application navigator tests and fixed unknown media-count handling so indexed navigation preserves its current position | pending test execution |
+| 2026-12-08 | Fixed unknown media-count handling so indexed navigation preserves its current position | `1d3e3ffcbd332f8a3fc0d5125c2d3270bf30caba` |
+| 2026-12-08 | Expanded navigator boundary coverage for empty galleries, final-gallery unknown-count probing, count normalization and end-of-gallery handling; confirmed window delegates navigation decisions to the navigator | test execution pending |
