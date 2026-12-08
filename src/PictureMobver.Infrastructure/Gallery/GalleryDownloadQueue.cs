@@ -701,7 +701,9 @@ public sealed class GalleryDownloadQueue
         IGallerySourceProvider provider,
         GalleryDownloadQueueItem item)
     {
-        if (!Directory.Exists(item.DestinationDirectory))
+        var destinationAttributes = TryGetPathAttributes(item.DestinationDirectory);
+        if (destinationAttributes is null ||
+            (destinationAttributes.Value & FileAttributes.Directory) == 0)
             return null;
 
         var baseStem = $"{item.SourceId}_{item.PostId}";
@@ -727,27 +729,54 @@ public sealed class GalleryDownloadQueue
         var originalCandidate = Path.Combine(item.DestinationDirectory, baseStem + extension);
         var sampleCandidate = Path.Combine(
             item.DestinationDirectory, baseStem + GalleryFileNaming.SampleSuffix + extension);
-        // A reduced sample must not satisfy a request for an original. It remains reusable
-        // only when the post itself is explicitly marked as sample-only.
         var candidates = item.Post.IsSample
             ? new[] { originalCandidate, sampleCandidate }
             : new[] { originalCandidate };
+
         foreach (var candidate in candidates)
         {
+            var attributes = TryGetPathAttributes(candidate);
+            if (attributes is null || (attributes.Value & FileAttributes.Directory) != 0)
+                continue;
+
             try
             {
-                if (File.Exists(candidate) && new FileInfo(candidate).Length > 0 &&
-                    HasValidImageHeader(candidate))
+                if (new FileInfo(candidate).Length > 0 && HasValidImageHeader(candidate))
                     return candidate;
             }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+            catch (Exception exception) when (
+                exception is FileNotFoundException or DirectoryNotFoundException)
+            {
+                // The file may disappear between checking its attributes and opening it.
+            }
         }
 
         var galleryDirectory = Path.Combine(item.DestinationDirectory, baseStem);
         if (provider is IGalleryArchiveCompletionProvider archiveProvider)
             return archiveProvider.IsArchiveDownloadComplete(item.Post, item.DestinationDirectory)
                 ? galleryDirectory : null;
-        return Directory.Exists(galleryDirectory) ? galleryDirectory : null;
+
+        var galleryAttributes = TryGetPathAttributes(galleryDirectory);
+        return galleryAttributes is not null &&
+               (galleryAttributes.Value & FileAttributes.Directory) != 0
+            ? galleryDirectory
+            : null;
+    }
+
+    private static FileAttributes? TryGetPathAttributes(string path)
+    {
+        try
+        {
+            return File.GetAttributes(path);
+        }
+        catch (FileNotFoundException)
+        {
+            return null;
+        }
+        catch (DirectoryNotFoundException)
+        {
+            return null;
+        }
     }
 
     private static bool HasValidImageHeader(string path)
