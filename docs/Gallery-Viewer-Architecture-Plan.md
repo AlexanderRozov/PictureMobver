@@ -68,7 +68,8 @@ This is the active implementation plan. Work is incremental and follows the six 
 - [x] Exposed internals only to the Infrastructure test assembly; production visibility remains internal.
 - [x] Added embedded saved HTML fixtures for search listing, gallery listing, image page and malformed markup.
 - [x] Added offline tests for gallery metadata/title/thumbnail, search and gallery pagination, image candidate precedence, external-host filtering, bandwidth pages and unsafe URL rejection.
-- [ ] Audit and extract Wallhaven, Gelbooru and Danbooru parsing from provider transport where still mixed.
+- [x] Extract Wallhaven JSON-to-post mapping into a pure parser and add saved JSON fixture tests for field mapping, ID validation and media-host allowlisting.
+- [ ] Extract Gelbooru HTML/JSON/XML parsing and Danbooru JSON mapping from provider transport.
 - [ ] Run parser tests and the full solution build/test suite.
 
 **Exit criteria:** parser tests run offline and do not instantiate provider HTTP clients.
@@ -123,3 +124,4 @@ This is the active implementation plan. Work is incremental and follows the six 
 | 2026-12-08 | Made the viewer contract a required base interface of every gallery provider; migrated all test doubles and updated E-Hentai interface-map coverage | build/tests pending |
 | 2026-12-08 | Added embedded E-Hentai HTML fixtures and isolated parser regression tests; parser remains pure and internal to Infrastructure | test execution pending |
 | 2026-12-08 | Fixed CI-discovered explicit viewer-contract omissions in Danbooru, Zerochan and Core test fakes | awaiting CI rerun |
+| 2026-12-08 | Extracted Wallhaven API mapping into WallhavenJsonParser with offline JSON fixture coverage | CI pending |

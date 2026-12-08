@@ -15,6 +15,7 @@
   </ItemGroup>
   <ItemGroup>
     <EmbeddedResource Include="Fixtures\EHentai\*.html" />
+    <EmbeddedResource Include="Fixtures\*.json" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\src\PictureMobver.Infrastructure\PictureMobver.Infrastructure.csproj" />
