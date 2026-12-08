@@ -28,6 +28,8 @@ public sealed class GalleryViewerNavigatorTests
     public void Empty_gallery_has_no_navigation_or_prefetch_position()
     {
         var navigator = new GalleryViewerNavigator { PostCount = 0 };
+        navigator.MediaIndex = 1;
+        navigator.SetMediaCount(null);
 
         Assert.Equal(ViewerStep.None, navigator.PlanNext());
         Assert.Equal(ViewerStep.None, navigator.PlanPrevious());
@@ -35,6 +37,7 @@ public sealed class GalleryViewerNavigatorTests
         Assert.False(navigator.CanGoPrevious);
         Assert.Null(navigator.PeekNext());
         Assert.False(navigator.TryMoveToGallery(1));
+        Assert.False(navigator.TryMoveToGallery(0));
         Assert.False(navigator.TryMoveToGallery(-1));
     }
 

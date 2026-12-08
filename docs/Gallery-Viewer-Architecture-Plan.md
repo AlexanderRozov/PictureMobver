@@ -43,6 +43,8 @@ This is the active implementation plan. Work is incremental and follows the six 
 - [x] Preserve the current media index when a provider reports an unknown total; do not clamp it to zero.
 - [x] Verify by source inspection that `GalleryImageViewerWindow` delegates next/previous decisions to `PlanNext` / `PlanPrevious` and gallery transitions to `TryMoveToGallery`.
 - [ ] Run the focused Application tests and the full solution test suite.
+- [x] Clamp post/media indices when bounds change; keep empty galleries inert even when media count is unknown.
+- [x] Guard gallery transitions against zero/overflowing deltas and prevent Int32 overflow in prefetch/end-of-media calculations.
 - [ ] Verify runtime behavior for a single-image provider, a multi-image provider and an unknown-count provider.
 
 **Exit criteria:** navigation behavior is verified without constructing Avalonia controls; the single-image and unknown-count cases cannot accidentally skip or invent a gallery transition.
@@ -110,3 +112,4 @@ This is the active implementation plan. Work is incremental and follows the six 
 | 2026-12-08 | Created this plan and a dedicated Application test project for the existing navigator | `190fb44bc284b9518556e344cb816cd2ff4fc48c` |
 | 2026-12-08 | Fixed unknown media-count handling so indexed navigation preserves its current position | `1d3e3ffcbd332f8a3fc0d5125c2d3270bf30caba` |
 | 2026-12-08 | Expanded navigator boundary coverage for empty galleries, final-gallery unknown-count probing, count normalization and end-of-gallery handling; confirmed window delegates navigation decisions to the navigator | test execution pending |
+| 2026-12-08 | Enforced navigator index invariants, empty-gallery behavior and overflow-safe transitions/prefetch; added regression tests | committed; test execution pending |
