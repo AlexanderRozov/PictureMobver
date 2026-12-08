@@ -3,6 +3,7 @@ using PictureMobver.Application.Catalog;
 using PictureMobver.Infrastructure.Caching;
 using PictureMobver.Infrastructure.Duplicates;
 using PictureMobver.Infrastructure.Media;
+using PictureMobver.Infrastructure.Tags;
 using PictureMobver.Infrastructure.Gallery;
 using PictureMobver.Infrastructure.Imaging;
 using PictureMobver.Infrastructure.Downloads;
@@ -40,6 +41,7 @@ public sealed class DesktopComposition : IDisposable
         SqliteDuplicateIndexRepository duplicateRepository,
         SqliteMediaLibraryRepository mediaLibraryRepository,
         MediaAssetRegistrar mediaAssetRegistrar,
+        SqliteTagRepository tagRepository,
         GalleryDownloadQueue galleryQueue,
         GalleryDownloadOutcomeJournal galleryOutcomeJournal,
         IMediaFileStore mediaFileStore,
@@ -60,6 +62,7 @@ public sealed class DesktopComposition : IDisposable
         DuplicateRepository = duplicateRepository;
         MediaLibraryRepository = mediaLibraryRepository;
         MediaAssetRegistrar = mediaAssetRegistrar;
+        TagRepository = tagRepository;
         GalleryQueue = galleryQueue;
         GalleryOutcomeJournal = galleryOutcomeJournal;
         MediaFileStore = mediaFileStore;
@@ -82,6 +85,7 @@ public sealed class DesktopComposition : IDisposable
     public SqliteDuplicateIndexRepository DuplicateRepository { get; }
     public SqliteMediaLibraryRepository MediaLibraryRepository { get; }
     public MediaAssetRegistrar MediaAssetRegistrar { get; }
+    public SqliteTagRepository TagRepository { get; }
     public GalleryDownloadQueue GalleryQueue { get; }
     public GalleryDownloadOutcomeJournal GalleryOutcomeJournal { get; }
     public IMediaFileStore MediaFileStore { get; }
@@ -139,6 +143,7 @@ public sealed class DesktopComposition : IDisposable
         var duplicateRepository = new SqliteDuplicateIndexRepository();
         var mediaLibraryRepository = new SqliteMediaLibraryRepository();
         var mediaAssetRegistrar = new MediaAssetRegistrar(mediaLibraryRepository);
+        var tagRepository = new SqliteTagRepository();
         return new DesktopComposition(
             registry,
             rule34,
@@ -153,6 +158,7 @@ public sealed class DesktopComposition : IDisposable
             duplicateRepository,
             mediaLibraryRepository,
             mediaAssetRegistrar,
+            tagRepository,
             queue,
             outcomeJournal,
             new AtomicMediaFileStore(),
