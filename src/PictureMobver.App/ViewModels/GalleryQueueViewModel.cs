@@ -143,7 +143,17 @@ public sealed class GalleryQueueViewModel : INotifyPropertyChanged
         finally { IsBusy = false; }
     }
 
-    public async Task<Result<int>> EnqueueAsync(
+    public async Task<int> EnqueueAsync(
+        IReadOnlyList<GalleryPost> posts, string destinationDirectory,
+        CancellationToken cancellationToken = default)
+    {
+        var result = await EnqueueResultAsync(posts, destinationDirectory, cancellationToken);
+        if (result.IsFailure)
+            throw new GalleryDownloadQueueException(result.Error!);
+        return result.Value;
+    }
+
+    public async Task<Result<int>> EnqueueResultAsync(
         IReadOnlyList<GalleryPost> posts, string destinationDirectory,
         CancellationToken cancellationToken = default)
     {
@@ -218,13 +228,16 @@ public sealed class GalleryQueueViewModel : INotifyPropertyChanged
         var failed = Items.Where(item =>
                 item.Status is GalleryDownloadStatus.Failed or GalleryDownloadStatus.Unavailable)
             .Select(item => item.Post).ToArray();
-        return EnqueueAsync(failed, destinationDirectory, cancellationToken);
+        return EnqueueResultAsync(failed, destinationDirectory, cancellationToken);
     }
 
     public Task ProcessPendingAsync(
         IGallerySourceProvider provider, CancellationToken cancellationToken = default,
         IProgress<GalleryDownloadProgress>? progress = null) =>
         _queue.ProcessPendingAsync(provider, cancellationToken, progress);
+
+    public (int Pending, int Downloading, int Completed, int Failed, int Unavailable) GetStatusCounts(string sourceId) =>
+        _queue.GetStatusCounts(sourceId);
 
     public (int Current, int Maximum, int Active) GetConcurrencyStatus(string sourceId) =>
         _queue.GetConcurrencyStatus(sourceId);
