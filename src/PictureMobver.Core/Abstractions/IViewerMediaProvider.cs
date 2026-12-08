@@ -7,7 +7,7 @@ namespace PictureMobver.Core.Abstractions;
 /// return a count of one and accept only index zero; container sources expose their actual
 /// indexed media count and resolve each index according to their own source semantics.
 /// </summary>
-public interface IViewerMediaProvider : IGallerySourceProvider
+public interface IViewerMediaProvider
 {
     /// <summary>Number of viewer images in the post, or null when the source cannot tell yet.</summary>
     Task<int?> GetViewerMediaCountAsync(GalleryPost post, CancellationToken cancellationToken = default);

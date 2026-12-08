@@ -3,7 +3,7 @@ using PictureMobver.Core.Models;
 namespace PictureMobver.Core.Abstractions;
 
 /// <summary>Searches a remote gallery and resolves preview/original media streams.</summary>
-public interface IGallerySourceProvider
+public interface IGallerySourceProvider : IViewerMediaProvider
 {
     string SourceId { get; }
     string DisplayName { get; }

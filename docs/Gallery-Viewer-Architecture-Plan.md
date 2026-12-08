@@ -51,7 +51,7 @@ This is the active implementation plan. Work is incremental and follows the six 
 
 ## Stage 2 — IViewerMediaProvider
 
-- [x] Make indexed viewer access an explicit Core contract; single-image sources report a count of one and accept only index zero.
+- [x] Make `IGallerySourceProvider` inherit the required `IViewerMediaProvider` contract, so the compiler requires every provider to implement indexed viewer access; single-image sources report a count of one and accept only index zero.
 - [x] Remove the default viewer-read method from `IGallerySourceProvider`; extension methods require the explicit capability and fail clearly if it is missing.
 - [x] Implement the capability in the shared booru base (including E-Hentai's indexed override), Pixiv, Wallhaven and both X providers.
 - [x] Route viewer access through the explicit extension methods; keep E-Hentai's gallery-page resolver and Pixiv's page resolver intact.
@@ -118,3 +118,4 @@ This is the active implementation plan. Work is incremental and follows the six 
 | 2026-12-08 | Enforced navigator index invariants, empty-gallery behavior and overflow-safe transitions/prefetch; added regression tests | committed; test execution pending |
 | 2026-12-08 | Replaced implicit viewer-read fallback with explicit indexed viewer contract; migrated booru, Pixiv, Wallhaven and X providers; added contract dispatch tests and corrected sequential single-image download to use its dedicated API | implementation committed; build/tests pending |
 | 2026-12-08 | Added provider-wide reflection coverage and routed sequential downloads through provider-owned download APIs | build/tests pending |
+| 2026-12-08 | Made the viewer contract a required base interface of every gallery provider; migrated all test doubles and updated E-Hentai interface-map coverage | build/tests pending |

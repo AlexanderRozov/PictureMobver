@@ -35,13 +35,13 @@ public sealed class GallerySourceProviderViewerExtensionsTests
         Assert.Contains(nameof(IViewerMediaProvider), error.Message);
     }
 
-    private sealed class IndexedTestProvider : TestProviderBase, IViewerMediaProvider
+    private sealed class IndexedTestProvider : TestProviderBase
     {
-        public Task<int?> GetViewerMediaCountAsync(
+        public override Task<int?> GetViewerMediaCountAsync(
             GalleryPost post, CancellationToken cancellationToken = default) =>
             Task.FromResult<int?>(3);
 
-        public Task<Stream> OpenViewerReadAsync(
+        public override Task<Stream> OpenViewerReadAsync(
             GalleryPost post, int mediaIndex, CancellationToken cancellationToken = default)
         {
             if ((uint)mediaIndex >= 3)
