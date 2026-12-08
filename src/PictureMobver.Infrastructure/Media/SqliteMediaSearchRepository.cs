@@ -44,7 +44,7 @@ public sealed class SqliteMediaSearchRepository : IMediaSearchRepository
         var (where, parameters) = BuildWhere(query);
         await using var connection = await OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
         await using var command = connection.CreateCommand();
-        command.CommandText = BuildCte(query.IncludeDescendants) + """
+        command.CommandText = BuildCte(query.IncludeDescendants) + "\n" + """
             SELECT
                 a.id, a.sha256, a.pixel_hash, a.phash, a.dhash, a.is_animated,
                 a.width, a.height, a.format, a.file_size, a.created_at_utc, a.last_verified_at_utc,
@@ -52,11 +52,11 @@ public sealed class SqliteMediaSearchRepository : IMediaSearchRepository
             FROM media_assets a
             INNER JOIN media_locations l ON l.asset_id=a.id
             WHERE
-            """ + " " + where + (query.IncludeUnavailable ? "" : " AND l.is_available=1") + """
+            """ + " " + where + (query.IncludeUnavailable ? "" : " AND l.is_available=1") + " " + """
             AND l.id = (
                 SELECT l2.id FROM media_locations l2
                 WHERE l2.asset_id=a.id
-            """ + (query.IncludeUnavailable ? "" : " AND l2.is_available=1") + """
+            """ + (query.IncludeUnavailable ? "" : " AND l2.is_available=1") + " " + """
                 ORDER BY l2.is_available DESC, l2.full_path COLLATE NOCASE
                 LIMIT 1
             )
@@ -111,7 +111,7 @@ public sealed class SqliteMediaSearchRepository : IMediaSearchRepository
             SELECT COUNT(*)
             FROM media_assets a
             WHERE
-            """ + " " + where + (query.IncludeUnavailable ? "" : """
+            """ + " " + where + (query.IncludeUnavailable ? "" : " " + """
                 AND EXISTS(
                     SELECT 1 FROM media_locations l
                     WHERE l.asset_id=a.id AND l.is_available=1
