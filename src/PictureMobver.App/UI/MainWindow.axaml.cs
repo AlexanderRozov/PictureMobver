@@ -129,12 +129,6 @@ public sealed partial class MainWindow : Window
         _galleryQueueViewModel = new GalleryQueueViewModel(_galleryQueue);
         _downloadAllViewModel = new DownloadAllViewModel(
             ToggleDownloadAllAsync, PauseDownloadAll, StopDownloadAll);
-        Closed += (_, _) =>
-        {
-            _sequentialGalleryViewer?.Close();
-            _desktopComposition.Dispose();
-            _xProvider.Dispose();
-        };
         var sourceOptions = _galleryProviders.Providers
             .Select(provider => new GallerySourceOption(provider.SourceId, provider.DisplayName))
             .OrderBy(option => option.Name, StringComparer.OrdinalIgnoreCase)
@@ -792,6 +786,8 @@ public sealed partial class MainWindow : Window
 
     protected override void OnClosed(EventArgs e)
     {
+        // Stop the viewer before disposing the provider instances it may still be cancelling/awaiting.
+        _sequentialGalleryViewer?.Close();
         _scanCancellation?.Cancel();
         _scanCancellation?.Dispose();
         _previewCancellation?.Cancel();
