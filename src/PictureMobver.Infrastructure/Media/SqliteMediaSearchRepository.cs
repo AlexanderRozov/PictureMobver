@@ -173,15 +173,27 @@ public sealed class SqliteMediaSearchRepository : IMediaSearchRepository
     {
         var parameter = "$tag" + parameters.Count.ToString(CultureInfo.InvariantCulture);
         parameters.Add((parameter, tagId.ToString("N")));
+        // Resolve a query tag to its canonical identity first, so searches work
+        // regardless of whether the caller selected the canonical name or an alias.
+        var canonicalRoots = $"""
+            SELECT canonical_tag_id FROM tag_aliases WHERE alias_tag_id={parameter}
+            UNION SELECT {parameter}
+            """;
         var tagScope = includeDescendants
             ? $"""
                 SELECT alias_tag_id FROM tag_aliases
-                WHERE canonical_tag_id IN (SELECT tag_id FROM tag_descendants WHERE root_id={parameter})
+                WHERE canonical_tag_id IN (
+                    SELECT tag_id FROM tag_descendants
+                    WHERE root_id IN ({canonicalRoots})
+                )
                 UNION
-                SELECT tag_id FROM tag_descendants WHERE root_id={parameter}
+                SELECT tag_id FROM tag_descendants
+                WHERE root_id IN ({canonicalRoots})
                 """
             : $"""
-                SELECT alias_tag_id FROM tag_aliases WHERE canonical_tag_id={parameter}
+                SELECT alias_tag_id FROM tag_aliases
+                WHERE canonical_tag_id IN ({canonicalRoots})
+                UNION SELECT canonical_tag_id FROM tag_aliases WHERE alias_tag_id={parameter}
                 UNION SELECT {parameter}
                 """;
         var exists = $"""
