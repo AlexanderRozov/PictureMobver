@@ -15,7 +15,14 @@ namespace PictureMobver.Infrastructure.Sources;
 /// Login-only ExHentai galleries are not supported by this public provider.
 /// </summary>
 public sealed class EHentaiGalleryProvider(HttpClient? client = null)
-    : BooruGalleryProviderBase("e-hentai", "E-Hentai", "https://e-hentai.org", client), IGallerySingleImageProvider, IGalleryArchiveCompletionProvider
+    : BooruGalleryProviderBase("e-hentai", "E-Hentai", "https://e-hentai.org", client),
+      // IGallerySourceProvider MUST be re-listed here. The base class implements it, and C# builds the
+      // interface map per declaring class: without this, the viewer members below
+      // (GetViewerMediaCountAsync / OpenViewerReadAsync(post, index)) are NOT picked up when the viewer
+      // calls them through the interface, and the default interface methods (count = 1) run instead.
+      IGallerySourceProvider,
+      IGallerySingleImageProvider,
+      IGalleryArchiveCompletionProvider
 {
     private readonly ConcurrentDictionary<string, ConcurrentDictionary<int, string>> _searchPageUrls = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, ConcurrentDictionary<int, SearchPageCacheEntry>> _searchPageHtml = new(StringComparer.Ordinal);
@@ -409,8 +416,10 @@ public sealed class EHentaiGalleryProvider(HttpClient? client = null)
 
         Trace("viewer.media_count.complete", new
         {
-            galleryId = post.Id, result,
-            discoveredImagePages = cache.ImagePageUrls.Count, cache.IsComplete
+            galleryId = post.Id,
+            result,
+            discoveredImagePages = cache.ImagePageUrls.Count,
+            cache.IsComplete
         });
         return result;
     }
@@ -429,7 +438,8 @@ public sealed class EHentaiGalleryProvider(HttpClient? client = null)
             throw new InvalidDataException($"E-Hentai gallery has no image at index {mediaIndex + 1}.");
         Trace("viewer.read.image_page", new
         {
-            galleryId = post.Id, mediaIndex,
+            galleryId = post.Id,
+            mediaIndex,
             imagePageUrl = cache.ImagePageUrls[mediaIndex],
             discoveredImagePages = cache.ImagePageUrls.Count
         });
@@ -462,16 +472,20 @@ public sealed class EHentaiGalleryProvider(HttpClient? client = null)
                 _viewerGalleryCache[key] = cache;
                 Trace("viewer.gallery_cache.initialized", new
                 {
-                    galleryId = post.Id, expectedCount = cache.ExpectedCount,
-                    discoveredImagePages = cache.ImagePageUrls.Count, nextPageUrl = cache.NextGalleryPageUrl
+                    galleryId = post.Id,
+                    expectedCount = cache.ExpectedCount,
+                    discoveredImagePages = cache.ImagePageUrls.Count,
+                    nextPageUrl = cache.NextGalleryPageUrl
                 });
             }
             else
             {
                 Trace("viewer.gallery_cache.hit", new
                 {
-                    galleryId = post.Id, targetIndex,
-                    discoveredImagePages = cache.ImagePageUrls.Count, nextPageUrl = cache.NextGalleryPageUrl
+                    galleryId = post.Id,
+                    targetIndex,
+                    discoveredImagePages = cache.ImagePageUrls.Count,
+                    nextPageUrl = cache.NextGalleryPageUrl
                 });
             }
 
@@ -503,7 +517,8 @@ public sealed class EHentaiGalleryProvider(HttpClient? client = null)
                 cache.VisitedGalleryPageUrls.Add(nextUrl);
                 Trace("viewer.gallery_page.parsed", new
                 {
-                    galleryId = post.Id, url = nextUrl,
+                    galleryId = post.Id,
+                    url = nextUrl,
                     addedImagePages = cache.ImagePageUrls.Count - previousCount,
                     totalImagePages = cache.ImagePageUrls.Count
                 });
@@ -628,8 +643,10 @@ public sealed class EHentaiGalleryProvider(HttpClient? client = null)
         }
         Trace("image.resolve.complete", new
         {
-            imagePageUrl, htmlCharacters = imageHtml.Length,
-            rawCandidates = candidates, resolvedCandidates = resolved.Select(x => x.AbsoluteUri).ToArray()
+            imagePageUrl,
+            htmlCharacters = imageHtml.Length,
+            rawCandidates = candidates,
+            resolvedCandidates = resolved.Select(x => x.AbsoluteUri).ToArray()
         });
         return resolved;
     }
@@ -661,8 +678,10 @@ public sealed class EHentaiGalleryProvider(HttpClient? client = null)
                 lastError = ex;
                 Trace("image.download.candidate_failed", new
                 {
-                    imagePageUrl, candidate = candidate.AbsoluteUri,
-                    exception = ex.GetType().Name, message = ex.Message
+                    imagePageUrl,
+                    candidate = candidate.AbsoluteUri,
+                    exception = ex.GetType().Name,
+                    message = ex.Message
                 });
             }
         }
@@ -861,8 +880,11 @@ public sealed class EHentaiGalleryProvider(HttpClient? client = null)
         await SaveCheckpointAsync(completed: true);
         Trace("archive.complete", new
         {
-            galleryId = post.Id, images = imageIndex, totalBytes,
-            elapsedMs = archiveStarted.ElapsedMilliseconds, galleryDirectory
+            galleryId = post.Id,
+            images = imageIndex,
+            totalBytes,
+            elapsedMs = archiveStarted.ElapsedMilliseconds,
+            galleryDirectory
         });
         progress?.Report(new GalleryDownloadProgress(
             totalBytes, totalBytes,

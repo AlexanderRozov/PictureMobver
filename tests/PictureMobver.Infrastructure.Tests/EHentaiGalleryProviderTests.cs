@@ -1,3 +1,4 @@
+using PictureMobver.Core.Abstractions;
 using PictureMobver.Core.Models;
 using PictureMobver.Infrastructure.Sources;
 using System.Net;
@@ -666,5 +667,48 @@ public sealed class EHentaiGalleryProviderTests
         }
     }
 
+    [Fact]
+    public async Task Viewer_methods_are_reachable_through_the_provider_interface()
+    {
+        // The viewer window only sees IGallerySourceProvider. Calling the concrete type hides
+        // default-interface-method fallbacks (count = 1, "next gallery" on arrow key).
+        using var client = new HttpClient(new EHentaiTestHttpMessageHandler(_ =>
+            new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(
+                    "<td class='gdt2'>3 pages</td><a href='/s/a/1-1'>1</a><a href='/s/b/1-2'>2</a><a href='/s/c/1-3'>3</a>",
+                    Encoding.UTF8, "text/html")
+            }));
+        using var concrete = new EHentaiGalleryProvider(client);
+        IGallerySourceProvider provider = concrete;
+        var post = new GalleryPost("e-hentai", 1,
+            "https://e-hentai.org/g/1/token/",
+            "https://e-hentai.org/g/1/token/", [], null, null, null, null, ".html");
 
+        Assert.Equal(3, await provider.GetViewerMediaCountAsync(post));
+    }
+
+    [Fact]
+    public void Every_provider_declaring_viewer_members_maps_them_into_the_interface()
+    {
+        var types = typeof(EHentaiGalleryProvider).Assembly.GetTypes()
+            .Where(type => type is { IsClass: true, IsAbstract: false } &&
+                           typeof(IGallerySourceProvider).IsAssignableFrom(type));
+        foreach (var type in types)
+        {
+            var map = type.GetInterfaceMap(typeof(IGallerySourceProvider));
+            for (var i = 0; i < map.InterfaceMethods.Length; i++)
+            {
+                var name = map.InterfaceMethods[i].Name;
+                if (name is not ("GetViewerMediaCountAsync" or "OpenViewerReadAsync")) continue;
+                var parameters = map.InterfaceMethods[i].GetParameters().Select(p => p.ParameterType).ToArray();
+                var declared = type.GetMethod(name,
+                    System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance |
+                    System.Reflection.BindingFlags.DeclaredOnly, null, parameters, null);
+                if (declared is null) continue;
+                Assert.True(map.TargetMethods[i] is not null && map.TargetMethods[i].DeclaringType == type,
+                    $"{type.Name}.{name} is declared but not mapped to IGallerySourceProvider.");
+            }
+        }
+    }
 }
