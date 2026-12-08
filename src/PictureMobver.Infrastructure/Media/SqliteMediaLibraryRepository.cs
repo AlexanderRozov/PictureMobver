@@ -224,7 +224,11 @@ public sealed class SqliteMediaLibraryRepository : IMediaLibraryRepository
                 """;
             await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
 
+            // Acquire SQLite's write reservation before checking the version. This
+            // prevents two repository instances from applying the same migration concurrently.
+            using var transaction = connection.BeginTransaction(deferred: false);
             await using var versionCommand = connection.CreateCommand();
+            versionCommand.Transaction = transaction;
             versionCommand.CommandText = "SELECT COALESCE(MAX(version), 0) FROM media_library_schema_migrations;";
             var currentVersion = Convert.ToInt32(
                 await versionCommand.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false),
@@ -232,9 +236,8 @@ public sealed class SqliteMediaLibraryRepository : IMediaLibraryRepository
 
             if (currentVersion < 1)
             {
-                await using var transaction = await connection.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
                 await using var migration = connection.CreateCommand();
-                migration.Transaction = (SqliteTransaction)transaction;
+                migration.Transaction = transaction;
                 migration.CommandText = """
                     CREATE TABLE media_assets(
                         id TEXT PRIMARY KEY,
@@ -323,13 +326,13 @@ public sealed class SqliteMediaLibraryRepository : IMediaLibraryRepository
                     """;
                 migration.Parameters.AddWithValue("$applied", DateTimeOffset.UtcNow.ToString("O", CultureInfo.InvariantCulture));
                 await migration.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
-                await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
             }
 
             if (currentVersion > SchemaVersion)
                 throw new InvalidOperationException(
                     $"Media Library database schema version {currentVersion} is newer than supported version {SchemaVersion}.");
 
+            transaction.Commit();
             _initialized = true;
         }
         finally
