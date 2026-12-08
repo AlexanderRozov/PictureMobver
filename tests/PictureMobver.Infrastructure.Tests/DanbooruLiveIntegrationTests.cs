@@ -12,7 +12,7 @@ public sealed class DanbooruLiveIntegrationTests
 {
     private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(45);
 
-    [LiveGalleryFact]
+    [DanbooruLiveGalleryFact]
     public async Task LiveApi_ConnectsAndReturnsPostsForKnownTag()
     {
         using var client = CreateClient();
@@ -34,7 +34,7 @@ public sealed class DanbooruLiveIntegrationTests
         });
     }
 
-    [LiveGalleryFact]
+    [DanbooruLiveGalleryFact]
     public async Task LiveApi_TagAutocompleteReturnsMatchingTags()
     {
         using var client = CreateClient();
@@ -47,7 +47,7 @@ public sealed class DanbooruLiveIntegrationTests
         Assert.All(tags, tag => Assert.StartsWith("blue_h", tag, StringComparison.OrdinalIgnoreCase));
     }
 
-    [LiveGalleryFact]
+    [DanbooruLiveGalleryFact]
     public async Task LiveApi_CanOpenPreviewAndDownloadOriginal()
     {
         using var client = CreateClient();
@@ -106,11 +106,4 @@ public sealed class DanbooruLiveIntegrationTests
 }
 
 
-public sealed class LiveGalleryFactAttribute : FactAttribute
-{
-    public LiveGalleryFactAttribute()
-    {
-        if (!string.Equals(Environment.GetEnvironmentVariable("PICTUREMOBVER_RUN_LIVE_GALLERY_TESTS"), "1", StringComparison.Ordinal))
-            Skip = "Set PICTUREMOBVER_RUN_LIVE_GALLERY_TESTS=1 to run real network integration tests against Danbooru.";
-    }
-}
+

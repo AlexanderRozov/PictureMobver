@@ -1,4 +1,5 @@
-using PictureMobver.Infrastructure.Downloads;
+using PictureMobver.Application.Results;
+using PictureMobver.Infrastructure.Gallery;
 
 namespace PictureMobver.Infrastructure.Tests;
 
@@ -25,6 +26,44 @@ public sealed class GalleryDownloadOutcomeJournalTests
             Assert.Equal(saved.CheckedAtUtc.ToUnixTimeMilliseconds(), loaded.CheckedAtUtc.ToUnixTimeMilliseconds());
             Assert.Equal(GalleryDownloadOutcomeStatus.Success, loaded.Status);
             Assert.True(saved.CheckedAtUtc.Offset == TimeSpan.Zero);
+        }
+        finally { Directory.Delete(root, recursive: true); }
+    }
+
+    [Fact]
+    public async Task Record_result_returns_storage_error_when_database_directory_is_not_writable()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "PictureMobverTests", Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        var blockingFile = Path.Combine(root, "not-a-directory");
+        await File.WriteAllTextAsync(blockingFile, "block");
+        try
+        {
+            var journal = new GalleryDownloadOutcomeJournal(Path.Combine(blockingFile, "outcomes.db"));
+            var result = await journal.RecordResultAsync("test", 9, 0,
+                GalleryDownloadOutcomeStatus.Failed, error: "transport failed");
+
+            Assert.True(result.IsFailure);
+            Assert.Equal(ErrorKind.Storage, result.Error!.Kind);
+            Assert.Equal("gallery.outcome_journal.storage", result.Error.Code);
+        }
+        finally { Directory.Delete(root, recursive: true); }
+    }
+
+    [Fact]
+    public async Task Record_result_preserves_caller_cancellation()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "PictureMobverTests", Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        try
+        {
+            using var cancellation = new CancellationTokenSource();
+            await cancellation.CancelAsync();
+            var journal = new GalleryDownloadOutcomeJournal(Path.Combine(root, "outcomes.db"));
+
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+                journal.RecordResultAsync("test", 10, 0,
+                    GalleryDownloadOutcomeStatus.Failed, error: "cancelled", cancellationToken: cancellation.Token));
         }
         finally { Directory.Delete(root, recursive: true); }
     }

@@ -1,0 +1,57 @@
+using PictureMobver.Core.Models;
+
+namespace PictureMobver.Core.Tests;
+
+public sealed class GallerySearchContractTests
+{
+    [Fact]
+    public void GallerySearchRequest_PreservesLegacyConstructorAndQuery()
+    {
+        var request = new GallerySearchRequest("blue_hair", Page: 2, PageSize: 50);
+
+        Assert.Equal("blue_hair", request.ToQueryText());
+        Assert.Equal(2, request.Page);
+        Assert.Equal(50, request.PageSize);
+    }
+
+    [Fact]
+    public void GallerySearchRequest_CombinesStructuredFiltersDeterministically()
+    {
+        var request = new GallerySearchRequest(
+            "anime girl",
+            Filters: new Dictionary<string, string>
+            {
+                ["rating"] = "safe",
+                ["atleast"] = "3840x2160",
+                ["category"] = "anime"
+            });
+
+        Assert.Equal("anime girl atleast:3840x2160 category:anime rating:safe", request.ToQueryText());
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("bad key")]
+    [InlineData("bad:key")]
+    public void GallerySearchRequest_RejectsInvalidFilterKeys(string key)
+    {
+        var request = new GallerySearchRequest(
+            "landscape",
+            Filters: new Dictionary<string, string> { [key] = "safe" });
+
+        Assert.Throws<ArgumentException>(() => request.ToQueryText());
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("two words")]
+    public void GallerySearchRequest_RejectsInvalidFilterValues(string value)
+    {
+        var request = new GallerySearchRequest(
+            "landscape",
+            Filters: new Dictionary<string, string> { ["rating"] = value });
+
+        Assert.Throws<ArgumentException>(() => request.ToQueryText());
+    }
+    
+}

@@ -1,0 +1,58 @@
+using System.Net;
+using PictureMobver.Application.Gallery;
+using PictureMobver.Application.Results;
+using PictureMobver.Core.Models;
+using PictureMobver.Infrastructure.Downloads;
+
+namespace PictureMobver.Infrastructure.Tests;
+
+public sealed class GalleryDownloadProviderAdapterTests
+{
+    private static readonly GalleryPost Post = new(
+        "fake", 1, "https://example.test/preview.png", "https://example.test/original.png",
+        [], 2, 2, 10, null, ".png");
+
+    [Fact]
+    public async Task Converts_provider_http_failure_to_typed_result_and_preserves_retry_metadata()
+    {
+        var retryAfter = TimeSpan.FromSeconds(12);
+        var provider = new AdapterTestFakeProvider(new GalleryHttpException(
+            "rate limited", HttpStatusCode.TooManyRequests, retryAfter));
+        var adapter = new GalleryDownloadProviderAdapter();
+
+        var attempt = await adapter.DownloadAsync(provider, Post, Path.GetTempPath(), null);
+
+        Assert.True(attempt.Result.IsFailure);
+        Assert.Equal(ErrorKind.RateLimited, attempt.Result.Error!.Kind);
+        Assert.Equal(DownloadFailureCategory.RateLimited, attempt.FailureInfo!.Category);
+        Assert.Equal(retryAfter, attempt.FailureInfo.RetryAfterDelay);
+        Assert.Equal(HttpStatusCode.TooManyRequests, attempt.StatusCode);
+    }
+
+    [Fact]
+    public async Task Converts_not_found_to_not_found_error()
+    {
+        var provider = new AdapterTestFakeProvider(new HttpRequestException("not found", null, HttpStatusCode.NotFound));
+        var adapter = new GalleryDownloadProviderAdapter();
+
+        var attempt = await adapter.DownloadAsync(provider, Post, Path.GetTempPath(), null);
+
+        Assert.True(attempt.Result.IsFailure);
+        Assert.Equal(ErrorKind.NotFound, attempt.Result.Error!.Kind);
+        Assert.Equal(HttpStatusCode.NotFound, attempt.StatusCode);
+    }
+
+    [Fact]
+    public async Task Propagates_caller_cancellation_without_converting_it_to_result()
+    {
+        using var cancellation = new CancellationTokenSource();
+        cancellation.Cancel();
+        var provider = new AdapterTestFakeProvider(new OperationCanceledException(cancellation.Token));
+        var adapter = new GalleryDownloadProviderAdapter();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            adapter.DownloadAsync(provider, Post, Path.GetTempPath(), null, cancellation.Token));
+    }
+
+    
+}

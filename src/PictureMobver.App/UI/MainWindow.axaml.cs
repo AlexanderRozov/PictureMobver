@@ -1,14 +1,13 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
-using Avalonia.Interactivity;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
-using Avalonia.VisualTree;
-using PictureMobver.App.Features.Duplicates;
+using PictureMobver.App.Composition;
+using PictureMobver.App.Configuration;
 using PictureMobver.App.Features.Retouch.Views;
 using PictureMobver.Application.Catalog;
 using PictureMobver.Application.Gallery;
@@ -16,7 +15,6 @@ using PictureMobver.Application.Sources;
 using PictureMobver.Core;
 using PictureMobver.Core.Abstractions;
 using PictureMobver.Core.Models;
-using PictureMobver.Core.Duplicates;
 using PictureMobver.Infrastructure.Caching;
 using PictureMobver.Infrastructure.Downloads;
 using PictureMobver.Infrastructure.Imaging;
@@ -24,8 +22,7 @@ using PictureMobver.Infrastructure.Sources;
 using PictureMobver.Infrastructure.Duplicates;
 using System.Collections.ObjectModel;
 using System.Runtime.InteropServices;
-using System.Threading.Channels;
-using System.Text.Json;
+using PictureMobver.Infrastructure.Gallery;
 
 namespace PictureMobver.App;
 
@@ -42,7 +39,7 @@ public sealed partial class MainWindow : Window
     private readonly LocalFolderImageSourceProvider _sourceProvider = new();
     private readonly StreamImageCatalog _catalog;
     private readonly IImagePreviewProvider _previewProvider;
-    private readonly FileSortService _sorter = new();
+    private readonly IFileSortService _sorter;
     private readonly SqliteDuplicateIndexRepository _duplicateRepository = new();
     private readonly ObservableCollection<ImageFile> _images = [];
     private readonly List<SortDestination> _destinations = [];
@@ -58,13 +55,9 @@ public sealed partial class MainWindow : Window
     private string? _activeSourceId;
     private int _index;
     private bool _sortInProgress;
-    private readonly DanbooruGalleryProvider _danbooruProvider = new();
-    private readonly GelbooruGalleryProvider _gelbooruProvider = new();
-    private readonly E621GalleryProvider _e621Provider = new();
     private readonly XWebViewGalleryProvider _xProvider = new();
-    private readonly YandereGalleryProvider _yandereProvider = new();
-    private readonly Rule34GalleryProvider _rule34Provider = new();
-    private readonly EHentaiGalleryProvider _ehentaiProvider = new();
+    private readonly DesktopComposition _desktopComposition;
+    private readonly GalleryProviderSettingsStore _providerSettingsStore = new();
     private bool _updatingUiScale;
     private readonly HashSet<string> _selectedGallerySourceIds = new(StringComparer.OrdinalIgnoreCase) { "danbooru" };
     private readonly GallerySourceProviderRegistry _galleryProviders;
@@ -120,9 +113,10 @@ public sealed partial class MainWindow : Window
             Hide();
         };
         _catalog = new StreamImageCatalog(new ImageSourceProviderRegistry([_sourceProvider]));
-        _galleryProviders = new GallerySourceProviderRegistry([
-            _danbooruProvider, _gelbooruProvider, _e621Provider, _yandereProvider, _rule34Provider, _ehentaiProvider, _xProvider
-        ]);
+        var providerSettings = _providerSettingsStore.Load();
+        _desktopComposition = DesktopComposition.Create(_xProvider, providerSettings.PixivSessionId, providerSettings.ZerochanUserName);
+        _sorter = _desktopComposition.FileSortService;
+        _galleryProviders = _desktopComposition.GalleryProviders;
         var sourceOptions = _galleryProviders.Providers
             .Select(provider => new GallerySourceOption(provider.SourceId, provider.DisplayName))
             .OrderBy(option => option.Name, StringComparer.OrdinalIgnoreCase)
@@ -801,12 +795,7 @@ public sealed partial class MainWindow : Window
         _galleryTagSuggestionCancellation?.Dispose();
         _galleryNegativeTagSuggestionCancellation?.Cancel();
         _galleryNegativeTagSuggestionCancellation?.Dispose();
-        _danbooruProvider.Dispose();
-        _gelbooruProvider.Dispose();
-        _e621Provider.Dispose();
-        _yandereProvider.Dispose();
-        _rule34Provider.Dispose();
-        _ehentaiProvider.Dispose();
+        _desktopComposition.Dispose();
         _xProvider.Dispose();
         _bitmap?.Dispose();
         base.OnClosed(e);

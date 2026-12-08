@@ -2,6 +2,7 @@ using PictureMobver.Application.Gallery;
 using PictureMobver.Core.Abstractions;
 using PictureMobver.Core.Models;
 using PictureMobver.Infrastructure.Downloads;
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Globalization;
 using System.Net;
@@ -27,6 +28,8 @@ public sealed class WallhavenGalleryProvider : IResumableGalleryDownloadProvider
     private readonly string? _apiKey;
     private readonly TimeSpan _minimumRequestInterval;
     private readonly SemaphoreSlim _requestGate = new(1, 1);
+    private readonly SemaphoreSlim _randomSeedGate = new(1, 1);
+    private readonly ConcurrentDictionary<string, string> _randomSeeds = new(StringComparer.Ordinal);
     private long _lastRequestTimestamp;
     private bool _disposed;
 
@@ -60,6 +63,16 @@ public sealed class WallhavenGalleryProvider : IResumableGalleryDownloadProvider
 
     public string SourceId => "wallhaven";
     public string DisplayName => "Wallhaven";
+    public ProviderCapabilities Capabilities => new(
+        SupportsSearch: true,
+        SupportsTagSuggestions: false,
+        SupportsPagination: true,
+        SupportsAuthentication: true,
+        SupportsCollections: false,
+        SupportsMultipleMedia: false,
+        SupportsResumableDownloads: true,
+        SupportsOriginalMedia: true,
+        SupportedFilters: ["category", "rating", "purity", "sort", "sorting", "order", "toprange", "toplist_range", "atleast", "resolution", "resolutions", "ratio", "ratios", "color", "colors", "seed"]);
     public bool SupportsResumableTransfer => true;
 
     public async Task<GallerySearchPage> SearchAsync(
@@ -68,10 +81,35 @@ public sealed class WallhavenGalleryProvider : IResumableGalleryDownloadProvider
     {
         ArgumentNullException.ThrowIfNull(request);
         var pageNumber = Math.Max(1, request.Page);
-        var parsed = WallhavenQuery.Parse(request.Tags ?? string.Empty);
+        var parsed = WallhavenQuery.Parse(request.ToQueryText());
         if (parsed.RequiresApiKey && _apiKey is null)
             throw new InvalidOperationException(
                 "Wallhaven requires an API key for sketchy/NSFW searches. Configure a key before changing the purity filter.");
+
+        if (parsed.Sorting.Equals("random", StringComparison.OrdinalIgnoreCase) &&
+            parsed.Seed is null && pageNumber > 1)
+        {
+            var seedKey = GetRandomSeedKey(parsed);
+            if (!_randomSeeds.TryGetValue(seedKey, out var seed))
+            {
+                await _randomSeedGate.WaitAsync(cancellationToken);
+                try
+                {
+                    if (!_randomSeeds.TryGetValue(seedKey, out seed))
+                    {
+                        seed = await FetchRandomSeedAsync(parsed, cancellationToken);
+                        if (string.IsNullOrWhiteSpace(seed))
+                            throw new InvalidDataException("Wallhaven did not return a seed for random pagination.");
+                        _randomSeeds[seedKey] = seed;
+                    }
+                }
+                finally
+                {
+                    _randomSeedGate.Release();
+                }
+            }
+            parsed = parsed with { Seed = seed };
+        }
 
         var query = BuildSearchQuery(parsed, pageNumber);
         _logger.LogDebug("Wallhaven search started. Page={Page} QueryLength={QueryLength}", pageNumber, parsed.SearchText.Length);
@@ -111,6 +149,9 @@ public sealed class WallhavenGalleryProvider : IResumableGalleryDownloadProvider
         var currentPage = ReadInt(meta, "current_page") ?? pageNumber;
         var lastPage = ReadInt(meta, "last_page");
         var total = ReadLong(meta, "total");
+        if (parsed.Sorting.Equals("random", StringComparison.OrdinalIgnoreCase) &&
+            parsed.Seed is null && ReadString(meta, "seed") is { Length: > 0 } returnedSeed)
+            _randomSeeds[GetRandomSeedKey(parsed)] = returnedSeed;
         _logger.LogDebug("Wallhaven search completed. Page={Page} Items={ItemCount} Total={Total}", currentPage, posts.Count, total);
         return new GallerySearchPage(
             posts,
@@ -139,7 +180,7 @@ public sealed class WallhavenGalleryProvider : IResumableGalleryDownloadProvider
         {
             EnsureMediaResponse(response, mediaUri);
             var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
-            return new ResponseOwnedStream(stream, response);
+            return new WallhavenResponseOwnedStream(stream, response);
         }
         catch
         {
@@ -214,6 +255,38 @@ public sealed class WallhavenGalleryProvider : IResumableGalleryDownloadProvider
         CancellationToken cancellationToken = default) =>
         new ResumableMediaTransferService().DownloadAsync(
             this, post, destinationDirectory, progress, cancellationToken);
+
+    private async Task<string?> FetchRandomSeedAsync(
+        WallhavenQuery query,
+        CancellationToken cancellationToken)
+    {
+        using var request = new HttpRequestMessage(
+            HttpMethod.Get,
+            new Uri(_baseUri, "api/v1/search?" + BuildSearchQuery(query, 1)));
+        AddApiKey(request);
+        await WaitForApiSlotAsync(cancellationToken);
+        using var response = await _httpClient.SendAsync(
+            request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
+        if (response.StatusCode == HttpStatusCode.TooManyRequests)
+            throw CreateHttpException("Wallhaven API rate limit reached while initializing random pagination.", response);
+        if (response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
+            throw new InvalidOperationException(
+                "Wallhaven rejected the request. Check the API key and the account's allowed content settings.");
+        if (!response.IsSuccessStatusCode)
+            throw CreateHttpException($"Wallhaven search failed with HTTP {(int)response.StatusCode}.", response);
+
+        await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
+        using var document = await JsonDocument.ParseAsync(stream, cancellationToken: cancellationToken);
+        if (!document.RootElement.TryGetProperty("meta", out var meta) ||
+            meta.ValueKind != JsonValueKind.Object)
+            throw new InvalidDataException("Wallhaven returned no pagination metadata for random search.");
+        return ReadString(meta, "seed");
+    }
+
+    private static string GetRandomSeedKey(WallhavenQuery query) =>
+        string.Join("\u001f",
+            query.SearchText, query.Categories, query.Purity, query.Sorting, query.Order,
+            query.TopRange, query.MinimumResolution, query.Resolutions, query.Ratios, query.Color);
 
     private async Task WaitForApiSlotAsync(CancellationToken cancellationToken)
     {
@@ -294,7 +367,7 @@ public sealed class WallhavenGalleryProvider : IResumableGalleryDownloadProvider
             "image/webp" => ".webp",
             "image/gif" => ".gif",
             "image/avif" => ".avif",
-            _ => Path.GetExtension(new Uri(fileUrl).AbsolutePath)
+            _ => Path.GetExtension(new Uri(fileUrl!, UriKind.Absolute).AbsolutePath)
         };
         if (string.IsNullOrWhiteSpace(extension))
             extension = ".img";
@@ -429,185 +502,8 @@ public sealed class WallhavenGalleryProvider : IResumableGalleryDownloadProvider
         if (_ownsClient)
             _httpClient.Dispose();
         _requestGate.Dispose();
+        _randomSeedGate.Dispose();
     }
 
-    private sealed record WallhavenQuery(
-        string SearchText,
-        string Categories,
-        string Purity,
-        bool RequiresApiKey,
-        string Sorting,
-        string Order,
-        string? TopRange,
-        string? MinimumResolution,
-        string? Resolutions,
-        string? Ratios,
-        string? Color,
-        string? Seed)
-    {
-        public static WallhavenQuery Parse(string query)
-        {
-            var search = new List<string>();
-            var categories = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            var purity = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "safe" };
-            var sorting = "date_added";
-            var order = "desc";
-            string? topRange = null, minimumResolution = null, resolutions = null, ratios = null, color = null, seed = null;
 
-            foreach (var token in query.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
-            {
-                var separator = token.IndexOf(':');
-                if (separator <= 0)
-                {
-                    search.Add(token);
-                    continue;
-                }
-
-                var key = token[..separator].ToLowerInvariant();
-                var value = token[(separator + 1)..];
-                switch (key)
-                {
-                    case "rating":
-                    case "purity":
-                        if (value.Equals("safe", StringComparison.OrdinalIgnoreCase) ||
-                            value.Equals("sfw", StringComparison.OrdinalIgnoreCase))
-                            purity.Add("safe");
-                        else if (value.Equals("sketchy", StringComparison.OrdinalIgnoreCase))
-                            purity.Add("sketchy");
-                        else if (value.Equals("nsfw", StringComparison.OrdinalIgnoreCase))
-                            purity.Add("nsfw");
-                        else if (value.Equals("all", StringComparison.OrdinalIgnoreCase))
-                        {
-                            purity.Add("sketchy");
-                            purity.Add("nsfw");
-                        }
-                        else
-                            search.Add(token);
-                        break;
-                    case "category":
-                        if (value.Equals("all", StringComparison.OrdinalIgnoreCase))
-                        {
-                            categories.Add("general"); categories.Add("anime"); categories.Add("people");
-                        }
-                        else if (value.Equals("general", StringComparison.OrdinalIgnoreCase) ||
-                                 value.Equals("anime", StringComparison.OrdinalIgnoreCase) ||
-                                 value.Equals("people", StringComparison.OrdinalIgnoreCase))
-                            categories.Add(value.ToLowerInvariant());
-                        else
-                            search.Add(token);
-                        break;
-                    case "sort":
-                    case "sorting":
-                        if (AllowedSorts.Contains(value)) sorting = value.ToLowerInvariant();
-                        else search.Add(token);
-                        break;
-                    case "order":
-                        if (value.Equals("asc", StringComparison.OrdinalIgnoreCase) ||
-                            value.Equals("desc", StringComparison.OrdinalIgnoreCase))
-                            order = value.ToLowerInvariant();
-                        else search.Add(token);
-                        break;
-                    case "toprange":
-                    case "toplist_range":
-                        if (AllowedTopRanges.Contains(value)) topRange = value;
-                        else search.Add(token);
-                        break;
-                    case "atleast":
-                        if (IsResolution(value)) minimumResolution = value;
-                        else search.Add(token);
-                        break;
-                    case "resolution":
-                    case "resolutions":
-                        if (IsResolution(value)) resolutions = value;
-                        else search.Add(token);
-                        break;
-                    case "ratio":
-                    case "ratios":
-                        if (IsRatio(value)) ratios = value;
-                        else search.Add(token);
-                        break;
-                    case "color":
-                    case "colors":
-                        var normalizedColor = value.TrimStart('#');
-                        if (normalizedColor.Length == 6 && normalizedColor.All(Uri.IsHexDigit))
-                            color = normalizedColor.ToLowerInvariant();
-                        else
-                            search.Add(token);
-                        break;
-                    case "seed":
-                        if (value.Length == 6 && value.All(char.IsLetterOrDigit)) seed = value;
-                        else search.Add(token);
-                        break;
-                    default:
-                        search.Add(token);
-                        break;
-                }
-            }
-
-            var categoryFlags = categories.Count == 0 ? "111" :
-                (categories.Contains("general") ? "1" : "0") +
-                (categories.Contains("anime") ? "1" : "0") +
-                (categories.Contains("people") ? "1" : "0");
-            var purityFlags =
-                (purity.Contains("safe") ? "1" : "0") +
-                (purity.Contains("sketchy") ? "1" : "0") +
-                (purity.Contains("nsfw") ? "1" : "0");
-            return new WallhavenQuery(
-                string.Join(' ', search), categoryFlags, purityFlags,
-                purity.Contains("sketchy") || purity.Contains("nsfw"),
-                sorting, order, topRange, minimumResolution, resolutions, ratios, color, seed);
-        }
-
-        private static bool IsResolution(string value)
-        {
-            var parts = value.Split('x', StringSplitOptions.TrimEntries);
-            return parts.Length == 2 &&
-                   int.TryParse(parts[0], NumberStyles.None, CultureInfo.InvariantCulture, out var width) && width > 0 &&
-                   int.TryParse(parts[1], NumberStyles.None, CultureInfo.InvariantCulture, out var height) && height > 0;
-        }
-
-        private static bool IsRatio(string value)
-        {
-            var parts = value.Split('x', StringSplitOptions.TrimEntries);
-            return parts.Length == 2 &&
-                   int.TryParse(parts[0], NumberStyles.None, CultureInfo.InvariantCulture, out var width) && width > 0 &&
-                   int.TryParse(parts[1], NumberStyles.None, CultureInfo.InvariantCulture, out var height) && height > 0;
-        }
-    }
-
-    private sealed class ResponseOwnedStream(Stream inner, HttpResponseMessage response) : Stream
-    {
-        protected override void Dispose(bool disposing)
-        {
-            if (disposing)
-            {
-                inner.Dispose();
-                response.Dispose();
-            }
-            base.Dispose(disposing);
-        }
-
-        public override async ValueTask DisposeAsync()
-        {
-            await inner.DisposeAsync();
-            response.Dispose();
-            GC.SuppressFinalize(this);
-        }
-
-        public override bool CanRead => inner.CanRead;
-        public override bool CanSeek => inner.CanSeek;
-        public override bool CanWrite => inner.CanWrite;
-        public override long Length => inner.Length;
-        public override long Position { get => inner.Position; set => inner.Position = value; }
-        public override void Flush() => inner.Flush();
-        public override int Read(byte[] buffer, int offset, int count) => inner.Read(buffer, offset, count);
-        public override int Read(Span<byte> buffer) => inner.Read(buffer);
-        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default) =>
-            inner.ReadAsync(buffer, cancellationToken);
-        public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken) =>
-            inner.ReadAsync(buffer, offset, count, cancellationToken);
-        public override long Seek(long offset, SeekOrigin origin) => inner.Seek(offset, origin);
-        public override void SetLength(long value) => inner.SetLength(value);
-        public override void Write(byte[] buffer, int offset, int count) => inner.Write(buffer, offset, count);
-    }
 }

@@ -1,30 +1,13 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
-using Avalonia.Interactivity;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
-using Avalonia.Platform;
-using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
-using PictureMobver.App.Features.Duplicates;
-using PictureMobver.App.Features.Retouch.Views;
-using PictureMobver.Application.Catalog;
-using PictureMobver.Application.Sources;
-using PictureMobver.Core;
-using PictureMobver.Core.Abstractions;
 using PictureMobver.Core.Models;
-using PictureMobver.Core.Duplicates;
-using PictureMobver.Infrastructure.Caching;
-using PictureMobver.Infrastructure.Downloads;
-using PictureMobver.Infrastructure.Imaging;
-using PictureMobver.Infrastructure.Sources;
-using PictureMobver.Infrastructure.Duplicates;
-using System.Collections.ObjectModel;
-using System.Runtime.InteropServices;
+using PictureMobver.Infrastructure.Gallery;
 using System.Threading.Channels;
-using System.Text.Json;
 
 namespace PictureMobver.App;
 
@@ -34,7 +17,13 @@ public sealed partial class MainWindow
     {
         try
         {
-            await _galleryQueue.LoadAsync();
+            var loadResult = await _galleryQueue.LoadResultAsync();
+            if (loadResult.IsFailure)
+            {
+                GalleryStatusLabel.Text = $"Queue restore failed: {loadResult.Error!.Message}";
+                return;
+            }
+
             _isApplyingQueueOrder = true;
             GalleryQueueOrderComboBox.SelectedIndex = _galleryQueue.QueueOrder switch
             {
@@ -454,8 +443,8 @@ public sealed partial class MainWindow
     private void UpdateGalleryQueueControlState()
     {
         var hasPendingItems = _galleryQueue.Items.Any(item =>
-            item.Status is global::PictureMobver.Infrastructure.Downloads.GalleryDownloadStatus.Pending
-                or global::PictureMobver.Infrastructure.Downloads.GalleryDownloadStatus.Downloading);
+            item.Status is global::PictureMobver.Infrastructure.Gallery.GalleryDownloadStatus.Pending
+                or global::PictureMobver.Infrastructure.Gallery.GalleryDownloadStatus.Downloading);
 
         GalleryQueuePauseButton.IsEnabled = _galleryDownloadRunning;
         GalleryQueueResumeButton.IsEnabled =

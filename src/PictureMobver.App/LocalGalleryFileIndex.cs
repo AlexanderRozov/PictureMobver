@@ -3,8 +3,6 @@ using PictureMobver.Core.Models;
 
 namespace PictureMobver.App;
 
-public sealed record LocalGalleryFile(string Path, bool IsSample, long Length);
-
 /// <summary>
 /// A lightweight index of image files already present in the selected gallery destination.
 /// Only paths and file metadata are retained; image contents are opened on demand.

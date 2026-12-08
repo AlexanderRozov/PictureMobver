@@ -4,37 +4,11 @@ using PictureMobver.Core.Abstractions;
 using PictureMobver.Core.Models;
 using PictureMobver.Infrastructure.Downloads;
 using System.Collections.ObjectModel;
-using System.Text.Json;
-using System.Text.Json.Serialization;
 using System.Threading.Channels;
+using System.Text.Json;
+using PictureMobver.Infrastructure.Gallery;
 
 namespace PictureMobver.App;
-
-/// <summary>Persisted UI state for "Download all": the download folder (asked once) and the running session.</summary>
-internal sealed class GalleryDownloadAllSettings
-{
-    public string? Destination { get; set; }
-    public string? Rule34ApiKey { get; set; }
-    public string? Rule34UserId { get; set; }
-    public int Lanes { get; set; } = 3;
-    public List<string> DownloadExtensions { get; set; } = [".jpg", ".jpeg", ".png", ".gif", ".webp", ".avif", ".bmp", ".tif", ".tiff"];
-    public List<string> IgnoredExtensions { get; set; } = [];
-    public GalleryDownloadAllSession? Session { get; set; }
-}
-
-internal sealed class GalleryDownloadAllSession
-{
-    public bool Active { get; set; }
-    public List<string> Tags { get; set; } = [];
-    public string? AdvancedQuery { get; set; }
-    public List<string> SourceIds { get; set; } = [];
-    public int Page { get; set; } = 1;
-    public int PageSize { get; set; } = 50;
-}
-
-[JsonSourceGenerationOptions(WriteIndented = true)]
-[JsonSerializable(typeof(GalleryDownloadAllSettings))]
-internal sealed partial class GalleryDownloadAllJsonContext : JsonSerializerContext { }
 
 /// <summary>
 /// "Download all" attaches bounded download workers to the live gallery discovery stream. Posts are
@@ -69,10 +43,6 @@ public sealed partial class MainWindow
     private bool _downloadAllSearchCancellationRequested;
     private bool _downloadAllSeedingExistingPosts;
 
-    private sealed record DownloadWorkItem(GalleryPostPreview Preview, int Page);
-
-    private enum NextPageResult { Loaded, End, Failed }
-
     // ---- persistence -------------------------------------------------------------------------------
 
     private void LoadDownloadAllSettings()
@@ -101,7 +71,7 @@ public sealed partial class MainWindow
                 _galleryDestination.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
         }
 
-        _rule34Provider.SetCredentials(_downloadAllSettings.Rule34ApiKey, _downloadAllSettings.Rule34UserId);
+        _desktopComposition.Rule34Provider.SetCredentials(_downloadAllSettings.Rule34ApiKey, _downloadAllSettings.Rule34UserId);
         GalleryDownloadLanesList.ItemsSource = _downloadLanes;
         GalleryDownloadLanesSlider.Value = Math.Clamp(_downloadAllSettings.Lanes, 1, MaxDownloadLanes);
         UpdateDownloadLanesLabel();
@@ -163,8 +133,9 @@ public sealed partial class MainWindow
         {
             Title = "Gallery source settings",
             Width = 560,
-            Height = 680,
+            Height = 820,
             MinWidth = 540,
+            MinHeight = 650,
             CanResize = true,
             WindowStartupLocation = WindowStartupLocation.CenterOwner,
             Background = new Avalonia.Media.SolidColorBrush(Avalonia.Media.Color.Parse("#1C1F25")),
@@ -193,6 +164,30 @@ public sealed partial class MainWindow
             Foreground = new Avalonia.Media.SolidColorBrush(Avalonia.Media.Color.Parse("#9299A6")),
             FontSize = 10
         });
+
+        content.Children.Add(new TextBlock { Text = "PIXIV ACCOUNT", FontSize = 15, FontWeight = Avalonia.Media.FontWeight.Bold, Margin = new Avalonia.Thickness(0, 10, 0, 0) });
+        content.Children.Add(new TextBlock
+        {
+            Text = "Optional PHPSESSID enables account-gated Pixiv results. It is encrypted with Windows DPAPI for the current Windows user and is never written to logs. Leave it blank to keep the saved session.",
+            TextWrapping = Avalonia.Media.TextWrapping.Wrap,
+            Foreground = new Avalonia.Media.SolidColorBrush(Avalonia.Media.Color.Parse("#AAB0BC")),
+            FontSize = 10
+        });
+        var pixivSession = new TextBox { Watermark = _providerSettingsStore.Current.PixivSessionId is null ? "PHPSESSID (optional)" : "Session configured · leave blank to keep", PasswordChar = '●', MinHeight = 36 };
+        var clearPixivSession = new CheckBox { Content = "Clear saved Pixiv session" };
+        content.Children.Add(pixivSession);
+        content.Children.Add(clearPixivSession);
+
+        content.Children.Add(new TextBlock { Text = "ZEROCHAN API IDENTITY", FontSize = 15, FontWeight = Avalonia.Media.FontWeight.Bold, Margin = new Avalonia.Thickness(0, 8, 0, 0) });
+        content.Children.Add(new TextBlock
+        {
+            Text = "Zerochan asks API clients to identify the project and the user in the User-Agent.",
+            TextWrapping = Avalonia.Media.TextWrapping.Wrap,
+            Foreground = new Avalonia.Media.SolidColorBrush(Avalonia.Media.Color.Parse("#AAB0BC")),
+            FontSize = 10
+        });
+        var zerochanUserName = new TextBox { Text = _providerSettingsStore.Current.ZerochanUserName, Watermark = "Zerochan username", MinHeight = 36 };
+        content.Children.Add(zerochanUserName);
 
         content.Children.Add(new TextBlock { Text = "DOWNLOAD EXTENSIONS", FontSize = 15, FontWeight = Avalonia.Media.FontWeight.Bold, Margin = new Avalonia.Thickness(0, 10, 0, 0) });
         content.Children.Add(new TextBlock { Text = "Download is enabled only for checked extensions. Ignore takes priority if both are checked.", FontSize = 10, Foreground = new Avalonia.Media.SolidColorBrush(Avalonia.Media.Color.Parse("#9299A6")), TextWrapping = Avalonia.Media.TextWrapping.Wrap });
@@ -255,15 +250,32 @@ public sealed partial class MainWindow
         dialog.Content = content;
 
         if (!await dialog.ShowDialog<bool>(this)) return;
+        var pixivSessionValue = clearPixivSession.IsChecked == true
+            ? null
+            : string.IsNullOrWhiteSpace(pixivSession.Text)
+                ? _providerSettingsStore.Current.PixivSessionId
+                : pixivSession.Text.Trim();
+        var zerochanNameValue = string.IsNullOrWhiteSpace(zerochanUserName.Text) ? "PictureMobver" : zerochanUserName.Text.Trim();
+        try
+        {
+            _providerSettingsStore.Save(pixivSessionValue, zerochanNameValue);
+            _desktopComposition.PixivProvider.SetSessionId(pixivSessionValue);
+            _desktopComposition.ZerochanProvider.SetUserName(zerochanNameValue);
+        }
+        catch (Exception ex) when (ex is ArgumentException or IOException or UnauthorizedAccessException or
+                                   System.Security.Cryptography.CryptographicException or PlatformNotSupportedException)
+        {
+            GalleryStatusLabel.Text = $"Provider settings were not saved: {ex.Message}";
+            return;
+        }
+
         _downloadAllSettings.Rule34ApiKey = string.IsNullOrWhiteSpace(apiKey.Text) ? null : apiKey.Text.Trim();
         _downloadAllSettings.Rule34UserId = string.IsNullOrWhiteSpace(userId.Text) ? null : userId.Text.Trim();
         _downloadAllSettings.DownloadExtensions = extensionRows.Where(row => row.Download.IsChecked == true).Select(row => row.Extension).ToList();
         _downloadAllSettings.IgnoredExtensions = extensionRows.Where(row => row.Ignore.IsChecked == true).Select(row => row.Extension).ToList();
-        _rule34Provider.SetCredentials(_downloadAllSettings.Rule34ApiKey, _downloadAllSettings.Rule34UserId);
+        _desktopComposition.Rule34Provider.SetCredentials(_downloadAllSettings.Rule34ApiKey, _downloadAllSettings.Rule34UserId);
         SaveDownloadAllSettings();
-        GalleryStatusLabel.Text = _rule34Provider.HasCredentials
-            ? "Rule34 API credentials saved"
-            : "Rule34 credentials cleared · Rule34 search is disabled until credentials are entered";
+        GalleryStatusLabel.Text = "Pixiv and Zerochan settings saved; provider configuration updated.";
     }
 
     private GalleryDownloadAllSession CaptureDownloadAllSession(bool active) => new()
@@ -662,23 +674,6 @@ public sealed partial class MainWindow
 
     // ---- parallel lanes ----------------------------------------------------------------------------
 
-    private sealed record PageDownloadResult(int Downloaded, int Skipped, int Reduced, int Failed);
-
-    private sealed class PageDownloadState
-    {
-        public int Cursor = -1;
-        public int AllowedLanes;
-        public long LastBackOffTick;
-        public int Total;
-        public int Downloaded;
-        public int Skipped;
-        public int Reduced;
-        public int Failed;
-        public int Completed =>
-            Volatile.Read(ref Downloaded) + Volatile.Read(ref Skipped) +
-            Volatile.Read(ref Reduced) + Volatile.Read(ref Failed);
-    }
-
     // How many lanes one source tolerates at the same time (politeness; adaptive back-off lowers it further).
     private static int LaneLimit(string sourceId) => sourceId.ToLowerInvariant() switch
     {
@@ -866,7 +861,7 @@ public sealed partial class MainWindow
         }
         catch (Exception ex)
         {
-            result = new PostDownloadResult(false, null, 0, ex.Message);
+            result = new Application.Gallery.PostDownloadResult(false, null, 0, ex.Message);
         }
 
         if (!result.Succeeded)

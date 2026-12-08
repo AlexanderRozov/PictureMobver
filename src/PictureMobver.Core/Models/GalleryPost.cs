@@ -36,13 +36,3 @@ public sealed record GalleryPost(
     public string FileSizeText => FileSize is > 0 ? $"{FileSize.Value / 1024d:N0} KB" : "Unknown size";
     public string DisplayTitle => $"{SourceId} #{Id} · {DimensionsText} · {FileSizeText}";
 }
-
-public sealed record GallerySearchRequest(string Tags, int Page = 1, int PageSize = 100);
-
-public sealed record GallerySearchPage(
-    IReadOnlyList<GalleryPost> Posts,
-    int Page,
-    bool HasMore,
-    long? TotalCount = null,
-    bool IsTotalCountExact = true,
-    int? TotalPages = null);

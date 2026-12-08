@@ -3,7 +3,6 @@ using PictureMobver.Core.Abstractions;
 using PictureMobver.Core.Models;
 using System.Net;
 using System.Text.Json;
-using System.Text.Json.Serialization;
 using Microsoft.Extensions.Logging;
 using PictureMobver.Infrastructure.Diagnostics;
 
@@ -20,13 +19,7 @@ public sealed class ResumableMediaTransferService
     private const int BufferSize = 256 * 1024;
     private const long CheckpointIntervalBytes = 4L * 1024 * 1024;
 
-    public sealed record Checkpoint(
-        string SourceId,
-        long PostId,
-        string Url,
-        string? EntityTag,
-        DateTimeOffset? LastModified,
-        long? TotalLength);
+
 
     public async Task<string> DownloadAsync(
         IResumableGalleryDownloadProvider provider,
@@ -155,7 +148,7 @@ public sealed class ResumableMediaTransferService
             var startOffset = append ? offset : 0L;
             var totalLength = response.TotalLength ??
                 (response.ContentLength.HasValue ? startOffset + response.ContentLength.Value : post.IsSample ? null : post.FileSize);
-            var currentCheckpoint = new Checkpoint(
+            var currentCheckpoint = new ResumableMediaTransferCheckpoint(
                 post.SourceId, post.Id, mediaUri.AbsoluteUri,
                 response.EntityTag, response.LastModified, totalLength);
 
@@ -225,14 +218,14 @@ public sealed class ResumableMediaTransferService
         }
     }
 
-    private static bool ValidatorsMatch(Checkpoint checkpoint, GalleryMediaResponse response)
+    private static bool ValidatorsMatch(ResumableMediaTransferCheckpoint checkpoint, GalleryMediaResponse response)
     {
         if (IsStrongEntityTag(checkpoint.EntityTag))
             return string.Equals(checkpoint.EntityTag, response.EntityTag, StringComparison.Ordinal);
         return checkpoint.LastModified.HasValue && checkpoint.LastModified == response.LastModified;
     }
 
-    private static bool HasValidator(Checkpoint checkpoint) =>
+    private static bool HasValidator(ResumableMediaTransferCheckpoint checkpoint) =>
         IsStrongEntityTag(checkpoint.EntityTag) || checkpoint.LastModified.HasValue;
 
     private static bool IsStrongEntityTag(string? entityTag) =>
@@ -254,7 +247,7 @@ public sealed class ResumableMediaTransferService
         return Task.FromResult(destination);
     }
 
-    private static async Task<Checkpoint?> ReadCheckpointAsync(string path, CancellationToken cancellationToken)
+    private static async Task<ResumableMediaTransferCheckpoint?> ReadCheckpointAsync(string path, CancellationToken cancellationToken)
     {
         if (!File.Exists(path)) return null;
         try
@@ -262,7 +255,7 @@ public sealed class ResumableMediaTransferService
             await using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read,
                 4096, FileOptions.Asynchronous | FileOptions.SequentialScan);
             return await JsonSerializer.DeserializeAsync(
-                stream, ResumableMediaTransferJsonContext.Default.Checkpoint, cancellationToken);
+                stream, ResumableMediaTransferJsonContext.Default.ResumableMediaTransferCheckpoint, cancellationToken);
         }
         catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException)
         {
@@ -271,7 +264,7 @@ public sealed class ResumableMediaTransferService
         }
     }
 
-    private static async Task WriteCheckpointAsync(string path, Checkpoint checkpoint, CancellationToken cancellationToken)
+    private static async Task WriteCheckpointAsync(string path, ResumableMediaTransferCheckpoint checkpoint, CancellationToken cancellationToken)
     {
         // A unique temporary name prevents collisions if the same post is accidentally
         // scheduled by more than one lane. The final sidecar is still replaced atomically.
@@ -282,7 +275,7 @@ public sealed class ResumableMediaTransferService
                 4096, FileOptions.Asynchronous | FileOptions.SequentialScan))
             {
                 await JsonSerializer.SerializeAsync(
-                    stream, checkpoint, ResumableMediaTransferJsonContext.Default.Checkpoint, cancellationToken);
+                    stream, checkpoint, ResumableMediaTransferJsonContext.Default.ResumableMediaTransferCheckpoint, cancellationToken);
                 await stream.FlushAsync(cancellationToken);
             }
 
@@ -310,9 +303,3 @@ public sealed class ResumableMediaTransferService
 }
 
 
-[JsonSourceGenerationOptions(
-    GenerationMode = JsonSourceGenerationMode.Metadata,
-    PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase,
-    PropertyNameCaseInsensitive = true)]
-[JsonSerializable(typeof(ResumableMediaTransferService.Checkpoint))]
-internal sealed partial class ResumableMediaTransferJsonContext : JsonSerializerContext { }
