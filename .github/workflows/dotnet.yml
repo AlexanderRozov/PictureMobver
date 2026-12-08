@@ -6,6 +6,7 @@ on:
       - feature/reliable-download-pipeline
       - feature/x-webview2-gallery
       - feature/gallery-viewer-architecture
+      - feature/media-library-foundation
   workflow_dispatch:
 
 jobs:
