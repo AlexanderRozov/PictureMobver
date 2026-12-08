@@ -61,4 +61,6 @@ public sealed class GalleryBrowserSessionStateStore
 
 [JsonSourceGenerationOptions(WriteIndented = true)]
 [JsonSerializable(typeof(GalleryBrowserSessionState))]
-internal partial class GalleryBrowserSessionStateJsonContext : JsonSerializerContext;
+internal partial class GalleryBrowserSessionStateJsonContext : JsonSerializerContext
+{
+}
