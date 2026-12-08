@@ -45,7 +45,8 @@ public sealed class SqliteMediaSearchRepositoryTests
                 ExcludedTags: [excluded.Id],
                 IncludeDescendants: true));
             Assert.Single(andNot);
-            Assert.Equal(assets[1].Id, andNot[0].Asset.Id);
+            // The only non-excluded descendant is the blue_hair alias assignment on asset C.
+            Assert.Equal(assets[2].Id, andNot[0].Asset.Id);
 
             var aliasMatch = await search.SearchAsync(new MediaSearchQuery(
                 RequiredTags: [blue.Id]));
