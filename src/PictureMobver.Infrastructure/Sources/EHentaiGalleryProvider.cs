@@ -114,27 +114,14 @@ public sealed class EHentaiGalleryProvider(HttpClient? client = null)
         Trace("html.fetch.begin", new { url });
         var html = await GetTextAsync(url, cancellationToken);
         Trace("html.fetch.complete", new { url, characters = html.Length, bytes = System.Text.Encoding.UTF8.GetByteCount(html) });
-        var normalized = System.Net.WebUtility.HtmlDecode(html);
-        if (normalized.Contains("509 bandwidth limit", StringComparison.OrdinalIgnoreCase) ||
-            normalized.Contains("bandwidth limit exceeded", StringComparison.OrdinalIgnoreCase) ||
-            normalized.Contains("exceeded your bandwidth", StringComparison.OrdinalIgnoreCase) ||
-            normalized.Contains("temporarily unavailable due to bandwidth", StringComparison.OrdinalIgnoreCase))
-        {
+        if (EHentaiHtmlParser.IsBandwidthLimitPage(html))
             throw new GalleryHttpException(
                 "E-Hentai returned its 509 bandwidth/quota page instead of gallery content.",
                 (HttpStatusCode)509);
-        }
         return html;
     }
 
-    private Uri ResolveSitePage(string value)
-    {
-        var uri = new Uri(BaseUri, value);
-        if (uri.Scheme != Uri.UriSchemeHttps ||
-            !uri.Host.Equals(BaseUri.Host, StringComparison.OrdinalIgnoreCase))
-            throw new InvalidDataException("E-Hentai returned an unexpected gallery page URL.");
-        return uri;
-    }
+    private Uri ResolveSitePage(string value) => EHentaiHtmlParser.ResolveSitePage(BaseUri, value);
 
     public override async Task<GallerySearchPage> SearchAsync(GallerySearchRequest request, CancellationToken cancellationToken = default)
     {
@@ -179,18 +166,15 @@ public sealed class EHentaiGalleryProvider(HttpClient? client = null)
                         if (!pageHtml.TryGetValue(currentPage - 1, out var previous))
                             throw new InvalidDataException($"E-Hentai search page {currentPage - 1} was not cached.");
 
-                        var next = System.Text.RegularExpressions.Regex.Match(
-                            previous.Html,
-                            @"<a\b[^>]*\bid=[""']unext[""'][^>]*\bhref=[""'](?<url>[^""']+)[""']",
-                            System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.Singleline);
-                        if (!next.Success)
+                        var previousNext = EHentaiHtmlParser.GetSearchNextUrl(BaseUri, previous.Html);
+                        if (previousNext is null)
                         {
                             reachedEnd = true;
                             html = string.Empty;
                             break;
                         }
 
-                        currentUrl = ResolveSitePage(System.Net.WebUtility.HtmlDecode(next.Groups["url"].Value)).AbsoluteUri;
+                        currentUrl = previousNext;
                         if (pageUrls.TryGetValue(currentPage, out var knownUrl) &&
                             !knownUrl.Equals(currentUrl, StringComparison.OrdinalIgnoreCase))
                         {
@@ -224,18 +208,14 @@ public sealed class EHentaiGalleryProvider(HttpClient? client = null)
 
                 if (currentPage < page)
                 {
-                    var next = System.Text.RegularExpressions.Regex.Match(
-                        html,
-                        @"<a\b[^>]*\bid=[""']unext[""'][^>]*\bhref=[""'](?<url>[^""']+)[""']",
-                        System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.Singleline);
-                    if (!next.Success)
+                    var nextUrl = EHentaiHtmlParser.GetSearchNextUrl(BaseUri, html);
+                    if (nextUrl is null)
                     {
                         reachedEnd = true;
                         html = string.Empty;
                         break;
                     }
 
-                    var nextUrl = ResolveSitePage(System.Net.WebUtility.HtmlDecode(next.Groups["url"].Value)).AbsoluteUri;
                     if (pageUrls.TryGetValue(currentPage + 1, out var knownNextUrl) &&
                         !knownNextUrl.Equals(nextUrl, StringComparison.OrdinalIgnoreCase))
                     {
@@ -261,60 +241,10 @@ public sealed class EHentaiGalleryProvider(HttpClient? client = null)
             return new GallerySearchPage([], page, false);
         }
 
-        var results = new List<GalleryPost>();
-        const string galleryLinkPattern = @"href=[""'](?<url>(?:(?:https?:)?//[^""']+)?/g/(?<id>\d+)/(?<token>[^/""']+)/?)[^""']*[""']";
-
-        foreach (System.Text.RegularExpressions.Match match in System.Text.RegularExpressions.Regex.Matches(
-            html, galleryLinkPattern, System.Text.RegularExpressions.RegexOptions.IgnoreCase))
-        {
-            if (!long.TryParse(match.Groups["id"].Value, out var id))
-                continue;
-
-            var rowStart = html.LastIndexOf("<tr", match.Index, StringComparison.OrdinalIgnoreCase);
-            var rowEnd = html.IndexOf("</tr>", match.Index, StringComparison.OrdinalIgnoreCase);
-            var row = rowStart >= 0 && rowEnd > rowStart ? html.Substring(rowStart, rowEnd + 5 - rowStart) : match.Value;
-            var galleryUrl = ResolveSitePage(System.Net.WebUtility.HtmlDecode(match.Groups["url"].Value)).AbsoluteUri;
-            var titleMatch = System.Text.RegularExpressions.Regex.Match(
-                row,
-                @"<[^>]*class=[""'][^""']*\bglink\b[^""']*[""'][^>]*>(?<title>.*?)</[^>]+>",
-                System.Text.RegularExpressions.RegexOptions.Singleline | System.Text.RegularExpressions.RegexOptions.IgnoreCase);
-            var title = System.Net.WebUtility.HtmlDecode(
-                System.Text.RegularExpressions.Regex.Replace(titleMatch.Groups["title"].Value, @"<.*?>", string.Empty)).Trim();
-            if (string.IsNullOrWhiteSpace(title))
-                title = $"Gallery {id}";
-
-            string? preview = null;
-            var imageTag = System.Text.RegularExpressions.Regex.Match(
-                row, @"<img\b[^>]*>",
-                System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.Singleline);
-            if (imageTag.Success)
-            {
-                foreach (var attribute in new[] { "data-src", "src" })
-                {
-                    var attributeMatch = System.Text.RegularExpressions.Regex.Match(
-                        imageTag.Value, $@"(?<![\w-]){attribute}\s*=\s*[""'](?<url>[^""']+)[""']",
-                        System.Text.RegularExpressions.RegexOptions.IgnoreCase);
-                    if (!attributeMatch.Success) continue;
-                    var candidate = System.Net.WebUtility.HtmlDecode(attributeMatch.Groups["url"].Value).Trim();
-                    if (candidate.StartsWith("data:", StringComparison.OrdinalIgnoreCase) ||
-                        candidate.Contains("blank.gif", StringComparison.OrdinalIgnoreCase))
-                        continue;
-                    preview = ResolveMedia(candidate)?.AbsoluteUri;
-                    if (preview is not null) break;
-                }
-            }
-
-            // A gallery URL is an HTML document, never a thumbnail.
-            // Leave PreviewUrl empty when no usable thumbnail exists; the viewer resolves
-            // the actual image through /g/ -> /s/ -> image CDN.
-            results.Add(new GalleryPost(SourceId, id, preview ?? string.Empty, galleryUrl,
-                [title], null, null, null, "gallery", ".html"));
-        }
+        var results = EHentaiHtmlParser.ParseSearchResults(SourceId, BaseUri, html, ResolveMedia);
 
         Trace("search.parsed", new { page, galleries = results.Count, htmlCharacters = html.Length });
-        var hasNextPage = System.Text.RegularExpressions.Regex.IsMatch(
-            html, @"<a\b[^>]*\bid=[""']unext[""'][^>]*\bhref=[""']",
-            System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.Singleline);
+        var hasNextPage = EHentaiHtmlParser.HasSearchNextPage(html);
 
         Trace("search.complete", new { page, galleries = results.Count, hasNextPage, elapsedMs = searchStarted.ElapsedMilliseconds });
         return new GallerySearchPage(results.Take(Math.Clamp(request.PageSize, 1, 100)).ToArray(), page, hasNextPage);
@@ -352,47 +282,10 @@ public sealed class EHentaiGalleryProvider(HttpClient? client = null)
                long.TryParse(segments[1], out galleryId);
     }
 
-    private static int? ParseExpectedImageCount(string html)
-    {
-        string[] patterns =
-        [
-            // Gallery metadata row: <td class="gdt2">1,118 pages</td>.
-            // This is the same strong signal the Rust provider uses.
-            @">\s*(?<count>[0-9][0-9,]*)\s+pages?\s*<",
-            // Thumbnail summary: <p class="gpc">Showing 1 - 400 of 1,118 images</p>.
-            // Real gallery pages say "images", not "pages".
-            @"\bof\s+(?<count>[0-9][0-9,]*)\s+(?:images?|pages?)\b"
-        ];
+    private static int? ParseExpectedImageCount(string html) => EHentaiHtmlParser.ParseExpectedImageCount(html);
 
-        foreach (var pattern in patterns)
-        {
-            var match = Regex.Match(html, pattern, RegexOptions.IgnoreCase);
-            if (!match.Success)
-                continue;
-
-            if (int.TryParse(
-                match.Groups["count"].Value,
-                System.Globalization.NumberStyles.AllowThousands,
-                System.Globalization.CultureInfo.InvariantCulture,
-                out var count) && count > 0)
-                return count;
-        }
-
-        return null;
-    }
-
-    private IEnumerable<string> ExtractImagePageUrls(string html)
-    {
-        const string pattern = @"href\s*=\s*[""'](?<url>(?:(?:https?:)?//[^""']+)?/s/[^""']+)[""']";
-        foreach (System.Text.RegularExpressions.Match match in System.Text.RegularExpressions.Regex.Matches(
-            html, pattern,
-            System.Text.RegularExpressions.RegexOptions.IgnoreCase |
-            System.Text.RegularExpressions.RegexOptions.Singleline))
-        {
-            var rawUrl = System.Net.WebUtility.HtmlDecode(match.Groups["url"].Value);
-            yield return ResolveSitePage(rawUrl).AbsoluteUri;
-        }
-    }
+    private IEnumerable<string> ExtractImagePageUrls(string html) =>
+        EHentaiHtmlParser.ExtractImagePageUrls(BaseUri, html);
 
     public async Task<int?> GetViewerMediaCountAsync(
         GalleryPost post, CancellationToken cancellationToken = default)
@@ -538,92 +431,16 @@ public sealed class EHentaiGalleryProvider(HttpClient? client = null)
         }
     }
 
-    private string? GetNextGalleryPageUrl(string html, string? currentPageUrl = null)
-    {
-        // Search results and some legacy gallery layouts expose an explicit "Next"
-        // cursor with id="unext".
-        var match = System.Text.RegularExpressions.Regex.Match(
-            html, @"<a\b(?=[^>]*\bid\s*=\s*[""']unext[""'])(?=[^>]*\bhref\s*=\s*[""'](?<url>[^""']+)[""'])[^>]*>",
-            System.Text.RegularExpressions.RegexOptions.IgnoreCase |
-            System.Text.RegularExpressions.RegexOptions.Singleline);
-        if (!match.Success)
-        {
-            // Real gallery thumbnail listings paginate with a numeric pager
-            // (<table class="ptt">) whose right-arrow anchor is the next page.
-            // That pager has no id="unext"; on the last page the arrow is plain text.
-            match = System.Text.RegularExpressions.Regex.Match(
-                html, @"<a\b(?=[^>]*\bhref\s*=\s*[""'](?<url>[^""']+[?&]p=[0-9]+[^""']*)[""'])[^>]*>\s*(?:&gt;|>)\s*</a>",
-                System.Text.RegularExpressions.RegexOptions.IgnoreCase |
-                System.Text.RegularExpressions.RegexOptions.Singleline);
-        }
-
-        if (!match.Success)
-            return null;
-
-        var rawUrl = System.Net.WebUtility.HtmlDecode(match.Groups["url"].Value);
-        // A pager href may be relative ("?p=1"); resolve it against the page that
-        // contained it, not the site root, or pagination would jump to the search page.
-        if (currentPageUrl is not null)
-            rawUrl = new Uri(new Uri(currentPageUrl, UriKind.Absolute), rawUrl).AbsoluteUri;
-        return ResolveSitePage(rawUrl).AbsoluteUri;
-    }
+    private string? GetNextGalleryPageUrl(string html, string? currentPageUrl = null) =>
+        EHentaiHtmlParser.GetNextGalleryPageUrl(BaseUri, html, currentPageUrl);
 
     /// <summary>Opens an E-Hentai image page (/s/...) and returns the URL of the full image on it.</summary>
     private async Task<IReadOnlyList<Uri>> ResolveImageUrisAsync(string imagePageUrl, CancellationToken cancellationToken)
     {
         Trace("image.resolve.begin", new { imagePageUrl });
         var imageHtml = await GetEHtmlAsync(imagePageUrl, cancellationToken);
-        var imageTag = System.Text.RegularExpressions.Regex.Match(
-            imageHtml,
-            @"<img\b(?=[^>]*\bid\s*=\s*[""']img[""'])[^>]*>",
-            System.Text.RegularExpressions.RegexOptions.IgnoreCase |
-            System.Text.RegularExpressions.RegexOptions.Singleline);
-
-        var candidates = new List<string>();
-        if (imageTag.Success)
-        {
-            // Match the working Rust provider first: the actual image is exposed by
-            // img#img src. Lazy-load attributes are fallbacks, not higher-priority URLs.
-            // Prefer srcset before data-src only when src is absent or points to the page itself.
-            foreach (var attribute in new[] { "src", "srcset", "data-src" })
-            {
-                var match = System.Text.RegularExpressions.Regex.Match(
-                    imageTag.Value,
-                    $@"(?<![\w-]){attribute}\s*=\s*[""'](?<value>[^""']+)[""']",
-                    System.Text.RegularExpressions.RegexOptions.IgnoreCase);
-                if (!match.Success) continue;
-
-                var value = System.Net.WebUtility.HtmlDecode(match.Groups["value"].Value).Trim();
-                if (attribute == "srcset")
-                    value = value.Split(',', StringSplitOptions.RemoveEmptyEntries)
-                        .Select(item => item.Trim().Split(' ', StringSplitOptions.RemoveEmptyEntries).FirstOrDefault())
-                        .FirstOrDefault(item => !string.IsNullOrWhiteSpace(item)) ?? string.Empty;
-                if (!string.IsNullOrWhiteSpace(value)) candidates.Add(value);
-            }
-        }
-
-        // Some page variants expose the original through Open Graph metadata.
-        var ogImage = System.Text.RegularExpressions.Regex.Match(
-            imageHtml,
-            @"<meta\b(?=[^>]*\bproperty\s*=\s*[""']og:image[""'])(?=[^>]*\bcontent\s*=\s*[""'](?<url>[^""']+)[""'])[^>]*>",
-            System.Text.RegularExpressions.RegexOptions.IgnoreCase |
-            System.Text.RegularExpressions.RegexOptions.Singleline);
-        if (ogImage.Success)
-            candidates.Add(System.Net.WebUtility.HtmlDecode(ogImage.Groups["url"].Value).Trim());
-
-        var resolved = new List<Uri>();
-        foreach (var candidate in candidates.Distinct(StringComparer.OrdinalIgnoreCase))
-        {
-            if (!Uri.TryCreate(new Uri(imagePageUrl), candidate, out var mediaUri))
-                continue;
-            if (mediaUri.Scheme != Uri.UriSchemeHttps ||
-                mediaUri.Host.Equals(BaseUri.Host, StringComparison.OrdinalIgnoreCase) ||
-                mediaUri.AbsolutePath.Contains("/s/", StringComparison.OrdinalIgnoreCase) ||
-                mediaUri.AbsolutePath.Contains("/g/", StringComparison.OrdinalIgnoreCase))
-                continue;
-            if (!resolved.Any(existing => existing == mediaUri))
-                resolved.Add(mediaUri);
-        }
+        var candidates = EHentaiHtmlParser.ExtractImageCandidates(imageHtml);
+        var resolved = EHentaiHtmlParser.FilterImageCandidates(BaseUri, imagePageUrl, candidates);
 
         if (resolved.Count == 0)
         {
