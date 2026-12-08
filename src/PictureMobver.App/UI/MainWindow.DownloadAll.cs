@@ -23,7 +23,7 @@ public sealed partial class MainWindow
     private static readonly string DownloadAllSettingsPath = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "PictureMobver", "gallery-download-all.json");
 
-    private readonly SequentialPostDownloader _postDownloader = new();
+    private readonly SequentialPostDownloader _postDownloader;
     private GalleryDownloadAllSettings _downloadAllSettings = new();
     private CancellationTokenSource? _downloadAllCancellation;
     private readonly DownloadAllViewModel _downloadAllViewModel;

@@ -123,11 +123,18 @@ public sealed partial class MainWindow : Window
         _galleryQueue = _desktopComposition.GalleryQueue;
         _galleryOutcomeJournal = _desktopComposition.GalleryOutcomeJournal;
         _mediaFileStore = _desktopComposition.MediaFileStore;
+        _postDownloader = _desktopComposition.PostDownloader;
         _sorter = _desktopComposition.FileSortService;
         _galleryProviders = _desktopComposition.GalleryProviders;
         _galleryQueueViewModel = new GalleryQueueViewModel(_galleryQueue);
         _downloadAllViewModel = new DownloadAllViewModel(
             ToggleDownloadAllAsync, PauseDownloadAll, StopDownloadAll);
+        Closed += (_, _) =>
+        {
+            _sequentialGalleryViewer?.Close();
+            _desktopComposition.Dispose();
+            _xProvider.Dispose();
+        };
         var sourceOptions = _galleryProviders.Providers
             .Select(provider => new GallerySourceOption(provider.SourceId, provider.DisplayName))
             .OrderBy(option => option.Name, StringComparer.OrdinalIgnoreCase)
