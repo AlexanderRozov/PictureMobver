@@ -63,15 +63,8 @@ public sealed class SequentialPostDownloader
                 }
                 else
                 {
-                    // Standard download
-                    var stream = await provider.OpenReadAsync(
-                        new Uri(post.FileUrl, UriKind.Absolute), timeoutCts.Token);
-                    filePath = Path.Combine(destination, Guid.NewGuid().ToString());
-                    using (stream)
-                    using (var file = File.Create(filePath))
-                    {
-                        await stream.CopyToAsync(file, timeoutCts.Token);
-                    }
+                    // Let the provider own its download semantics (URL resolution, naming and atomic writes).
+                    filePath = await provider.DownloadAsync(post, destination, timeoutCts.Token);
                 }
 
                 return new PostDownloadResult(

@@ -285,7 +285,7 @@ public sealed class EHentaiGalleryProvider(HttpClient? client = null)
     private IEnumerable<string> ExtractImagePageUrls(string html) =>
         EHentaiHtmlParser.ExtractImagePageUrls(BaseUri, html);
 
-    public async Task<int?> GetViewerMediaCountAsync(
+    public override async Task<int?> GetViewerMediaCountAsync(
         GalleryPost post, CancellationToken cancellationToken = default)
     {
         Trace("viewer.media_count.begin", new { galleryId = post.Id, galleryUrl = post.FileUrl });
@@ -316,7 +316,7 @@ public sealed class EHentaiGalleryProvider(HttpClient? client = null)
         GalleryPost post, CancellationToken cancellationToken = default) =>
         await OpenViewerReadAsync(post, 0, cancellationToken);
 
-    public async Task<Stream> OpenViewerReadAsync(
+    public override async Task<Stream> OpenViewerReadAsync(
         GalleryPost post, int mediaIndex, CancellationToken cancellationToken = default)
     {
         if (mediaIndex < 0) throw new ArgumentOutOfRangeException(nameof(mediaIndex));
