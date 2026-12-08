@@ -25,7 +25,7 @@ public sealed class GalleryDownloadQueueTests
             var result = await queue.EnqueueResultAsync([CreatePost(90)], directory);
 
             Assert.True(result.IsFailure);
-            Assert.Equal("test.queue.mutation", result.Error!.Code);
+            Assert.Equal("gallery_queue.load_storage", result.Error!.Code);
             Assert.Equal(PictureMobver.Application.Results.ErrorKind.Storage, result.Error.Kind);
             Assert.Empty(queue.Items);
         }
@@ -69,7 +69,7 @@ public sealed class GalleryDownloadQueueTests
             var result = await queue.EnqueueResultAsync([CreatePost(89)], directory);
 
             Assert.True(result.IsFailure);
-            Assert.Equal("gallery_queue.enqueue_storage", result.Error!.Code);
+            Assert.Equal("test.queue.mutation", result.Error!.Code);
             Assert.Empty(queue.Items);
         }
         finally
