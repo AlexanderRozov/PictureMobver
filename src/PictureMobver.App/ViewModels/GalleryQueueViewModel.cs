@@ -202,8 +202,16 @@ public sealed class GalleryQueueViewModel : INotifyPropertyChanged
         finally { IsBusy = false; }
     }
 
-    public Task<Result<int>> RemoveSelectedAsync(CancellationToken cancellationToken = default) =>
-        RemoveAsync(SelectedItems.Select(item => (item.SourceId, item.PostId)), cancellationToken);
+    public async Task<Result<int>> RemoveSelectedAsync(CancellationToken cancellationToken = default)
+    {
+        var selectedKeys = SelectedItems
+            .Select(item => (item.SourceId, item.PostId))
+            .ToArray();
+        var result = await RemoveAsync(selectedKeys, cancellationToken);
+        if (result.IsSuccess)
+            SelectedItems = [];
+        return result;
+    }
 
     public Task<Result<int>> ClearCompletedAsync(CancellationToken cancellationToken = default) =>
         RemoveAsync(Items.Where(item => item.Status == GalleryDownloadStatus.Completed)
