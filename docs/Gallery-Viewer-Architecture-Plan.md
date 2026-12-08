@@ -70,7 +70,9 @@ This is the active implementation plan. Work is incremental and follows the six 
 - [x] Added offline tests for gallery metadata/title/thumbnail, search and gallery pagination, image candidate precedence, external-host filtering, bandwidth pages and unsafe URL rejection.
 - [x] Extract Wallhaven JSON-to-post mapping into a pure parser and add saved JSON fixture tests for field mapping, ID validation and media-host allowlisting.
 - [x] Extract Danbooru JSON-to-post mapping into a pure parser with fixture coverage for original-media and sample-only responses.
-- [ ] Extract Gelbooru HTML/JSON/XML parsing and Wallhaven pagination/metadata parsing completely.
+- [x] Extract Gelbooru HTML/JSON/XML and post-detail original-URL parsing into a pure response parser with saved HTML/JSON/XML fixtures.
+- [x] Move Wallhaven API item mapping and metadata-field parsing into a pure JSON parser.
+- [ ] Audit remaining Zerochan and Pixiv response mapping for parser/transport coupling.
 - [ ] Run parser tests and the full solution build/test suite.
 
 **Exit criteria:** parser tests run offline and do not instantiate provider HTTP clients.
@@ -127,4 +129,5 @@ This is the active implementation plan. Work is incremental and follows the six 
 | 2026-12-08 | Fixed CI-discovered explicit viewer-contract omissions in Danbooru, Zerochan and Core test fakes | awaiting CI rerun |
 | 2026-12-08 | Extracted Wallhaven API mapping into WallhavenJsonParser with offline JSON fixture coverage | CI pending |
 | 2026-12-08 | Extracted Danbooru JSON mapping into DanbooruJsonParser with offline fixtures for original and preview-only posts | CI pending |
+| 2026-12-08 | Extracted Gelbooru HTML, JSON, XML and post-detail URL parsing into GelbooruResponseParser; added offline fixtures and tests | CI pending |
 | 2026-12-08 | CI build passed after viewer contract fixes; corrected navigator theory expectations, resumable fake cancellation timing, parser title fixture and several stale test expectations revealed by the first full run | verification rerun pending |
