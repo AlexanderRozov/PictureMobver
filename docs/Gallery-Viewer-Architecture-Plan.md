@@ -69,7 +69,8 @@ This is the active implementation plan. Work is incremental and follows the six 
 - [x] Added embedded saved HTML fixtures for search listing, gallery listing, image page and malformed markup.
 - [x] Added offline tests for gallery metadata/title/thumbnail, search and gallery pagination, image candidate precedence, external-host filtering, bandwidth pages and unsafe URL rejection.
 - [x] Extract Wallhaven JSON-to-post mapping into a pure parser and add saved JSON fixture tests for field mapping, ID validation and media-host allowlisting.
-- [ ] Extract Gelbooru HTML/JSON/XML parsing and Danbooru JSON mapping from provider transport.
+- [x] Extract Danbooru JSON-to-post mapping into a pure parser with fixture coverage for original-media and sample-only responses.
+- [ ] Extract Gelbooru HTML/JSON/XML parsing and Wallhaven pagination/metadata parsing completely.
 - [ ] Run parser tests and the full solution build/test suite.
 
 **Exit criteria:** parser tests run offline and do not instantiate provider HTTP clients.
@@ -125,4 +126,5 @@ This is the active implementation plan. Work is incremental and follows the six 
 | 2026-12-08 | Added embedded E-Hentai HTML fixtures and isolated parser regression tests; parser remains pure and internal to Infrastructure | test execution pending |
 | 2026-12-08 | Fixed CI-discovered explicit viewer-contract omissions in Danbooru, Zerochan and Core test fakes | awaiting CI rerun |
 | 2026-12-08 | Extracted Wallhaven API mapping into WallhavenJsonParser with offline JSON fixture coverage | CI pending |
+| 2026-12-08 | Extracted Danbooru JSON mapping into DanbooruJsonParser with offline fixtures for original and preview-only posts | CI pending |
 | 2026-12-08 | CI build passed after viewer contract fixes; corrected navigator theory expectations, resumable fake cancellation timing, parser title fixture and several stale test expectations revealed by the first full run | verification rerun pending |

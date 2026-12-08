@@ -200,7 +200,7 @@ public sealed class DanbooruGalleryProvider : IGalleryProgressSourceProvider, IR
         var posts = new List<GalleryPost>(rawCount);
         foreach (var element in document.RootElement.EnumerateArray())
         {
-            var post = ParsePost(element);
+            var post = DanbooruJsonParser.ParsePost(element, _baseUri);
             if (post is not null) posts.Add(post);
         }
 
