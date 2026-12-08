@@ -35,7 +35,7 @@ public sealed class DanbooruJsonParserTests
         Assert.NotNull(post);
         Assert.Equal(post.PreviewUrl, post.FileUrl);
         Assert.True(post.IsSample);
-        Assert.Equal(post.PreviewUrl, post.SampleUrl);
+        Assert.Null(post.SampleUrl);
         Assert.Equal(".webp", post.FileExtension);
     }
 
