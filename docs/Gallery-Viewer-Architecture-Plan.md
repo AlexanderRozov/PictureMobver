@@ -19,9 +19,9 @@ This is the active implementation plan. Work is incremental and follows the six 
 
 - `GalleryViewerNavigator` already exists in `PictureMobver.Application` and is used by `GalleryImageViewerWindow`.
 - The navigator has a dedicated Application test project; boundary and unknown-count coverage is being expanded before moving on.
-- `GalleryImageViewerWindow` still owns Avalonia controls, loading, provider lookup, media cache, save/convert, animation and sequential-download orchestration.
+- `GalleryImageViewerWindow` now delegates navigation and authoritative viewer state to Application ViewModels; it still owns Avalonia presentation, image decoding, save/convert and animation. Viewer media cache is supplied by DesktopComposition and disposed by the viewer.
 - `IGallerySourceProvider` inherits the required indexed `IViewerMediaProvider` contract; `IGallerySingleImageProvider` and archive completion remain separate optional capabilities.
-- `DesktopComposition` now owns the primary gallery, media-store, duplicate-index and sequential-download services; remaining windows/features still need explicit ownership and shutdown wiring.
+- `DesktopComposition` owns shared gallery providers, catalog/preview pipeline, queue/journal, duplicate repository/scanner, media store and sequential downloader. MainWindow disposes the composition and its host-owned X/WebView provider on final close.
 - E-Hentai, Wallhaven, Danbooru, Gelbooru, Zerochan and Pixiv response mapping now live in pure parser classes; transport, caching and provider orchestration remain in their providers.
 
 ## Ordered implementation plan
@@ -32,7 +32,7 @@ This is the active implementation plan. Work is incremental and follows the six 
 | 2 | Explicit `IViewerMediaProvider` capability | [x] Compiler-enforced contract, provider migration, regression tests and Release CI verified |
 | 3 | Provider response parsers | [x] Pure parsers and offline fixtures for E-Hentai, Wallhaven, Gelbooru, Danbooru, Zerochan and Pixiv; Release CI passed |
 | 4 | ViewModels for viewer, queue and Download All | [x] Viewer, queue and Download All ViewModels integrated; Release CI verified |
-| 5 | Single composition root | [~] Primary desktop services centralized and injected; remaining windows/service ownership and Native AOT publish verification remain |
+| 5 | Single composition root | [~] Desktop services and viewer cache are composed/injected; shutdown ownership is explicit; Linux Native AOT publish is running in CI |
 | 6 | Provider contract tests | [ ] Shared parameterized tests for search, media count and indexed media reads for all applicable providers |
 
 ## Stage 1 — GalleryViewerNavigator
@@ -98,9 +98,10 @@ This is the active implementation plan. Work is incremental and follows the six 
 - [x] Move local-folder source provider, image catalog and preview pipeline construction into the composition root.
 - [x] Move gallery queue, outcome journal, duplicate-index repository, atomic media file store and sequential post downloader construction into the composition root.
 - [x] Expose composed services as typed properties and inject them into `MainWindow`; no service container or runtime assembly scanning is introduced.
-- [ ] Move remaining infrastructure/service construction from other windows and feature partials into composition factories.
-- [ ] Define explicit ownership and shutdown for disposable services, including the X/WebView provider boundary.
-- [ ] Run Release CI and Native AOT publish verification.
+- [x] Remove duplicate service construction from MainWindow and feature windows; shared services are injected from DesktopComposition. X/WebView provider and settings store remain explicit host/configuration boundaries.
+- [x] Define ownership and shutdown: MainWindow closes the modeless sequential viewer, disposes DesktopComposition and the host-owned X provider; each viewer owns and asynchronously disposes its viewer-scoped media cache.
+- [x] Run Release build/test CI (265 passed, 7 skipped in run 211).
+- [~] Run Linux x64 Native AOT publish in CI; run 214 is in progress and trimming/AOT output is not yet verified.
 
 **Exit criteria:** desktop windows consume composed services and own only UI state/lifecycle; composition remains explicit and Native AOT-safe.
 
@@ -144,7 +145,7 @@ This is the active implementation plan. Work is incremental and follows the six 
 | 2026-12-08 | Added GalleryViewerViewModel and AsyncCommand; migrated viewer navigation, current position and status/loading state from window-owned navigator to the Application ViewModel | implementation committed; CI pending |
 | 2026-12-08 | Added GalleryQueueViewModel and DownloadAllViewModel; queue mutations/counters and Download All state/progress/commands now have dedicated ViewModel owners | verified in Release CI run 204: 262 passed, 7 skipped |
 | 2026-12-08 | Centralized desktop services in DesktopComposition: local source/catalog/preview, gallery queue and outcome journal, duplicate repository/scanner, atomic media store, sequential post downloader; injected shared duplicate services into Duplicate Finder | Release CI run 204 passed |
-| 2026-12-08 | Removed duplicate infrastructure construction from MainWindow; source provider, catalog, preview pipeline, duplicate repository, queue, outcome journal and media file store now come from the shared DesktopComposition instance | CI pending |
-| 2026-12-08 | Moved viewer disk-cache creation into a DesktopComposition factory; the viewer owns and asynchronously disposes its cache, while the main window owns the externally supplied X/WebView provider | CI pending |
-| 2026-12-08 | Added a Linux x64 Native AOT publish gate to CI so the reflection-free composition root is validated by an actual AOT publish, not only a Release build | awaiting workflow result |
+| 2026-12-08 | Removed duplicate infrastructure construction from MainWindow; source provider, catalog, preview pipeline, duplicate repository, queue, outcome journal, media file store and sequential downloader now come from the shared DesktopComposition instance | Release CI run 211 passed: 265 tests, 7 skipped |
+| 2026-12-08 | Moved viewer disk-cache creation into a DesktopComposition factory; the viewer owns and asynchronously disposes its cache, while MainWindow owns the externally supplied X/WebView provider | Release CI run 212 passed |
+| 2026-12-08 | Added a Linux x64 Native AOT publish gate to CI so the reflection-free composition root is validated by an actual AOT publish, not only a Release build | run 214 in progress |
 | 2026-12-08 | CI build passed after viewer contract fixes; corrected navigator theory expectations, resumable fake cancellation timing, parser title fixture and several stale test expectations revealed by the first full run | verification rerun pending |
