@@ -60,7 +60,14 @@ public sealed class GalleryDownloadQueue
         }
 
         _outcomeJournal = new GalleryDownloadOutcomeJournal(_databasePath);
-        _persistence = persistence ?? new SqliteGalleryDownloadQueuePersistence(_connectionString);
+        var connectionString = new SqliteConnectionStringBuilder
+        {
+            DataSource = _databasePath,
+            Mode = SqliteOpenMode.ReadWriteCreate,
+            Cache = SqliteCacheMode.Shared,
+            Pooling = true
+        }.ToString();
+        _persistence = persistence ?? new SqliteGalleryDownloadQueuePersistence(connectionString);
         _fileHashService = fileHashService ?? new GalleryFileHashService();
     }
 
