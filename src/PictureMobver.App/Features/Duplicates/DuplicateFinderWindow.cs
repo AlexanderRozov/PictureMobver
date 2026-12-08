@@ -57,7 +57,7 @@ public sealed class DuplicateFinderWindow : Window
         });
         root.Children.Add(new TextBlock
         {
-            Text = "Choose folders and start a scan manually. Animated GIF/WebP files are checked by SHA-256 only.",
+            Text = "Find duplicates inside the selected folders (including subfolders). The scan checks exact SHA-256 matches and visual pHash/dHash candidates; animated GIF/WebP files use SHA-256 only.",
             TextWrapping = Avalonia.Media.TextWrapping.Wrap,
             Foreground = Avalonia.Media.Brushes.LightGray
         });
@@ -68,7 +68,7 @@ public sealed class DuplicateFinderWindow : Window
             ("Add folder", AddPersistentRootAsync),
             ("Remove selected", RemovePersistentRootAsync)));
         var temporaryPanel = BuildRootPanel(
-            "ONE-TIME FOLDERS", _temporaryList,
+            "SEARCH FOLDERS · THIS SESSION", _temporaryList,
             ("Add temporary folder", AddTemporaryRootAsync),
             ("Clear temporary", ClearTemporaryRoots));
         Grid.SetColumn(temporaryPanel, 2);
@@ -76,8 +76,8 @@ public sealed class DuplicateFinderWindow : Window
         root.Children.Add(rootsPanel);
 
         var actions = new StackPanel { Orientation = Avalonia.Layout.Orientation.Horizontal, Spacing = 8 };
-        _scanButton = new Button { Content = "Scan (reuse cache)", MinWidth = 160 };
-        _forceScanButton = new Button { Content = "Force rescan", MinWidth = 140 };
+        _scanButton = new Button { Content = "Find duplicates", MinWidth = 160 };
+        _forceScanButton = new Button { Content = "Find duplicates (force rescan)", MinWidth = 140 };
         _cancelButton = new Button { Content = "Cancel", MinWidth = 90, IsEnabled = false };
         _scanButton.Click += async (_, _) => await StartScanAsync(force: false);
         _forceScanButton.Click += async (_, _) => await StartScanAsync(force: true);

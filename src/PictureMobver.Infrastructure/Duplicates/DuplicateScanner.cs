@@ -10,7 +10,7 @@ namespace PictureMobver.Infrastructure.Duplicates;
 public sealed class DuplicateScanner : IDuplicateScanner
 {
     private static readonly HashSet<string> SupportedExtensions = new(StringComparer.OrdinalIgnoreCase)
-        { ".png", ".jpg", ".jpeg", ".gif", ".webp" };
+        { ".png", ".jpg", ".jpeg", ".gif", ".webp", ".avif", ".bmp", ".tif", ".tiff" };
 
     private readonly ImageFileHasher _hasher;
     private readonly DuplicateMatcher _matcher;
