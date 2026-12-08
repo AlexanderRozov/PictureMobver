@@ -5,6 +5,7 @@ on:
     branches:
       - feature/reliable-download-pipeline
       - feature/x-webview2-gallery
+      - feature/gallery-viewer-architecture
   workflow_dispatch:
 
 jobs:
