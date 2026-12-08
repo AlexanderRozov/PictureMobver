@@ -147,7 +147,7 @@ public sealed class WallhavenGalleryProvider : IResumableGalleryDownloadProvider
         }
 
         var currentPage = WallhavenJsonParser.ReadInt(meta, "current_page") ?? pageNumber;
-        var lastPage = ReadInt(meta, "last_page");
+        var lastPage = WallhavenJsonParser.ReadInt(meta, "last_page");
         var total = WallhavenJsonParser.ReadLong(meta, "total");
         if (parsed.Sorting.Equals("random", StringComparison.OrdinalIgnoreCase) &&
             parsed.Seed is null && WallhavenJsonParser.ReadString(meta, "seed") is { Length: > 0 } returnedSeed)
@@ -297,7 +297,7 @@ public sealed class WallhavenGalleryProvider : IResumableGalleryDownloadProvider
         if (!document.RootElement.TryGetProperty("meta", out var meta) ||
             meta.ValueKind != JsonValueKind.Object)
             throw new InvalidDataException("Wallhaven returned no pagination metadata for random search.");
-        return ReadString(meta, "seed");
+        return WallhavenJsonParser.ReadString(meta, "seed");
     }
 
     private static string GetRandomSeedKey(WallhavenQuery query) =>
