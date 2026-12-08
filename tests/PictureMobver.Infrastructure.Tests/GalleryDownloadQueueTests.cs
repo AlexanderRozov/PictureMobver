@@ -25,7 +25,7 @@ public sealed class GalleryDownloadQueueTests
             var result = await queue.EnqueueResultAsync([CreatePost(90)], directory);
 
             Assert.True(result.IsFailure);
-            Assert.Equal("gallery_queue.enqueue_storage", result.Error!.Code);
+            Assert.Equal("test.queue.mutation", result.Error!.Code);
             Assert.Equal(PictureMobver.Application.Results.ErrorKind.Storage, result.Error.Kind);
             Assert.Empty(queue.Items);
         }
@@ -70,6 +70,35 @@ public sealed class GalleryDownloadQueueTests
 
             Assert.True(result.IsFailure);
             Assert.Equal("gallery_queue.enqueue_storage", result.Error!.Code);
+            Assert.Empty(queue.Items);
+        }
+        finally
+        {
+            if (Directory.Exists(directory)) Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task Queue_mutation_result_methods_preserve_original_persistence_errors()
+    {
+        var directory = CreateTemporaryDirectory();
+        try
+        {
+            var persistence = new FailingGalleryDownloadQueuePersistence(failMutations: true);
+            var queue = new GalleryDownloadQueue(Path.Combine(directory, "queue.db"), persistence);
+            await queue.LoadAsync();
+
+            var orderResult = await queue.SetOrderResultAsync(GalleryDownloadOrder.NewestFirst);
+            var removeResult = await queue.RemoveResultAsync([("fake", 1L)]);
+            var clearResult = await queue.ClearResultAsync();
+
+            Assert.True(orderResult.IsFailure);
+            Assert.True(removeResult.IsFailure);
+            Assert.True(clearResult.IsFailure);
+            Assert.Equal("test.queue.mutation", orderResult.Error!.Code);
+            Assert.Equal("test.queue.mutation", removeResult.Error!.Code);
+            Assert.Equal("test.queue.mutation", clearResult.Error!.Code);
+            Assert.Equal(GalleryDownloadOrder.OldestFirst, queue.QueueOrder);
             Assert.Empty(queue.Items);
         }
         finally

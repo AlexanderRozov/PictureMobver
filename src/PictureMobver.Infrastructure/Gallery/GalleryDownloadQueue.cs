@@ -138,7 +138,7 @@ public sealed class GalleryDownloadQueue
     {
         var result = await LoadCoreAsync(cancellationToken);
         if (result.IsFailure)
-            throw new IOException(result.Error!.Message);
+            throw new GalleryDownloadQueueException(result.Error!);
     }
 
     private async Task<OperationResult> LoadCoreAsync(CancellationToken cancellationToken)
@@ -340,7 +340,7 @@ public sealed class GalleryDownloadQueue
 
             var persistResult = await _persistence.PersistItemsAsync(pendingUpdates, cancellationToken);
             if (persistResult.IsFailure)
-                throw new IOException(persistResult.Error!.Message);
+                throw new GalleryDownloadQueueException(persistResult.Error!);
 
             foreach (var item in pendingUpdates)
                 _items[(item.SourceId, item.PostId)] = item;
@@ -360,7 +360,7 @@ public sealed class GalleryDownloadQueue
         {
             var persistResult = await _persistence.PersistQueueOrderAsync(order, cancellationToken);
             if (persistResult.IsFailure)
-                throw new IOException(persistResult.Error!.Message);
+                throw new GalleryDownloadQueueException(persistResult.Error!);
             _queueOrder = order;
             RebuildPendingQueues();
         }
@@ -382,7 +382,7 @@ public sealed class GalleryDownloadQueue
                 .ToArray();
             var removeResult = await _persistence.RemoveItemsAsync(removableKeys, cancellationToken);
             if (removeResult.IsFailure)
-                throw new IOException(removeResult.Error!.Message);
+                throw new GalleryDownloadQueueException(removeResult.Error!);
 
             foreach (var key in removableKeys)
                 _items.TryRemove(key, out _);
@@ -401,7 +401,7 @@ public sealed class GalleryDownloadQueue
             var clearResult = await _persistence.ClearItemsAsync(
                 GalleryDownloadStatus.Downloading, cancellationToken);
             if (clearResult.IsFailure)
-                throw new IOException(clearResult.Error!.Message);
+                throw new GalleryDownloadQueueException(clearResult.Error!);
 
             foreach (var key in _items
                          .Where(pair => pair.Value.Status != GalleryDownloadStatus.Downloading)
@@ -939,6 +939,31 @@ public sealed class GalleryDownloadQueue
         GalleryDownloadQueueItem item, CancellationToken cancellationToken) =>
         _persistence.PersistItemAsync(item, cancellationToken);
 
+    private static async Task<OperationResult> ExecuteStorageOperationAsync(
+        Func<Task> operation,
+        string errorCode)
+    {
+        try
+        {
+            await operation();
+            return OperationResult.Success();
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (GalleryDownloadQueueException exception)
+        {
+            return OperationResult.Failure(exception.Failure);
+        }
+        catch (Exception exception) when (
+            exception is SqliteException or IOException or UnauthorizedAccessException or
+                System.Security.SecurityException or JsonException)
+        {
+            return OperationResult.Failure(Error.Storage(errorCode, exception.Message));
+        }
+    }
+
     private static async Task<Result<T>> ExecuteStorageResultAsync<T>(
         Func<Task<T>> operation,
         string errorCode)
@@ -951,12 +976,16 @@ public sealed class GalleryDownloadQueue
         {
             throw;
         }
+        catch (GalleryDownloadQueueException exception)
+        {
+            return Result<T>.Failure(exception.Failure);
+        }
         catch (Exception exception) when (
-            exception is SqliteException or IOException or UnauthorizedAccessException)
+            exception is SqliteException or IOException or UnauthorizedAccessException or
+                System.Security.SecurityException or JsonException)
         {
             return Result<T>.Failure(Error.Storage(errorCode, exception.Message));
         }
     }
-
 
 }
