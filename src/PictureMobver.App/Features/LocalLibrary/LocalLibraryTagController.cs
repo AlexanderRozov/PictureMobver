@@ -25,11 +25,13 @@ internal sealed class LocalLibraryTagController : IDisposable
         GetOrCreateTagUseCase getOrCreateTag,
         ObservableCollection<ImageFileRecord> allImages,
         ObservableCollection<ImageFileRecord> visibleImages,
-        Func<Task> applySearchFilter)
+        Func<Task> applySearchFilter,
+        Func<bool> shouldRefreshSearch)
     {
         _editor = new LocalLibraryTagEditorController(
             view, mediaLibraryRepository, mediaAssetRegistrar, tagRepository,
-            assignTags, removeTags, searchTags, allImages, visibleImages);
+            assignTags, removeTags, searchTags, allImages, visibleImages,
+            applySearchFilter, shouldRefreshSearch);
         _filters = new LocalLibraryTagFilterController(
             view, searchTags, getOrCreateTag, applySearchFilter);
     }
