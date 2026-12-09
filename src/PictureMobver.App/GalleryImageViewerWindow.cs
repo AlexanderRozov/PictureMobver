@@ -61,6 +61,7 @@ public sealed class GalleryImageViewerWindow : Window
     private readonly Button _saveAsButton;
     private readonly Button _sequentialPauseButton;
     private bool _sequentialMode;
+    private bool _isSequentialStopping;
     private bool _lastSaveSucceeded;
 
     public GalleryImageViewerWindow(
@@ -665,12 +666,21 @@ public sealed class GalleryImageViewerWindow : Window
         }
     }
 
-    public void StopSequentialFromMainPanel()
+    public async Task StopSequentialFromMainPanelAsync()
     {
         if (!_sequentialMode) return;
+        _isSequentialStopping = true;
         _sequentialModeStop();
+        if (_sequentialSession is not null)
+            await _sequentialSession.Completion;
+
+        _isSequentialStopping = false;
         var session = _sequentialSession;
         SetStatus($"Sequential loading stopped · {session?.SavedCount ?? 0} saved · {session?.FailedCount ?? 0} failed");
+        var canSave = _loadedMedia is not null && !_isSaving;
+        _saveToFolderButton.IsEnabled = canSave;
+        _saveAsButton.IsEnabled = canSave;
+        UpdateNavigationButtons();
     }
 
     private void _sequentialModeStop()
@@ -679,7 +689,7 @@ public sealed class GalleryImageViewerWindow : Window
         _sequentialSession?.Stop();
         _loadCancellation?.Cancel();
         _sequentialPauseButton.IsEnabled = false;
-        var canSave = _loadedMedia is not null && !_isSaving;
+        var canSave = _loadedMedia is not null && !_isSaving && !_isSequentialStopping;
         _saveToFolderButton.IsEnabled = canSave;
         _saveAsButton.IsEnabled = canSave;
         UpdateNavigationButtons();
@@ -758,7 +768,7 @@ public sealed class GalleryImageViewerWindow : Window
 
     private void UpdateNavigationButtons()
     {
-        _previousButton.IsEnabled = !_sequentialMode && !_isSaving && !_viewModel.IsLoading && _viewModel.CanGoPrevious;
-        _nextButton.IsEnabled = !_sequentialMode && !_isSaving && !_viewModel.IsLoading && _viewModel.CanGoNext;
+        _previousButton.IsEnabled = !_sequentialMode && !_isSequentialStopping && !_isSaving && !_viewModel.IsLoading && _viewModel.CanGoPrevious;
+        _nextButton.IsEnabled = !_sequentialMode && !_isSequentialStopping && !_isSaving && !_viewModel.IsLoading && _viewModel.CanGoNext;
     }
 }
