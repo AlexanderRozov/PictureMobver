@@ -31,7 +31,7 @@ public sealed class SkiaImagePreviewProvider : IImagePreviewProvider
             // Never pass codec.Info through to the UI. Indexed, grayscale, 16-bit and
             // opaque sources are converted by the shared decoder into canonical BGRA.
             using var bitmap = SkiaBitmapDecoder.TryDecodeBounded(
-                stream, maxWidth, maxHeight, out var result, asset.DisplayName);
+                stream, maxWidth, maxHeight, out var result, out var encodedOrigin, asset.DisplayName);
             if (bitmap is not null)
                 return SkiaBitmapDecoder.ToPreview(bitmap);
 
@@ -39,18 +39,14 @@ public sealed class SkiaImagePreviewProvider : IImagePreviewProvider
             // output buffer. Retry through Skia's bitmap decoder and an explicit canvas
             // conversion; this also normalizes the source alpha type before Avalonia sees it.
             cancellationToken.ThrowIfCancellationRequested();
-            await using var fallbackInfoStream = await _source.OpenReadAsync(asset, cancellationToken).ConfigureAwait(false);
-            using var fallbackCodec = SKCodec.Create(fallbackInfoStream);
-            var fallbackOrigin = fallbackCodec?.EncodedOrigin ?? SKEncodedOrigin.TopLeft;
-
             await using var fallbackStream = await _source.OpenReadAsync(asset, cancellationToken).ConfigureAwait(false);
             using var decoded = SKBitmap.Decode(fallbackStream);
             if (decoded is null)
                 throw new InvalidDataException($"Image decode failed ({result}) and fallback decoding failed: {asset.DisplayName}");
 
-            using var oriented = fallbackOrigin == SKEncodedOrigin.TopLeft
+            using var oriented = encodedOrigin == SKEncodedOrigin.TopLeft
                 ? null
-                : SkiaImageOrientation.Apply(decoded, fallbackOrigin);
+                : SkiaImageOrientation.Apply(decoded, encodedOrigin);
             using var normalized = SkiaBitmapDecoder.ResizeAndNormalize(
                 oriented ?? decoded, maxWidth, maxHeight);
             return SkiaBitmapDecoder.ToPreview(normalized);
