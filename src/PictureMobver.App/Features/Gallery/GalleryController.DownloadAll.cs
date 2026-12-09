@@ -287,7 +287,11 @@ internal sealed partial class GalleryController
         buttons.Children.Add(cancel);
         buttons.Children.Add(save);
         content.Children.Add(buttons);
-        dialog.Content = content;
+        dialog.Content = new ScrollViewer
+        {
+            Content = content,
+            VerticalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto
+        };
 
         if (!await dialog.ShowDialog<bool>(_owner))
             return;
