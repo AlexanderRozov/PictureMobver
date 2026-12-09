@@ -504,7 +504,7 @@ internal sealed class LocalLibraryController : IDisposable
                 return;
 
             _selectedTagAssetId = assetId.Value;
-            await RefreshLocalTagsForImageAsync(item, token);
+            await RefreshLocalTagsForImageAsync(item, assetId.Value, token);
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested)
         {
@@ -526,13 +526,11 @@ internal sealed class LocalLibraryController : IDisposable
 
     private async Task RefreshLocalTagsForImageAsync(
         ImageFileRecord item,
+        Guid assetId,
         CancellationToken cancellationToken = default)
     {
-        if (!_selectedTagAssetId.HasValue)
-            return;
-
         var assignments = await _tagRepository.GetAssetTagsAsync(
-            _selectedTagAssetId.Value, cancellationToken);
+            assetId, cancellationToken);
         var localAssignments = assignments
             .Where(assignment => assignment.Origin == TagOrigin.Local)
             .ToArray();
@@ -586,7 +584,7 @@ internal sealed class LocalLibraryController : IDisposable
                     CornerRadius = new CornerRadius(5)
                 };
                 ToolTip.SetTip(chip, $"Remove local tag '{tag.Name}'");
-                chip.Click += async (_, _) => await RemoveLocalTagAsync(item, tag.Id);
+                chip.Click += async (_, _) => await RemoveLocalTagAsync(item, assetId, tag.Id);
                 _view.LocalTagsPanel.Children.Add(chip);
             }
         }
@@ -607,6 +605,7 @@ internal sealed class LocalLibraryController : IDisposable
             return;
 
         var path = _selectedTagPath;
+        var assetId = _selectedTagAssetId.Value;
         var item = _imagesRecords.FirstOrDefault(image =>
             string.Equals(image.FullPath, path, StringComparison.OrdinalIgnoreCase));
         if (item is null)
@@ -618,7 +617,7 @@ internal sealed class LocalLibraryController : IDisposable
             await _tagRepository.AssignAsync(
             [
                 new MediaTagAssignment(
-                    _selectedTagAssetId.Value,
+                    assetId,
                     tag.Id,
                     TagOrigin.Local,
                     null,
@@ -628,7 +627,7 @@ internal sealed class LocalLibraryController : IDisposable
             ]);
             _view.LocalTagInput.Text = string.Empty;
             _view.LocalTagSuggestions.IsVisible = false;
-            await RefreshLocalTagsForImageAsync(item);
+            await RefreshLocalTagsForImageAsync(item, assetId);
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
@@ -636,15 +635,12 @@ internal sealed class LocalLibraryController : IDisposable
         }
     }
 
-    private async Task RemoveLocalTagAsync(ImageFileRecord item, Guid tagId)
+    private async Task RemoveLocalTagAsync(ImageFileRecord item, Guid assetId, Guid tagId)
     {
-        if (!_selectedTagAssetId.HasValue)
-            return;
-
         try
         {
-            await _tagRepository.RemoveAsync(_selectedTagAssetId.Value, tagId, TagOrigin.Local);
-            await RefreshLocalTagsForImageAsync(item);
+            await _tagRepository.RemoveAsync(assetId, tagId, TagOrigin.Local);
+            await RefreshLocalTagsForImageAsync(item, assetId);
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
