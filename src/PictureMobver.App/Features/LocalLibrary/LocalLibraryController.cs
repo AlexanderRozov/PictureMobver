@@ -1226,6 +1226,8 @@ internal sealed class LocalLibraryController : IDisposable
     {
         _scanCancellation?.Cancel();
         _scanCancellation?.Dispose();
+        _localSearchCancellation?.Cancel();
+        _localSearchCancellation?.Dispose();
         _previewCancellation?.Cancel();
         _previewCancellation?.Dispose();
         _tagEditorCancellation?.Cancel();
