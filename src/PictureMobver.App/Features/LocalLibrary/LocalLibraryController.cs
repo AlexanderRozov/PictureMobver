@@ -384,7 +384,7 @@ internal sealed class LocalLibraryController : IDisposable
             var preview = await _previewProvider.LoadAsync(asset, 2560, 1600, token);
             if (token.IsCancellationRequested)
                 return;
-            var bitmap = CreateBitmap(preview);
+            var bitmap = SkiaPreviewBitmapFactory.Create(preview);
             _bitmap?.Dispose();
             _bitmap = bitmap;
             _view.PreviewImage.Source = bitmap;
@@ -426,26 +426,6 @@ internal sealed class LocalLibraryController : IDisposable
         new(item.FullPath, _activeSourceId ?? "local-folder:unknown", item.FileName,
             GetContentType(Path.GetExtension(item.FullPath)), item.SizeBytes, item.LastModifiedUtc,
             LocalPath: item.FullPath);
-
-    private static WriteableBitmap CreateBitmap(ImagePreview preview)
-    {
-        var bitmap = new WriteableBitmap(
-            new PixelSize(preview.Width, preview.Height),
-            new Vector(96, 96),
-            PixelFormat.Bgra8888,
-            AlphaFormat.Premul);
-        using var target = bitmap.Lock();
-        var copyLength = preview.Width * 4;
-        for (var y = 0; y < preview.Height; y++)
-        {
-            Marshal.Copy(
-                preview.Pixels,
-                y * preview.RowBytes,
-                IntPtr.Add(target.Address, y * target.RowBytes),
-                copyLength);
-        }
-        return bitmap;
-    }
 
     private static string GetContentType(string extension) => extension.ToLowerInvariant() switch
     {
