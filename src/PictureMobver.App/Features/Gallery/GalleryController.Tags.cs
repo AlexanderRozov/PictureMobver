@@ -355,6 +355,9 @@ internal sealed partial class GalleryController
                 return;
 
             var assignments = await _composition.TagRepository.GetAssetTagsAsync(location.AssetId);
+            if (!_galleryDiscoveredPosts.Contains(preview))
+                return;
+
             var localTags = assignments
                 .Where(assignment => assignment.Origin == TagOrigin.Local)
                 .Select(assignment => assignment.OriginalTag)
@@ -370,7 +373,7 @@ internal sealed partial class GalleryController
                 ApplyGalleryFiltersToCurrentResults();
             }
         }
-        catch (Exception exception) when (exception is IOException or InvalidOperationException)
+        catch (Exception)
         {
             // A stale local tag index must never interrupt network discovery.
         }
