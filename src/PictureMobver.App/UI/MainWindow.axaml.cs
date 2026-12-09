@@ -135,6 +135,7 @@ public sealed partial class MainWindow : Window
 
         var shellView = new ShellView(
             MainTabsScaleHost,
+            SettingsButton,
             UiScaleLocalSlider,
             UiScaleGallerySlider,
             UiScaleDownloadsSlider,
