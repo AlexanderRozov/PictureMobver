@@ -66,6 +66,62 @@ public sealed class GalleryViewerSequentialSessionTests
         }
     }
 
+
+    [Fact]
+    public async Task PauseOnFinalMediaHoldsPostCursorUntilResume()
+    {
+        var provider = new StubGalleryProvider(mediaCount: 1);
+        var firstPostMediaStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseFirstPostMedia = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var secondPostStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var firstPost = CreatePost();
+        var secondPost = new GalleryPost(
+            "test", 43, "https://example.test/preview-2.jpg", "https://example.test/original-2.jpg",
+            [], 640, 480, 123, null, ".jpg");
+
+        var session = new GalleryViewerSequentialSession(
+            [firstPost, secondPost],
+            new GallerySourceProviderRegistry([provider]),
+            outcomeJournal: null,
+            processMediaAsync: async (post, _, _, cancellationToken) =>
+            {
+                if (post.Id == firstPost.Id)
+                {
+                    firstPostMediaStarted.TrySetResult();
+                    await releaseFirstPostMedia.Task.WaitAsync(cancellationToken);
+                }
+                else
+                {
+                    secondPostStarted.TrySetResult();
+                }
+
+                return GalleryViewerSequentialMediaResult.Success(null, isSample: false);
+            },
+            positionChanged: (_, _, _) => { },
+            statusChanged: _ => { });
+
+        try
+        {
+            var completion = session.StartAsync(0);
+            await firstPostMediaStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+            session.Pause();
+            releaseFirstPostMedia.TrySetResult();
+            await Task.Yield();
+
+            Assert.False(secondPostStarted.Task.IsCompleted);
+
+            session.Resume();
+            await completion.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.True(secondPostStarted.Task.IsCompleted);
+            Assert.Equal(2, session.SavedCount);
+        }
+        finally
+        {
+            await session.DisposeAsync();
+        }
+    }
+
     [Fact]
     public async Task StopCancelsMediaEnumerationAndWaitsForWorkflowCompletion()
     {
