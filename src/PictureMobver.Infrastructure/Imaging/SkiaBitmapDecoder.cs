@@ -26,6 +26,7 @@ internal static class SkiaBitmapDecoder
         int maxWidth,
         int maxHeight,
         out SKCodecResult result,
+        out SKEncodedOrigin encodedOrigin,
         string? sourceName = null)
     {
         ArgumentNullException.ThrowIfNull(stream);
@@ -35,6 +36,7 @@ internal static class SkiaBitmapDecoder
             ?? throw new InvalidDataException(
                 $"Skia could not identify the image format{FormatSourceName(sourceName)}.");
 
+        encodedOrigin = codec.EncodedOrigin;
         var sourceInfo = codec.Info;
         if (sourceInfo.Width <= 0 || sourceInfo.Height <= 0)
             throw new InvalidDataException(
