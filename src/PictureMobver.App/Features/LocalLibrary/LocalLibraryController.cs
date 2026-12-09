@@ -354,6 +354,11 @@ internal sealed class LocalLibraryController : IDisposable
             {
                 if (token.IsCancellationRequested)
                     return;
+                if (_allImagesRecords.Count != snapshot.Length)
+                {
+                    _ = ApplyLocalLibrarySearchFilterAsync();
+                    return;
+                }
 
                 var currentPath = _imagesRecords.Count > 0 &&
                                   _index >= 0 && _index < _imagesRecords.Count
@@ -406,6 +411,23 @@ internal sealed class LocalLibraryController : IDisposable
                 _localSearchCancellation = null;
             cancellation.Dispose();
         }
+    }
+
+    private bool LocalSearchCanMatchTags()
+    {
+        var query = _view.SearchBox.Text?.Trim() ?? string.Empty;
+        if (query.Length == 0)
+            return false;
+
+        var terms = Regex.Matches(query, "\"(?:\\\\.|[^\"\\\\])*\"|\\S+")
+            .Select(match => match.Value.Trim('"'))
+            .Where(term => term.Length > 0)
+            .Select(term => term.StartsWith('-', StringComparison.Ordinal) ? term[1..] : term);
+
+        return terms.Any(term =>
+            !term.StartsWith("name:", StringComparison.OrdinalIgnoreCase) &&
+            !term.StartsWith("ext:", StringComparison.OrdinalIgnoreCase) &&
+            !term.StartsWith("re:", StringComparison.OrdinalIgnoreCase));
     }
 
     private static bool MatchesLocalLibrarySearch(ImageFileRecord image, string query)
@@ -468,8 +490,10 @@ internal sealed class LocalLibraryController : IDisposable
                    image.ProviderTags.Any(value => value.Contains(tag, StringComparison.OrdinalIgnoreCase));
         }
 
+        var extensionTerm = term.TrimStart('.');
         return image.FileName.Contains(term, StringComparison.OrdinalIgnoreCase) ||
-               Path.GetExtension(image.FullPath).Contains(term.TrimStart('.'), StringComparison.OrdinalIgnoreCase) ||
+               (extensionTerm.Length > 0 &&
+                Path.GetExtension(image.FullPath).Contains(extensionTerm, StringComparison.OrdinalIgnoreCase)) ||
                image.LocalTags.Any(tag => tag.Contains(term, StringComparison.OrdinalIgnoreCase)) ||
                image.ProviderTags.Any(tag => tag.Contains(term, StringComparison.OrdinalIgnoreCase));
     }
@@ -802,7 +826,8 @@ internal sealed class LocalLibraryController : IDisposable
         }
 
         SetLocalTagEditorEnabled(true);
-        await ApplyLocalLibrarySearchFilterAsync();
+        if (LocalSearchCanMatchTags())
+            await ApplyLocalLibrarySearchFilterAsync();
     }
 
     private void RenderProviderTags(IReadOnlyList<string> providerTags)
@@ -875,7 +900,6 @@ internal sealed class LocalLibraryController : IDisposable
             _view.LocalTagInput.Text = string.Empty;
             _view.LocalTagSuggestions.IsVisible = false;
             await RefreshLocalTagsForImageAsync(item, assetId);
-            await ApplyLocalLibrarySearchFilterAsync();
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
@@ -889,7 +913,6 @@ internal sealed class LocalLibraryController : IDisposable
         {
             await _tagRepository.RemoveAsync(assetId, tagId, TagOrigin.Local);
             await RefreshLocalTagsForImageAsync(item, assetId);
-            await ApplyLocalLibrarySearchFilterAsync();
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
@@ -1130,12 +1153,19 @@ internal sealed class LocalLibraryController : IDisposable
                 }
             }
 
-            for (var index = 0; index < _imagesRecords.Count; index++)
+            for (var index = 0; index < _allImagesRecords.Count; index++)
             {
-                var image = _imagesRecords[index];
+                var image = _allImagesRecords[index];
                 labels.TryGetValue(Path.GetFullPath(image.FullPath), out var label);
                 if (!string.Equals(image.DuplicateLabel, label, StringComparison.Ordinal))
-                    _imagesRecords[index] = image with { DuplicateLabel = label };
+                    _allImagesRecords[index] = image with { DuplicateLabel = label };
+            }
+
+            for (var index = 0; index < _imagesRecords.Count; index++)
+            {
+                var masterIndex = FindImageRecordIndex(_imagesRecords[index].FullPath);
+                if (masterIndex >= 0)
+                    _imagesRecords[index] = _allImagesRecords[masterIndex];
             }
 
             if (labels.Count > 0)
