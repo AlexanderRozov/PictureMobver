@@ -102,6 +102,19 @@ Do not make a universal image-processing abstraction with dozens of options. Pre
 
 These are App-level presentation policies, not yet Application use cases. Keep them there until a second consumer justifies moving them inward.
 
+
+### Gallery thumbnail pipeline audit
+
+- The decoded Avalonia bitmap cache is independently byte-bounded at 128 MiB. Its LRU eviction calls `GalleryPostPreview.ReleaseThumbnail()`, so an evicted item no longer retains its decoded pixels; the post and its successful-load state remain available for viewport rehydration.
+- The compressed thumbnail cache is independently byte-bounded at 64 MiB. Only responses up to 512 KiB are retained; a larger response is decoded and then discarded, so revisiting that item can require another provider request. This is a deliberate memory-versus-network trade-off, not a second decoded-image cache.
+- Gallery background batches and visible-window restoration share one gallery cancellation token and are guarded by mutually exclusive loading flags. The bounded channel has at most twice the configured worker count queued, and the worker count is clamped to 1–8. Scrolling requests restoration; it does not create a second background producer.
+- Bitmap ownership is explicit: the Skia tile is disposed after its pixels are copied into an Avalonia `WriteableBitmap`; the LRU owns the item's residency policy; `GalleryPostPreview` disposes replaced/released bitmaps; controller reset and disposal clear the LRU and dispose remaining previews.
+- The controller now detaches `OnGalleryResultsScrollChanged` from the discovered `ScrollViewer` during disposal, avoiding a stale event subscription while the view is being torn down.
+- No duplicate in-flight request for the same post is expected from viewport restoration because restore and background loading are mutually guarded. There is no URL-level in-flight deduplication across *different* posts that happen to share one preview URL; do not add that complexity unless duplicate URLs are observed in provider data.
+- The two cache budgets are separate, not one global process-memory ceiling. During network reads, each worker can temporarily hold a MemoryStream buffer and the resulting byte array (up to the 4 MiB response limit); with eight workers this can add transient memory beyond the 64 MiB compressed cache and 128 MiB bitmap cache. Keep this distinction visible in future memory tuning rather than describing the current limits as a 192 MiB hard total.
+- The current tile renderer decodes source pixels to a bounded 420×420 intermediate and composes a 256×256 tile for gallery cards. The shared decoder's global 4,194,304-pixel cap is therefore a safety ceiling, not the normal gallery tile allocation.
+- No cache-size or concurrency defaults were changed in this audit: there is not yet profiling evidence that justifies changing user-visible throughput or cache behavior. Tests/build/CI remain deferred until explicitly requested.
+
 ## Target dependency flow
 
 ```
