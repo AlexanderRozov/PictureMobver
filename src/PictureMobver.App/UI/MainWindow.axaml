@@ -46,6 +46,9 @@
                     <StackPanel Spacing="2">
                       <TextBlock Text="{Binding FileName}" TextTrimming="CharacterEllipsis"
                                  TextWrapping="NoWrap" MaxWidth="1000"/>
+                      <TextBlock Text="{Binding ProviderTagText}" IsVisible="{Binding HasProviderTags}"
+                                 Foreground="{DynamicResource MutedTextBrush}" FontSize="9"
+                                 TextWrapping="Wrap" MaxHeight="26"/>
                       <TextBlock Text="{Binding LocalTagText}" IsVisible="{Binding HasLocalTags}"
                                  Foreground="{DynamicResource SuccessTextBrush}" FontSize="9"
                                  TextWrapping="Wrap" MaxHeight="30"/>
@@ -88,6 +91,11 @@
 			<Button x:Name="RetouchButton" Content="Retouch" ToolTip.Tip="Open the selected image in the retouch mask editor"/>
 		  </StackPanel>
           <StackPanel Grid.Row="2" Spacing="5" Margin="4,0,4,0">
+            <TextBlock Text="SOURCE TAGS · IMPORTED" FontSize="9" FontWeight="Bold"
+                       Foreground="{DynamicResource MutedTextBrush}"/>
+            <ScrollViewer MaxHeight="38" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+              <WrapPanel x:Name="ProviderTagsPanel" Orientation="Horizontal"/>
+            </ScrollViewer>
             <TextBlock Text="LOCAL TAGS · MANAGE" FontSize="9" FontWeight="Bold"
                        Foreground="{DynamicResource MutedTextBrush}"/>
             <ScrollViewer MaxHeight="54" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
