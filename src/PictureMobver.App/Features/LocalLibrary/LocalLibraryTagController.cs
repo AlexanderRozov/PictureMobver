@@ -559,7 +559,7 @@ internal sealed class LocalLibraryTagController : IDisposable
         try
         {
             await Task.Delay(220, token);
-            var tags = await _tagRepository.SearchAsync(prefix, 30, token);
+            var tags = await _searchTags.ExecuteAsync(prefix, 30, token);
             if (token.IsCancellationRequested ||
                 !string.Equals(input.Text?.Trim(), prefix, StringComparison.Ordinal))
                 return;
