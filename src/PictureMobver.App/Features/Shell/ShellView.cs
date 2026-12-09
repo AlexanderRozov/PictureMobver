@@ -9,6 +9,7 @@ namespace PictureMobver.App.Features.Shell;
 /// </summary>
 internal sealed record ShellView(
     LayoutTransformControl MainTabsScaleHost,
+    Button SettingsButton,
     Slider UiScaleLocalSlider,
     Slider UiScaleGallerySlider,
     Slider UiScaleDownloadsSlider,
