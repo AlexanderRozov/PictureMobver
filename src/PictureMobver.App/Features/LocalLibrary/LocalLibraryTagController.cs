@@ -613,7 +613,6 @@ internal sealed class LocalLibraryTagController : IDisposable
     }
 
 
-
     private static void Cancel(ref CancellationTokenSource? cancellation)
     {
         cancellation?.Cancel();
