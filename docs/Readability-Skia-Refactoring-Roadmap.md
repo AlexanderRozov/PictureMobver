@@ -343,3 +343,13 @@ No code was changed during this audit. The current responsibility split is:
 - Do not extract another class yet. The current window is still the correct Avalonia coordinator; the immediate debt is duplicated state and split result/status handling, not a missing generic service.
 
 No build, tests or CI were run, as requested.
+
+## Transparency preview presentation
+
+- Added `TransparencyCheckerboard` in the App UI layer. It paints a neutral dark checkerboard behind the source image; decoded pixel data and alpha values are not modified.
+- Local Browser's main preview, Gallery Browser's selected-image preview, and Gallery Browser result thumbnails now use the checkerboard as a presentation background.
+- The checkerboard is rendered independently beneath each Avalonia `Image`, so fully transparent pixels reveal the pattern and semi-transparent edges blend with it naturally.
+- The supplied sample is an 886×2048 RGBA WebP, not a PNG: 928,864 fully transparent pixels, 282,202 partially transparent pixels, and 603,462 opaque pixels. It is therefore a useful regression sample for both transparency and semi-transparency.
+- The preview surface remains clipped to its rounded container. The image retains `Stretch=Uniform` in the Local Browser and selected-image preview; thumbnails retain `UniformToFill`.
+- No decoder, color conversion, alpha premultiplication, or cache policy was changed.
+- Build, tests and CI were not run.
