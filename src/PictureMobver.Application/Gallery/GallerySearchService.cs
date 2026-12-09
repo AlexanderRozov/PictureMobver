@@ -156,33 +156,41 @@ public sealed class GallerySearchService
                     pageNumbers[^1],
                     allProviderPosts.Count));
 
-                GallerySearchPage[] pageBatch;
-                try
+                var pageBatch = await Task.WhenAll(pageNumbers.Select(async pageNumber =>
                 {
-                    pageBatch = await Task.WhenAll(pageNumbers.Select(pageNumber =>
-                        _searchPage.ExecuteAsync(
+                    try
+                    {
+                        var page = await _searchPage.ExecuteAsync(
                             provider.SourceId,
                             new GallerySearchRequest(activeQuery, pageNumber, options.NormalizedPageSize),
-                            cancellationToken)));
-                }
-                catch (OperationCanceledException)
-                {
-                    throw;
-                }
-                catch (Exception exception)
-                {
-                    incompleteReasons.Add(
-                        $"{provider.DisplayName}: search failed on pages {pageNumbers[0]}–{pageNumbers[^1]}: {exception.Message}");
-                    stopLoading = true;
-                    break;
-                }
+                            cancellationToken);
+                        return (Page: page, Error: (Exception?)null);
+                    }
+                    catch (OperationCanceledException)
+                    {
+                        throw;
+                    }
+                    catch (Exception exception)
+                    {
+                        return (Page: (GallerySearchPage?)null, Error: exception);
+                    }
+                }));
 
                 await WaitWhilePausedAsync(callbacks, cancellationToken);
                 cancellationToken.ThrowIfCancellationRequested();
 
                 for (var pageIndex = 0; pageIndex < pageBatch.Length; pageIndex++)
                 {
-                    var page = pageBatch[pageIndex];
+                    var batchItem = pageBatch[pageIndex];
+                    if (batchItem.Error is { } pageError)
+                    {
+                        incompleteReasons.Add(
+                            $"{provider.DisplayName}: search failed on page {pageNumbers[pageIndex]}: {pageError.Message}");
+                        stopLoading = true;
+                        break;
+                    }
+
+                    var page = batchItem.Page!;
                     summaryMetadataPage ??= page;
                     windowFirstPage ??= page;
                     lastPage = page;
