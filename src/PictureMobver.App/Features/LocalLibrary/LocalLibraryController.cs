@@ -8,6 +8,7 @@ using Avalonia.Threading;
 using PictureMobver.App.Composition;
 using PictureMobver.App.Features.Retouch.Views;
 using PictureMobver.Application.Catalog;
+using PictureMobver.Application.Tags;
 using PictureMobver.Core;
 using PictureMobver.Core.Abstractions;
 using PictureMobver.Core.Duplicates;
@@ -67,7 +68,11 @@ internal sealed class LocalLibraryController : IDisposable
         IDuplicateScanner duplicateScanner,
         IMediaAssetRegistrar mediaAssetRegistrar,
         IMediaLibraryRepository mediaLibraryRepository,
-        ITagRepository tagRepository)
+        ITagRepository tagRepository,
+        AssignTagsUseCase assignTags,
+        RemoveTagsUseCase removeTags,
+        SearchTagsUseCase searchTags,
+        GetOrCreateTagUseCase getOrCreateTag)
     {
         _view = view ?? throw new ArgumentNullException(nameof(view));
         _owner = owner ?? throw new ArgumentNullException(nameof(owner));
@@ -78,6 +83,7 @@ internal sealed class LocalLibraryController : IDisposable
         _tagRepository = tagRepository ?? throw new ArgumentNullException(nameof(tagRepository));
         _tags = new LocalLibraryTagController(
             _view, mediaLibraryRepository, mediaAssetRegistrar, _tagRepository,
+            assignTags, removeTags, searchTags, getOrCreateTag,
             _allImagesRecords, _imagesRecords, ApplyLocalLibrarySearchFilterAsync);
         _duplicates = new LocalLibraryDuplicateController(
             _owner, _view.StatusLabel,
