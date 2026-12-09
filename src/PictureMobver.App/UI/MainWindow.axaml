@@ -42,7 +42,7 @@
             <TextBlock Grid.Row="3" Text="INCLUDE TAGS · ALL REQUIRED" Foreground="{DynamicResource MutedTextBrush}" FontSize="9" FontWeight="Bold" Margin="3,2"/>
             <Grid Grid.Row="4" ColumnDefinitions="*,Auto" ColumnSpacing="5">
               <TextBox x:Name="IncludeTagInput" Watermark="Add positive tag" MinHeight="29" FontSize="10"/>
-              <Button Grid.Column="1" x:Name="AddIncludeTagButton" Content="+" MinWidth="38" MinHeight="29" IsEnabled="False"/>
+              <Button Grid.Column="1" x:Name="AddIncludeTagButton" Content="+" MinWidth="38" MinHeight="29"/>
             </Grid>
             <ListBox Grid.Row="5" x:Name="IncludeTagSuggestions" MaxHeight="72" IsVisible="False"
                      Background="{DynamicResource AppBackgroundBrush}" BorderBrush="{DynamicResource BorderBrush}"
@@ -53,7 +53,7 @@
             <TextBlock Grid.Row="7" Text="EXCLUDE TAGS · ANY MATCH REMOVES FILE" Foreground="{DynamicResource ErrorTextBrush}" FontSize="9" FontWeight="Bold" Margin="3,4,3,2"/>
             <Grid Grid.Row="8" ColumnDefinitions="*,Auto" ColumnSpacing="5">
               <TextBox x:Name="ExcludeTagInput" Watermark="Add negative tag" MinHeight="29" FontSize="10"/>
-              <Button Grid.Column="1" x:Name="AddExcludeTagButton" Content="+" MinWidth="38" MinHeight="29" IsEnabled="False"/>
+              <Button Grid.Column="1" x:Name="AddExcludeTagButton" Content="+" MinWidth="38" MinHeight="29""/>
             </Grid>
             <ListBox Grid.Row="9" x:Name="ExcludeTagSuggestions" MaxHeight="72" IsVisible="False"
                      Background="{DynamicResource AppBackgroundBrush}" BorderBrush="{DynamicResource BorderBrush}"
