@@ -33,10 +33,15 @@ internal sealed class GalleryViewerMediaSession : IAsyncDisposable
         bool useCache,
         CancellationToken cancellationToken)
     {
+        ArgumentNullException.ThrowIfNull(post);
+        ArgumentNullException.ThrowIfNull(localFiles);
+        cancellationToken.ThrowIfCancellationRequested();
+
         var cacheKey = new ViewerMediaCacheKey(post.SourceId, post.Id, mediaIndex);
         if (useCache && _cache.TryGet(cacheKey, out var cached))
         {
             await _cache.SetActiveAsync(cacheKey);
+            cancellationToken.ThrowIfCancellationRequested();
             return new GalleryViewerOriginal(cached.File, cached.IsLocal, cached.IsSample, IsCached: true, CacheHit: true);
         }
 
@@ -65,6 +70,10 @@ internal sealed class GalleryViewerMediaSession : IAsyncDisposable
         IReadOnlyDictionary<(string SourceId, long Id), LocalGalleryFile> localFiles,
         CancellationToken cancellationToken)
     {
+        ArgumentNullException.ThrowIfNull(post);
+        ArgumentNullException.ThrowIfNull(localFiles);
+        cancellationToken.ThrowIfCancellationRequested();
+
         var cacheKey = new ViewerMediaCacheKey(post.SourceId, post.Id, mediaIndex);
         if (_cache.TryGet(cacheKey, out _))
             return null;
