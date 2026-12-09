@@ -26,7 +26,7 @@ internal static class AppThemeManager
     }
 
     public static IBrush GetBrush(string key, string fallback) =>
-        Avalonia.global::Avalonia.Application.Current?.Resources[key] as IBrush ??
+        global::Avalonia.Application.Current?.Resources[key] as IBrush ??
         new SolidColorBrush(Color.Parse(fallback));
 
     private static string GetAccent(string accent, bool light) =>
