@@ -856,7 +856,7 @@ internal sealed class LocalLibraryController : IDisposable
 
             Trace.WriteLine(
                 $"[LocalBrowser.Preview] AVALONIA_BITMAP file='{sourceName}' size={preview.Width}x{preview.Height} " +
-                $"format={bitmap.Format} alpha={bitmap.AlphaFormat} rowBytes={target.RowBytes}; " +
+                $"format=Bgra8888 alpha=Premul (constructor args) rowBytes={target.RowBytes}; " +
                 $"alpha0={copiedTransparent} alpha1-254={copiedTranslucent} alpha255={copiedOpaque}");
 
             return bitmap;
