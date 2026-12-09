@@ -720,6 +720,11 @@ internal sealed class LocalLibraryController : IDisposable
         }
         catch (Exception ex)
         {
+            // A synchronous Skia decode can fail after navigation has already cancelled
+            // this request. A stale request must not clear the newer selection's preview.
+            if (token.IsCancellationRequested)
+                return;
+
             ClearPreview();
             _view.StatusLabel.Text = $"Preview failed: {ex.Message}";
         }
@@ -805,6 +810,9 @@ internal sealed class LocalLibraryController : IDisposable
 
     private void ClearPreview()
     {
+        // Also invalidate an in-flight load when the list becomes empty (for example,
+        // after applying a filter). Otherwise it can repopulate a cleared preview.
+        _previewCancellation?.Cancel();
         _tags.ClearSelection();
         _view.PreviewImage.Source = null;
         _bitmap?.Dispose();
