@@ -136,7 +136,7 @@ public sealed class ImageFileHasher
         canvas.DrawBitmap(
             source,
             new SKRect(left, top, left + width, top + height),
-            SkiaBitmapDecoder.ResizeSampling);
+            SKSamplingOptions.Default);
         canvas.Flush();
         return result;
     }
