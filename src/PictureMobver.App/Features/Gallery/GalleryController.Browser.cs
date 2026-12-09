@@ -7,6 +7,7 @@ using Avalonia.Threading;
 using Avalonia.VisualTree;
 using PictureMobver.App;
 using PictureMobver.App.Configuration;
+using PictureMobver.App.Features.Shell;
 using PictureMobver.Application.Gallery;
 using PictureMobver.Core.Abstractions;
 using PictureMobver.Core.Models;
@@ -235,7 +236,7 @@ internal sealed partial class GalleryController
                         : $"page {_galleryPage:N0} · last page reached, total unknown";
             var row = new Border
             {
-                Background = new SolidColorBrush(Color.Parse("#202329")),
+                Background = AppThemeManager.GetBrush("ElevatedSurfaceBrush", "#202329"),
                 CornerRadius = new CornerRadius(4),
                 Padding = new Thickness(7, 5),
                 Child = new StackPanel
@@ -248,13 +249,13 @@ internal sealed partial class GalleryController
                             Text = provider.DisplayName,
                             FontWeight = FontWeight.SemiBold,
                             FontSize = 10,
-                            Foreground = new SolidColorBrush(Color.Parse("#E8EAF0"))
+                            Foreground = AppThemeManager.GetBrush("PrimaryTextBrush", "#E8EAF0")
                         },
                         new TextBlock
                         {
                             Text = $"{imageCount} · {pageCount}",
                             FontSize = 10,
-                            Foreground = new SolidColorBrush(Color.Parse("#AAB0BC")),
+                            Foreground = AppThemeManager.GetBrush("SecondaryTextBrush", "#AAB0BC"),
                             TextWrapping = TextWrapping.Wrap
                         }
                     }
