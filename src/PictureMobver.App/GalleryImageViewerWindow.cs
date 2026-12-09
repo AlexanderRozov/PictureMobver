@@ -5,12 +5,10 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform.Storage;
-using Avalonia.Threading;
 using PictureMobver.Application.Gallery;
 using PictureMobver.Application.Sources;
 using PictureMobver.Core.Abstractions;
 using PictureMobver.Core.Models;
-using PictureMobver.Infrastructure.Imaging;
 using PictureMobver.Infrastructure.Caching;
 using Microsoft.Extensions.Logging;
 using PictureMobver.Infrastructure.Gallery;
@@ -32,7 +30,6 @@ public sealed class GalleryImageViewerWindow : Window
     private readonly Button _nextButton;
     private readonly Button _animationButton;
     private Bitmap? _bitmap;
-    private readonly GalleryViewerAnimationPlayer _animationPlayer;
     private CancellationTokenSource? _loadCancellation;
     private CancellationTokenSource? _prefetchCancellation;
     private Task _prefetchTask = Task.CompletedTask;
@@ -347,8 +344,6 @@ public sealed class GalleryImageViewerWindow : Window
                 stagedMedia.Path, stagedMedia.ByteLength, stagedMedia.Sha256, extension.TrimStart('.'), isSample);
             var isGifOrWebp = extension.Equals(".gif", StringComparison.OrdinalIgnoreCase) ||
                               extension.Equals(".webp", StringComparison.OrdinalIgnoreCase);
-            byte[]? animationBytes = null;
-            var animationLength = 0;
             GalleryViewerAnimationLoadResult? animation = null;
             if (isGifOrWebp)
             {
