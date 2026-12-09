@@ -32,7 +32,7 @@ public sealed class GallerySearchServiceFailureTests
     [Fact]
     public async Task SearchAsync_NavigateOnly_ReportsOneProviderFailureAndContinues()
     {
-        var broken = new FailureIsolationProvider("broken", "Broken source", failAtPage: 1);
+        var broken = new FailureIsolationProvider("broken", "Broken source", failAtPage: 3);
         var healthy = new FailureIsolationProvider("healthy", "Healthy source");
         var service = new GallerySearchService(
             new SearchGalleryPageUseCase(new GallerySourceProviderRegistry([broken, healthy])));
