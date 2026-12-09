@@ -403,7 +403,7 @@ internal sealed partial class GalleryController
                     return await Task.Run(() =>
                     {
                         using var localStream = File.OpenRead(localPath);
-                        return SkiaPreviewBitmapFactory.Create(SkiaImageDecoder.Decode(localStream, 320, 320));
+                        return SkiaPreviewBitmapFactory.CreateGalleryTile(SkiaImageDecoder.Decode(localStream, 320, 320));
                     }, token);
                 }
                 catch (OperationCanceledException)
@@ -474,6 +474,6 @@ internal sealed partial class GalleryController
             throw lastThumbnailError ?? new InvalidDataException("No usable thumbnail URL.");
 
         using var bitmapStream = new MemoryStream(imageBytes, writable: false);
-        return SkiaPreviewBitmapFactory.Create(SkiaImageDecoder.Decode(bitmapStream, 320, 320));
+        return SkiaPreviewBitmapFactory.CreateGalleryTile(SkiaImageDecoder.Decode(bitmapStream, 320, 320));
     }
 }
