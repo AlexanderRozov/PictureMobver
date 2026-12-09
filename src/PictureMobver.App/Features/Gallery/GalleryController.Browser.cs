@@ -287,6 +287,14 @@ internal sealed partial class GalleryController
         _view.GalleryPreviewErrorLabel.Text = string.Empty;
         _view.GalleryPreviewDetailsLabel.Text = string.Empty;
         _view.GallerySelectedPostLabel.Text = "Select an image to preview";
+        _galleryLocalTagsCancellation?.Cancel();
+        _galleryLocalTagsCancellation?.Dispose();
+        _galleryLocalTagsCancellation = null;
+        _galleryLocalTagSuggestionsCancellation?.Cancel();
+        _selectedGalleryTagAssetId = null;
+        _selectedGalleryTagsPreview = null;
+        _view.GalleryLocalTagsPanel.Children.Clear();
+        SetGalleryLocalTagEditorEnabled(false);
 
         _galleryThumbnailsCancellation?.Cancel();
         _galleryThumbnailsCancellation?.Dispose();
@@ -342,6 +350,7 @@ internal sealed partial class GalleryController
         ApplyLocalGalleryFile(preview);
         preview.PropertyChanged += OnGalleryPostPreviewPropertyChanged;
         _galleryDiscoveredPosts.Add(preview);
+        _ = LoadKnownLocalTagsForDiscoveredPostAsync(preview);
 
         // The filter is read for every post, not captured when the network search starts.
         // This lets tags added mid-search affect both already loaded and future results.
@@ -943,6 +952,7 @@ internal sealed partial class GalleryController
         _view.GalleryPreviewDetailsLabel.Text =
             $"{post.DimensionsText} · {post.FileExtension.ToUpperInvariant()} · {post.FileSizeText}";
         RenderGalleryPostTags(post);
+        _ = LoadGalleryLocalTagsAsync(selected);
         _view.GalleryPreviewErrorLabel.Text = "Loading preview…";
         _galleryPreviewCancellation?.Cancel();
         _galleryPreviewCancellation?.Dispose();
