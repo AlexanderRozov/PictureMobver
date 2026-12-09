@@ -4,7 +4,6 @@ on:
   push:
     branches:
       - main
-      - feature/readable-architecture-skia
       - feature/reliable-download-pipeline
       - feature/x-webview2-gallery
       - feature/gallery-viewer-architecture
