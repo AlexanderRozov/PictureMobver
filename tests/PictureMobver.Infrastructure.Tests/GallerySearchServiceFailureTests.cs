@@ -40,7 +40,7 @@ public sealed class GallerySearchServiceFailureTests
         var outcome = await service.SearchAsync(
             [broken, healthy],
             GallerySearchCriteria.Empty,
-            new GallerySearchOptions(Page: 3, PageSize: 20, NavigateOnly: true));
+            new GallerySearchOptions(Page: 3, PageSize: 20) { NavigateOnly = true });
 
         Assert.Equal(2, outcome.Sources.Count);
         Assert.Single(outcome.Sources[0].IncompleteReasons);
