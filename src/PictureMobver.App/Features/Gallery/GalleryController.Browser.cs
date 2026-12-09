@@ -345,7 +345,7 @@ internal sealed partial class GalleryController
 
         // The filter is read for every post, not captured when the network search starts.
         // This lets tags added mid-search affect both already loaded and future results.
-        if (GalleryPostTagFilter.Matches(post, _criteria.IncludedTags, _criteria.ExcludedTags))
+        if (GalleryPostTagFilter.Matches(post, preview.LocalTags, _criteria.IncludedTags, _criteria.ExcludedTags))
         {
             _galleryPosts.Add(preview);
             _galleryThumbnailItems.Add(preview);
@@ -591,7 +591,7 @@ internal sealed partial class GalleryController
         var previouslySelected = _view.GalleryResultsList.SelectedItem as GalleryPostPreview;
         var visible = _galleryDiscoveredPosts
             .Where(item => GalleryPostTagFilter.Matches(
-                item.Post, _criteria.IncludedTags, _criteria.ExcludedTags))
+                item.Post, item.LocalTags, _criteria.IncludedTags, _criteria.ExcludedTags))
             .ToArray();
 
         _galleryPosts.Clear();
