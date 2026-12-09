@@ -1,4 +1,5 @@
 using PictureMobver.Core.Duplicates;
+using PictureMobver.Infrastructure.Imaging;
 using SkiaSharp;
 using System.Security.Cryptography;
 
@@ -78,7 +79,7 @@ public sealed class ImageFileHasher
             cancellationToken.ThrowIfCancellationRequested();
             using var decoded = SKBitmap.Decode(fullPath)
                 ?? throw new InvalidDataException("Skia could not decode the image.");
-            using var oriented = ApplyOrientation(decoded, encodedOrigin);
+            using var oriented = SkiaImageOrientation.Apply(decoded, encodedOrigin);
             using var normalized = Normalize(oriented);
             pHash = ComputePHash(normalized);
             dHash = ComputeDHash(normalized);
@@ -110,39 +111,11 @@ public sealed class ImageFileHasher
     }
 
     /// <summary>
-    /// Returns a new bitmap with EXIF orientation applied. The caller owns the result.
-    /// EXIF values 5-8 transpose the image and therefore swap output dimensions.
+    /// Compatibility entry point for callers that need to apply EXIF orientation.
+    /// The shared implementation lives in the Imaging namespace.
     /// </summary>
-    public static SKBitmap ApplyOrientation(SKBitmap source, SKEncodedOrigin origin)
-    {
-        ArgumentNullException.ThrowIfNull(source);
-        var swapsDimensions = origin is SKEncodedOrigin.LeftTop or
-            SKEncodedOrigin.RightTop or SKEncodedOrigin.RightBottom or SKEncodedOrigin.LeftBottom;
-        var outputWidth = swapsDimensions ? source.Height : source.Width;
-        var outputHeight = swapsDimensions ? source.Width : source.Height;
-        var result = new SKBitmap(new SKImageInfo(
-            outputWidth, outputHeight, SKColorType.Bgra8888, SKAlphaType.Premul));
-
-        for (var y = 0; y < source.Height; y++)
-            for (var x = 0; x < source.Width; x++)
-            {
-                var (targetX, targetY) = origin switch
-                {
-                    SKEncodedOrigin.TopLeft => (x, y),                         // 1
-                    SKEncodedOrigin.TopRight => (source.Width - 1 - x, y),    // 2
-                    SKEncodedOrigin.BottomRight => (source.Width - 1 - x, source.Height - 1 - y), // 3
-                    SKEncodedOrigin.BottomLeft => (x, source.Height - 1 - y), // 4
-                    SKEncodedOrigin.LeftTop => (y, x),                        // 5
-                    SKEncodedOrigin.RightTop => (source.Height - 1 - y, x),  // 6
-                    SKEncodedOrigin.RightBottom => (source.Height - 1 - y, source.Width - 1 - x), // 7
-                    SKEncodedOrigin.LeftBottom => (y, source.Width - 1 - x), // 8
-                    _ => (x, y)
-                };
-                result.SetPixel(targetX, targetY, source.GetPixel(x, y));
-            }
-
-        return result;
-    }
+    public static SKBitmap ApplyOrientation(SKBitmap source, SKEncodedOrigin origin) =>
+        SkiaImageOrientation.Apply(source, origin);
 
     private static SKBitmap Normalize(SKBitmap source)
     {
