@@ -14,7 +14,7 @@ using PictureMobver.Core.Models;
 using PictureMobver.Infrastructure.Caching;
 using PictureMobver.Infrastructure.Downloads;
 using PictureMobver.Infrastructure.Gallery;
-using PictureMobver.Infrastructure.Sources;
+using PictureMobver.Infrastructure.Sources.XProvider;
 using System.Collections.ObjectModel;
 
 namespace PictureMobver.App.Features.Gallery;

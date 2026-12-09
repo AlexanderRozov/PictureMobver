@@ -17,6 +17,10 @@ using PictureMobver.Infrastructure.Sources;
 using PictureMobver.App.Configuration;
 using PictureMobver.Infrastructure.Diagnostics;
 using Microsoft.Extensions.Logging;
+using PictureMobver.Infrastructure.Sources.XProvider;
+using PictureMobver.Infrastructure.Sources.Rule34;
+using PictureMobver.Infrastructure.Sources.Zerochan;
+using PictureMobver.Infrastructure.Sources.Pixiv;
 
 namespace PictureMobver.App.Composition;
 

@@ -1,5 +1,5 @@
 using PictureMobver.Core.Models;
-using PictureMobver.Infrastructure.Sources;
+using PictureMobver.Infrastructure.Sources.ProvidersBase;
 
 namespace PictureMobver.Infrastructure.Tests;
 
