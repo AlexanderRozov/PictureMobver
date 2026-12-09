@@ -78,6 +78,18 @@ There is overlapping decode/target-size/pixel-normalization code. The gallery re
 
 Do not make a universal image-processing abstraction with dozens of options. Prefer small concrete services and focused options records.
 
+## Progress log
+
+### Completed on the working branch
+
+- Added `LocalLibrarySearch` as a focused, UI-independent parser/matcher for the Local Library query syntax. The controller now delegates matching and tag-metadata demand detection to it.
+- Added focused tests for name/extension/regex/tag prefixes, local/source tag separation, quoted phrases, negation, invalid regex handling and explicit include/exclude filters.
+- Extracted duplicate scan result-to-label projection into `DuplicateHighlightBuilder`. The controller now only applies the resulting labels to the observable collections and updates status text.
+- Added tests for empty scan results, unique labels, exact-vs-visual precedence, recoverable-byte formatting and case-insensitive normalized paths.
+- Kept both extracted classes internal; no new public extension point was introduced.
+
+These are App-level presentation policies, not yet Application use cases. Keep them there until a second consumer justifies moving them inward.
+
 ## Target dependency flow
 
 ```
