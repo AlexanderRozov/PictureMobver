@@ -17,11 +17,23 @@ internal static class SkiaPreviewBitmapFactory
     public static WriteableBitmap CreateGalleryTile(ImagePreview preview)
     {
         ArgumentNullException.ThrowIfNull(preview);
+        if (preview.Width <= 0 || preview.Height <= 0 ||
+            preview.RowBytes < preview.Width * 4 ||
+            preview.Pixels.Length < checked(preview.RowBytes * preview.Height))
+            throw new InvalidDataException("The Skia preview buffer has invalid dimensions or stride.");
+
         var sourceInfo = new SKImageInfo(
             preview.Width, preview.Height, SKColorType.Bgra8888, SKAlphaType.Premul);
         using var source = new SKBitmap(sourceInfo);
-        Marshal.Copy(preview.Pixels, 0, source.GetPixels(),
-            checked(preview.RowBytes * preview.Height));
+        var sourceCopyLength = preview.Width * 4;
+        for (var y = 0; y < preview.Height; y++)
+        {
+            Marshal.Copy(
+                preview.Pixels,
+                y * preview.RowBytes,
+                IntPtr.Add(source.GetPixels(), y * source.RowBytes),
+                sourceCopyLength);
+        }
 
         const int size = 360;
         using var output = new SKBitmap(new SKImageInfo(
