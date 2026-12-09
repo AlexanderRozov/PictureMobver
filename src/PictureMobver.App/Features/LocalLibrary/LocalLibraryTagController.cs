@@ -286,7 +286,7 @@ internal sealed class LocalLibraryTagController : IDisposable
         RenderProviderTags(providerNames);
         RenderLocalTags(item, assetId, renderItems);
         SetLocalTagEditorEnabled(true);
-        if (_view.SearchBox.Text?.Trim().Length >= 2 || HasFilters)
+        if (LocalLibrarySearch.RequiresTagMetadata(_view.SearchBox.Text?.Trim() ?? string.Empty, HasFilters))
             await _applySearchFilter();
     }
 
