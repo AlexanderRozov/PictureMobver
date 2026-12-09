@@ -88,9 +88,11 @@ Do not make a universal image-processing abstraction with dozens of options. Pre
 - Added tests for empty scan results, unique labels, exact-vs-visual precedence, recoverable-byte formatting and case-insensitive normalized paths.
 - Extracted the Local Library duplicate-finder/review workflow into `LocalLibraryDuplicateController`. The main presenter now forwards the XAML review event and delegates refresh/open operations; duplicate repository/scanner dependencies are no longer stored by the main presenter.
 - Kept both extracted classes internal; no new public extension point was introduced.
-- Extracted Local Library tag editing, tag suggestions and include/exclude filter interactions into `LocalLibraryTagController`. The main controller now supplies the existing collections and search callback; SHA-256-based registration, SQLite repositories and the local/provider origin split remain unchanged.
+- Extracted Local Library tag editing, tag suggestions and include/exclude filter interactions into `LocalLibraryTagController`. The main controller now supplies the existing collections and search callback; SQLite repositories and the local/provider origin split remain unchanged.
 - Extracted tag text normalization into `LocalLibraryTagName` and added focused normalization tests.
-- The tag controller remains an App presentation component for now. Moving registration and tag-assignment orchestration into Application is deferred until the concrete `MediaAssetRegistrar` dependency is replaced with a Core port; do not introduce that boundary casually in this UI extraction.
+- Added the Core `IMediaAssetRegistrar` port; Infrastructure's `MediaAssetRegistrar` implements it, and `DesktopComposition` exposes the port rather than the concrete adapter.
+- Wired the existing Application `AssignTagsUseCase`, `RemoveTagsUseCase` and `SearchTagsUseCase` into the Local Library tag presenter, and added the matching `GetOrCreateTagUseCase` for filter chips. The existing `ITagRepository` remains the read/query port for asset-tag hydration and display.
+- Kept asset identity freshness checks and UI projection in App. Do not create a second tag workflow; any further Application extraction should reuse these use cases and add only a cohesive query/use case that has a real consumer.
 
 These are App-level presentation policies, not yet Application use cases. Keep them there until a second consumer justifies moving them inward.
 
