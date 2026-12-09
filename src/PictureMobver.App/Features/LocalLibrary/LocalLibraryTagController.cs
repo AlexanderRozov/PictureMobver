@@ -369,7 +369,7 @@ internal sealed class LocalLibraryTagController : IDisposable
             return;
         }
 
-        var (tagNamespace, name) = SplitLocalTag(rawTag);
+        var (tagNamespace, name) = LocalLibraryTagName.Parse(rawTag);
         if (name.Length == 0)
             return;
 
@@ -612,17 +612,7 @@ internal sealed class LocalLibraryTagController : IDisposable
         return -1;
     }
 
-    private static (string Namespace, string Name) SplitLocalTag(string? rawTag)
-    {
-        if (string.IsNullOrWhiteSpace(rawTag))
-            return (string.Empty, string.Empty);
 
-        var value = rawTag.Trim();
-        var separator = value.IndexOf(':');
-        if (separator > 0 && separator < value.Length - 1)
-            return (value[..separator].Trim(), value[(separator + 1)..].Trim().Replace(' ', '_'));
-        return (string.Empty, value.Replace(' ', '_'));
-    }
 
     private static void Cancel(ref CancellationTokenSource? cancellation)
     {
