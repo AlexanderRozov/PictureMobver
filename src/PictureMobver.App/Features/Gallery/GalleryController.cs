@@ -93,6 +93,10 @@ internal sealed partial class GalleryController : IDisposable
     private CancellationTokenSource? _galleryDownloadCancellation;
     private CancellationTokenSource? _galleryTagSuggestionCancellation;
     private CancellationTokenSource? _galleryNegativeTagSuggestionCancellation;
+    private CancellationTokenSource? _galleryLocalTagsCancellation;
+    private CancellationTokenSource? _galleryLocalTagSuggestionsCancellation;
+    private Guid? _selectedGalleryTagAssetId;
+    private GalleryPostPreview? _selectedGalleryTagsPreview;
 
     public GalleryController(
         GalleryView view,
@@ -351,5 +355,9 @@ internal sealed partial class GalleryController : IDisposable
         _galleryTagSuggestionCancellation?.Dispose();
         _galleryNegativeTagSuggestionCancellation?.Cancel();
         _galleryNegativeTagSuggestionCancellation?.Dispose();
+        _galleryLocalTagsCancellation?.Cancel();
+        _galleryLocalTagsCancellation?.Dispose();
+        _galleryLocalTagSuggestionsCancellation?.Cancel();
+        _galleryLocalTagSuggestionsCancellation?.Dispose();
     }
 }
