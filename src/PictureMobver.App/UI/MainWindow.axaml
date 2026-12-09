@@ -106,8 +106,8 @@
 		<Grid Grid.Column="2" Grid.Row="1" RowDefinitions="*,Auto,Auto" Margin="14">
 		  <Border Background="{DynamicResource PreviewSurfaceBrush}" CornerRadius="8" Padding="10" ClipToBounds="True">
             <Grid ClipToBounds="True">
-              <local:TransparencyCheckerboard Panel.ZIndex="0" IsHitTestVisible="False"/>
-              <Image x:Name="PreviewImage" Panel.ZIndex="1" Stretch="Uniform"/>
+              <local:TransparencyCheckerboard IsHitTestVisible="False"/>
+              <Image x:Name="PreviewImage" Stretch="Uniform"/>
             </Grid>
 		  </Border>
 		  <StackPanel Grid.Row="1" Orientation="Horizontal" HorizontalAlignment="Center" Spacing="10" Margin="0,12">
@@ -264,7 +264,7 @@
                       <Border Background="{DynamicResource PreviewSurfaceBrush}" CornerRadius="3" ClipToBounds="True">
                         <Grid ClipToBounds="True">
                           <local:TransparencyCheckerboard/>
-                          <Image Source="{Binding Thumbnail}" Panel.ZIndex="1" Stretch="UniformToFill"/>
+                          <Image Source="{Binding Thumbnail}" Stretch="UniformToFill"/>
                         </Grid>
                       </Border>
                       <Border IsVisible="{Binding HasLane}" HorizontalAlignment="Left" VerticalAlignment="Top"
@@ -300,7 +300,7 @@
 			<Border Background="{DynamicResource PreviewSurfaceBrush}" CornerRadius="6" Padding="8" ClipToBounds="True">
               <Grid ClipToBounds="True">
                 <local:TransparencyCheckerboard/>
-                <Image x:Name="GalleryPreviewImage" Panel.ZIndex="1" Stretch="Uniform"/>
+                <Image x:Name="GalleryPreviewImage" Stretch="Uniform"/>
               </Grid>
 			</Border>
 			<TextBlock Grid.Row="1" x:Name="GallerySelectedPostLabel" Text="Select an image to preview"
