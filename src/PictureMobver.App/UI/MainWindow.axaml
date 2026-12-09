@@ -208,7 +208,7 @@
 				  <Border Width="174" Height="218" Margin="4" Padding="5" Background="{DynamicResource ElevatedSurfaceBrush}"
                           BorderBrush="{Binding TileBorderBrush}" BorderThickness="{Binding TileBorderThickness}" CornerRadius="5"
                           ToolTip.Tip="{Binding TileToolTip}">
-                    <Grid RowDefinitions="*,Auto,Auto">
+                    <Grid RowDefinitions="*,Auto,Auto,Auto">
                       <Border Background="{DynamicResource PreviewSurfaceBrush}" CornerRadius="3" ClipToBounds="True">
                         <Image Source="{Binding Thumbnail}" Stretch="UniformToFill"/>
                       </Border>
@@ -228,6 +228,9 @@
                                  FontSize="10" TextTrimming="CharacterEllipsis" Margin="2,5,2,2"/>
                       <TextBlock Grid.Row="2" Text="{Binding TagText}" Foreground="{DynamicResource MutedTextBrush}"
                                  FontSize="9" TextTrimming="CharacterEllipsis" Margin="2,0,2,2"/>
+                      <TextBlock Grid.Row="3" Text="{Binding LocalTagText}" IsVisible="{Binding HasLocalTags}"
+                                 Foreground="{DynamicResource SuccessTextBrush}" FontSize="9"
+                                 TextTrimming="CharacterEllipsis" Margin="2,0,2,2"/>
                     </Grid>
 				  </Border>
 				</DataTemplate>
