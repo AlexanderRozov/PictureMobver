@@ -40,6 +40,24 @@ public sealed class SkiaImagePreviewProviderTests
 
 
     [Fact]
+    public async Task Preview_KeepsRotatedImageInsideNonSquareBounds()
+    {
+        using var source = new SKBitmap(new SKImageInfo(400, 200, SKColorType.Bgra8888, SKAlphaType.Premul));
+        source.Erase(SKColors.CornflowerBlue);
+        using var image = SKImage.FromBitmap(source);
+        using var encoded = image.Encode(SKEncodedImageFormat.Jpeg, 95);
+        var bytes = AddExifOrientation(encoded.ToArray(), 6);
+        var provider = new SkiaImagePreviewProvider(new SkiaPreviewMemoryImageSource(bytes));
+
+        var preview = await provider.LoadAsync(CreateAsset("bounded-rotated.jpg"), 200, 100);
+
+        Assert.Equal(50, preview.Width);
+        Assert.Equal(100, preview.Height);
+        Assert.True(preview.Width <= 200);
+        Assert.True(preview.Height <= 100);
+    }
+
+    [Fact]
     public void GalleryPreviewCanBeComposedThroughTheSharedPixelBufferContract()
     {
         var bytes = CreatePng(
