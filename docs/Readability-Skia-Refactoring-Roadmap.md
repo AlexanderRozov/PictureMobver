@@ -96,6 +96,7 @@ Do not make a universal image-processing abstraction with dozens of options. Pre
 - Started the Skia phase by adding `SkiaBitmapDecoder` in Infrastructure. Preview and gallery-thumbnail decoding now share target-size calculation, BGRA8888/premultiplied allocation, decode-result handling and `ImagePreview` buffer conversion. The preview provider retains its source-reopen fallback; the thumbnail renderer retains strict decode behavior.
 - Added a shared `SkiaImageOrientation` implementation in Infrastructure.Imaging and routed duplicate hashing and compression through it, removing the compressor's dependency on the Duplicates namespace.
 - Applied the codec's EXIF origin during bounded preview/gallery decoding, so preview and thumbnail dimensions and pixels now follow the same orientation policy as perceptual hashing and compressed output.
+- Adjusted bounded decode sizing for 90°/270° EXIF rotations so the final oriented preview still fits the caller's width and height limits. The rare fallback path reuses the origin discovered during the first decode attempt and does not open an extra metadata stream.
 - Expanded orientation coverage to verify the complete pixel mapping for all eight EXIF values and added a rotated-JPEG preview dimension test. These tests are authored but have not been run.
 - Build, unit tests and CI have intentionally not been run, per the requested workflow. Source-level checks only were performed; the next validation run is deferred until explicitly requested.
 
