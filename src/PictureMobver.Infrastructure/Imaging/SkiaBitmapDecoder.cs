@@ -67,6 +67,9 @@ internal static class SkiaBitmapDecoder
         ArgumentNullException.ThrowIfNull(source);
         ValidateBounds(maxWidth, maxHeight);
 
+        if (source.Width <= 0 || source.Height <= 0)
+            throw new InvalidDataException("The source bitmap has invalid dimensions.");
+
         var targetInfo = CreateTargetInfo(
             source.Width, source.Height, maxWidth, maxHeight);
         var normalized = new SKBitmap(targetInfo);
@@ -93,6 +96,7 @@ internal static class SkiaBitmapDecoder
         if (bitmap.Width <= 0 || bitmap.Height <= 0 ||
             bitmap.Info.ColorType != SKColorType.Bgra8888 ||
             bitmap.Info.AlphaType != SKAlphaType.Premul ||
+            bitmap.RowBytes < checked(bitmap.Width * 4) ||
             bitmap.GetPixels() == IntPtr.Zero)
             throw new InvalidDataException("The decoded bitmap is not canonical BGRA premultiplied data.");
 
@@ -100,6 +104,36 @@ internal static class SkiaBitmapDecoder
         var pixels = new byte[byteCount];
         Marshal.Copy(bitmap.GetPixels(), pixels, 0, byteCount);
         return new ImagePreview(bitmap.Width, bitmap.Height, bitmap.RowBytes, pixels);
+    }
+
+    public static SKBitmap FromPreview(ImagePreview preview)
+    {
+        ArgumentNullException.ThrowIfNull(preview);
+        if (preview.Width <= 0 || preview.Height <= 0 ||
+            preview.RowBytes < checked(preview.Width * 4) ||
+            preview.Pixels.Length < checked(preview.RowBytes * preview.Height))
+            throw new InvalidDataException("The preview buffer has invalid dimensions or stride.");
+
+        var bitmap = new SKBitmap(new SKImageInfo(
+            preview.Width, preview.Height, SKColorType.Bgra8888, SKAlphaType.Premul));
+        try
+        {
+            var rowLength = checked(preview.Width * 4);
+            for (var y = 0; y < preview.Height; y++)
+            {
+                Marshal.Copy(
+                    preview.Pixels,
+                    y * preview.RowBytes,
+                    IntPtr.Add(bitmap.GetPixels(), y * bitmap.RowBytes),
+                    rowLength);
+            }
+            return bitmap;
+        }
+        catch
+        {
+            bitmap.Dispose();
+            throw;
+        }
     }
 
     private static SKImageInfo CreateTargetInfo(
