@@ -79,6 +79,47 @@ public sealed class SkiaImagePreviewProviderTests
         Assert.True(tile.RowBytes >= tile.Width * 4);
     }
 
+    [Fact]
+    public async Task Preview_AppliesExifRotationAndSwapsDimensions()
+    {
+        using var source = new SKBitmap(new SKImageInfo(80, 48, SKColorType.Bgra8888, SKAlphaType.Premul));
+        source.Erase(SKColors.White);
+        using (var canvas = new SKCanvas(source))
+        using (var paint = new SKPaint { Color = SKColors.Red })
+        {
+            canvas.DrawRect(new SKRect(0, 0, 20, 20), paint);
+            canvas.Flush();
+        }
+
+        using var image = SKImage.FromBitmap(source);
+        using var encoded = image.Encode(SKEncodedImageFormat.Jpeg, 100);
+        var bytes = AddExifOrientation(encoded.ToArray(), 6);
+        var provider = new SkiaImagePreviewProvider(new SkiaPreviewMemoryImageSource(bytes));
+
+        var preview = await provider.LoadAsync(CreateAsset("rotated.jpg"), 256, 256);
+
+        Assert.Equal(48, preview.Width);
+        Assert.Equal(80, preview.Height);
+    }
+
+    private static byte[] AddExifOrientation(byte[] jpeg, ushort orientation)
+    {
+        var payload = Convert.FromHexString("4578696600004D4D002A00000008000101120003000000010000000000000000");
+        payload[24] = (byte)(orientation >> 8);
+        payload[25] = (byte)orientation;
+        var segmentLength = payload.Length + 2;
+        var result = new byte[jpeg.Length + payload.Length + 4];
+        result[0] = jpeg[0];
+        result[1] = jpeg[1];
+        result[2] = 0xFF;
+        result[3] = 0xE1;
+        result[4] = (byte)(segmentLength >> 8);
+        result[5] = (byte)segmentLength;
+        Buffer.BlockCopy(payload, 0, result, 6, payload.Length);
+        Buffer.BlockCopy(jpeg, 2, result, 6 + payload.Length, jpeg.Length - 2);
+        return result;
+    }
+
     private static ImageAsset CreateAsset(string name) =>
         new(name, "test", name, "image/png", null, null);
 
