@@ -1,5 +1,6 @@
 using PictureMobver.App;
 using PictureMobver.Application.Sources;
+using PictureMobver.Core.Abstractions;
 using PictureMobver.Core.Models;
 using Xunit;
 
