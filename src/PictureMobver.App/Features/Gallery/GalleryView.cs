@@ -12,6 +12,7 @@ internal sealed record GalleryView(
     ProgressBar GallerySearchProgressBar,
     WrapPanel GallerySourceSelectors,
     Button GalleryDestinationButton,
+    Button SettingsButton,
     Button SettingsButton2,
     Button GalleryLoadingPauseButton,
     TextBox GalleryTagInput,
