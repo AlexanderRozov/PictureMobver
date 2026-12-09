@@ -15,7 +15,6 @@ using PictureMobver.Core.Models;
 using PictureMobver.Core.Media;
 using PictureMobver.Core.Tags;
 using PictureMobver.Infrastructure.Duplicates;
-using PictureMobver.Infrastructure.Media;
 using System.Collections.ObjectModel;
 using System.Runtime.InteropServices;
 
@@ -36,10 +35,9 @@ internal sealed class LocalLibraryController : IDisposable
     private readonly StreamImageCatalog _catalog;
     private readonly IImagePreviewProvider _previewProvider;
     private readonly IFileSortService _sorter;
-    private readonly MediaAssetRegistrar _mediaAssetRegistrar;
-    private readonly IMediaLibraryRepository _mediaLibraryRepository;
     private readonly ITagRepository _tagRepository;
     private readonly LocalLibraryDuplicateController _duplicates;
+    private readonly LocalLibraryTagController _tags;
 
     // Master scan result and current filtered view are separate so search never loses files.
     private readonly ObservableCollection<ImageFileRecord> _allImagesRecords = [];
@@ -47,20 +45,12 @@ internal sealed class LocalLibraryController : IDisposable
     private readonly List<SortDestination> _destinations = [];
     private readonly List<Button> _destinationButtons = [];
     private readonly Stack<SortOperation> _undo = new(); 
-    private readonly List<string> _includedTagFilters = [];
-    private readonly List<string> _excludedTagFilters = [];
 
     private SortDestination? _activeDestination;
     private WriteableBitmap? _bitmap;
     private CancellationTokenSource? _scanCancellation;
     private CancellationTokenSource? _previewCancellation;
     private CancellationTokenSource? _localSearchCancellation;
-    private CancellationTokenSource? _tagEditorCancellation;
-    private CancellationTokenSource? _tagSuggestionsCancellation;
-    private CancellationTokenSource? _includeTagSuggestionsCancellation;
-    private CancellationTokenSource? _excludeTagSuggestionsCancellation;
-    private Guid? _selectedTagAssetId;
-    private string? _selectedTagPath;
     private string? _source;
     private string? _activeSourceId;
     private int _index;
@@ -85,9 +75,10 @@ internal sealed class LocalLibraryController : IDisposable
         _catalog = catalog ?? throw new ArgumentNullException(nameof(catalog));
         _previewProvider = previewProvider ?? throw new ArgumentNullException(nameof(previewProvider));
         _sorter = sorter ?? throw new ArgumentNullException(nameof(sorter));
-        _mediaAssetRegistrar = mediaAssetRegistrar ?? throw new ArgumentNullException(nameof(mediaAssetRegistrar));
-        _mediaLibraryRepository = mediaLibraryRepository ?? throw new ArgumentNullException(nameof(mediaLibraryRepository));
         _tagRepository = tagRepository ?? throw new ArgumentNullException(nameof(tagRepository));
+        _tags = new LocalLibraryTagController(
+            _view, mediaLibraryRepository, mediaAssetRegistrar, _tagRepository,
+            _allImagesRecords, _imagesRecords, ApplyLocalLibrarySearchFilterAsync);
         _duplicates = new LocalLibraryDuplicateController(
             _owner, _view.StatusLabel,
             duplicateRepository ?? throw new ArgumentNullException(nameof(duplicateRepository)),
@@ -111,92 +102,7 @@ internal sealed class LocalLibraryController : IDisposable
         _view.RetouchButton.Click += (_, _) => OpenRetouchWindow();
         _view.RetouchSelectedButton.Click += (_, _) => OpenRetouchWindow();
         _view.DuplicateFinderButton.Click += (_, _) => _duplicates.OpenFinder();
-        SetLocalTagEditorEnabled(false);
-        _view.LocalTagInput.TextChanged += async (_, _) => await RefreshLocalTagSuggestionsAsync();
-        _view.AddLocalTagButton.Click += async (_, _) => await AddLocalTagAsync(_view.LocalTagInput.Text);
-        _view.LocalTagInput.KeyDown += async (_, e) =>
-        {
-            if (e.Key == Key.Enter)
-            {
-                e.Handled = true;
-                await AddLocalTagAsync(_view.LocalTagInput.Text);
-            }
-        };
-        _view.LocalTagSuggestions.PointerReleased += async (_, e) =>
-        {
-            if (e.GetCurrentPoint(_view.LocalTagSuggestions).Properties.PointerUpdateKind ==
-                    PointerUpdateKind.LeftButtonReleased &&
-                _view.LocalTagSuggestions.SelectedItem is string tag)
-                await AddLocalTagAsync(tag);
-        };
-        _view.LocalTagSuggestions.KeyDown += async (_, e) =>
-        {
-            if (e.Key == Key.Enter && _view.LocalTagSuggestions.SelectedItem is string tag)
-            {
-                e.Handled = true;
-                await AddLocalTagAsync(tag);
-                _view.LocalTagInput.Focus();
-            }
-        };
-        _view.AddIncludeTagButton.Click += async (_, _) =>
-            await AddTagFilterAsync(_view.IncludeTagInput.Text, include: true);
-        _view.IncludeTagInput.TextChanged += async (_, _) =>
-            await RefreshTagFilterSuggestionsAsync(include: true);
-        _view.IncludeTagInput.KeyDown += async (_, e) =>
-        {
-            if (e.Key == Key.Enter)
-            {
-                e.Handled = true;
-                await AddTagFilterAsync(_view.IncludeTagInput.Text, include: true);
-            }
-        };
-        _view.IncludeTagSuggestions.PointerReleased += async (_, e) =>
-        {
-            if (e.GetCurrentPoint(_view.IncludeTagSuggestions).Properties.PointerUpdateKind ==
-                    PointerUpdateKind.LeftButtonReleased &&
-                _view.IncludeTagSuggestions.SelectedItem is string tag)
-                await AddTagFilterAsync(tag, include: true);
-        };
-        _view.IncludeTagSuggestions.KeyDown += async (_, e) =>
-        {
-            if (e.Key == Key.Enter && _view.IncludeTagSuggestions.SelectedItem is string tag)
-            {
-                e.Handled = true;
-                await AddTagFilterAsync(tag, include: true);
-                _view.IncludeTagInput.Focus();
-            }
-        };
-
-        _view.AddExcludeTagButton.Click += async (_, _) =>
-            await AddTagFilterAsync(_view.ExcludeTagInput.Text, include: false);
-        _view.ExcludeTagInput.TextChanged += async (_, _) =>
-            await RefreshTagFilterSuggestionsAsync(include: false);
-        _view.ExcludeTagInput.KeyDown += async (_, e) =>
-        {
-            if (e.Key == Key.Enter)
-            {
-                e.Handled = true;
-                await AddTagFilterAsync(_view.ExcludeTagInput.Text, include: false);
-            }
-        };
-        _view.ExcludeTagSuggestions.PointerReleased += async (_, e) =>
-        {
-            if (e.GetCurrentPoint(_view.ExcludeTagSuggestions).Properties.PointerUpdateKind ==
-                    PointerUpdateKind.LeftButtonReleased &&
-                _view.ExcludeTagSuggestions.SelectedItem is string tag)
-                await AddTagFilterAsync(tag, include: false);
-        };
-        _view.ExcludeTagSuggestions.KeyDown += async (_, e) =>
-        {
-            if (e.Key == Key.Enter && _view.ExcludeTagSuggestions.SelectedItem is string tag)
-            {
-                e.Handled = true;
-                await AddTagFilterAsync(tag, include: false);
-                _view.ExcludeTagInput.Focus();
-            }
-        };
-        _view.AddIncludeTagButton.IsEnabled = true;
-        _view.AddExcludeTagButton.IsEnabled = true;
+        _tags.Attach();
         _view.ImageList.SelectionChanged += async (_, _) =>
         {
             if (_view.ImageList.SelectedIndex >= 0 && _view.ImageList.SelectedIndex != _index)
@@ -486,8 +392,7 @@ internal sealed class LocalLibraryController : IDisposable
         var visible = _imagesRecords.Count;
         var total = _allImagesRecords.Count;
         var hasFilters = !string.IsNullOrWhiteSpace(_view.SearchBox.Text) ||
-                         _includedTagFilters.Count > 0 ||
-                         _excludedTagFilters.Count > 0;
+                         _tags.HasFilters;
         return !hasFilters
             ? $"{total:N0} images loaded…"
             : $"{visible:N0} of {total:N0} images · filtered by name and tags";
@@ -651,14 +556,14 @@ internal sealed class LocalLibraryController : IDisposable
     private bool LocalSearchCanMatchTags() =>
         LocalLibrarySearch.RequiresTagMetadata(
             _view.SearchBox.Text?.Trim() ?? string.Empty,
-            _includedTagFilters.Count > 0 || _excludedTagFilters.Count > 0);
+            _tags.HasFilters);
 
     private bool MatchesLocalLibrarySearch(ImageFileRecord image, string query) =>
         LocalLibrarySearch.Matches(
             image,
             query,
-            _includedTagFilters,
-            _excludedTagFilters);
+            _tags.IncludedFilters,
+            _tags.ExcludedFilters);
 
     private int FindVisibleImageRecordIndex(string fullPath)
     {
@@ -789,7 +694,7 @@ internal sealed class LocalLibraryController : IDisposable
         var item = _imagesRecords[_index];
         _view.FileInfoLabel.Text = $"{item.FileName} · {item.SizeBytes / 1024d:N0} KB";
         _view.StatusLabel.Text = $"{_index + 1:N0} / {_imagesRecords.Count:N0}";
-        _ = LoadLocalTagsForImageAsync(item);
+        _ = _tags.LoadForImageAsync(item);
 
         try
         {
@@ -835,446 +740,17 @@ internal sealed class LocalLibraryController : IDisposable
         }
     }
 
-    private async Task LoadLocalTagsForImageAsync(ImageFileRecord item)
-    {
-        _tagEditorCancellation?.Cancel();
-        _tagEditorCancellation?.Dispose();
-        var cancellation = new CancellationTokenSource();
-        _tagEditorCancellation = cancellation;
-        var token = cancellation.Token;
 
-        _selectedTagAssetId = null;
-        _selectedTagPath = item.FullPath;
-        _view.ProviderTagsPanel.Children.Clear();
-        _view.LocalTagsPanel.Children.Clear();
-        SetLocalTagEditorEnabled(false);
-        _view.LocalTagsPanel.Children.Add(new TextBlock
-        {
-            Text = "Loading local tags…",
-            FontSize = 9,
-            Foreground = new SolidColorBrush(Color.Parse("#AAB0BC"))
-        });
 
-        try
-        {
-            var fileInfo = new FileInfo(item.FullPath);
-            if (!fileInfo.Exists)
-                throw new FileNotFoundException("The selected local image no longer exists.", item.FullPath);
 
-            var location = await _mediaLibraryRepository.FindLocationByPathAsync(item.FullPath, token);
-            var locationIsCurrent = location is { IsAvailable: true } &&
-                location.FileSize == fileInfo.Length &&
-                location.LastWriteTimeUtc.ToUniversalTime().Ticks == fileInfo.LastWriteTimeUtc.Ticks;
-            var assetId = locationIsCurrent ? location!.AssetId : (Guid?)null;
-            if (!assetId.HasValue)
-            {
-                // Index the file currently at this path. An overwritten file gets its
-                // own content identity rather than inheriting stale tags.
-                var asset = await _mediaAssetRegistrar.RegisterFileAsync(item.FullPath, token);
-                assetId = asset.Id;
-            }
 
-            if (token.IsCancellationRequested ||
-                !string.Equals(_selectedTagPath, item.FullPath, StringComparison.OrdinalIgnoreCase))
-                return;
 
-            _selectedTagAssetId = assetId.Value;
-            await RefreshLocalTagsForImageAsync(item, assetId.Value, token);
-        }
-        catch (OperationCanceledException) when (token.IsCancellationRequested)
-        {
-        }
-        catch (Exception exception)
-        {
-            if (token.IsCancellationRequested)
-                return;
-            _view.LocalTagsPanel.Children.Clear();
-            _view.LocalTagsPanel.Children.Add(new TextBlock
-            {
-                Text = $"Could not load local tags: {exception.Message}",
-                FontSize = 9,
-                Foreground = new SolidColorBrush(Color.Parse("#F0A35A")),
-                TextWrapping = Avalonia.Media.TextWrapping.Wrap
-            });
-        }
-    }
 
-    private async Task RefreshLocalTagsForImageAsync(
-        ImageFileRecord item,
-        Guid assetId,
-        CancellationToken cancellationToken = default)
-    {
-        var assignments = await _tagRepository.GetAssetTagsAsync(
-            assetId, cancellationToken);
-        var providerAssignments = assignments
-            .Where(assignment => assignment.Origin == TagOrigin.Provider)
-            .ToArray();
-        var providerNames = new List<string>(providerAssignments.Length);
-        foreach (var assignment in providerAssignments)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            var providerTag = assignment.OriginalTag;
-            if (string.IsNullOrWhiteSpace(providerTag))
-            {
-                var tag = await _tagRepository.GetByIdAsync(assignment.TagId, cancellationToken);
-                providerTag = tag?.FullName;
-            }
 
-            if (!string.IsNullOrWhiteSpace(providerTag))
-            {
-                var label = string.IsNullOrWhiteSpace(assignment.SourceId)
-                    ? providerTag
-                    : $"{assignment.SourceId}: {providerTag}";
-                if (!providerNames.Contains(label, StringComparer.OrdinalIgnoreCase))
-                    providerNames.Add(label);
-            }
-        }
 
-        var localAssignments = assignments
-            .Where(assignment => assignment.Origin == TagOrigin.Local)
-            .ToArray();
 
-        var names = new List<string>(localAssignments.Length);
-        var renderItems = new List<(Guid Id, string Name)>(localAssignments.Length);
-        foreach (var assignment in localAssignments)
-        {
-            var name = assignment.OriginalTag;
-            if (string.IsNullOrWhiteSpace(name))
-            {
-                var tag = await _tagRepository.GetByIdAsync(assignment.TagId, cancellationToken);
-                name = tag?.FullName ?? assignment.TagId.ToString("N");
-            }
-            names.Add(name);
-            renderItems.Add((assignment.TagId, name));
-        }
 
-        if (cancellationToken.IsCancellationRequested ||
-            !string.Equals(_selectedTagPath, item.FullPath, StringComparison.OrdinalIgnoreCase))
-            return;
 
-        var recordIndex = FindImageRecordIndex(item.FullPath);
-        if (recordIndex >= 0)
-            _allImagesRecords[recordIndex] = _allImagesRecords[recordIndex] with
-            {
-                LocalTags = names,
-                ProviderTags = providerNames,
-                TagMetadataLoaded = true
-            };
-        var visibleRecordIndex = FindVisibleImageRecordIndex(item.FullPath);
-        if (visibleRecordIndex >= 0 && recordIndex >= 0)
-            _imagesRecords[visibleRecordIndex] = _allImagesRecords[recordIndex];
-
-        RenderProviderTags(providerNames);
-        _view.LocalTagsPanel.Children.Clear();
-        if (renderItems.Count == 0)
-        {
-            _view.LocalTagsPanel.Children.Add(new TextBlock
-            {
-                Text = "No local tags yet.",
-                FontSize = 9,
-                Foreground = new SolidColorBrush(Color.Parse("#AAB0BC"))
-            });
-        }
-        else
-        {
-            foreach (var tag in renderItems)
-            {
-                var chip = new Button
-                {
-                    Content = $"{tag.Name}  ×",
-                    Padding = new Thickness(7, 3),
-                    Margin = new Thickness(2),
-                    MinHeight = 24,
-                    FontSize = 9,
-                    Background = new SolidColorBrush(Color.Parse("#244A38")),
-                    Foreground = new SolidColorBrush(Color.Parse("#A7E3BC")),
-                    BorderThickness = new Thickness(0),
-                    CornerRadius = new CornerRadius(5)
-                };
-                ToolTip.SetTip(chip, $"Remove local tag '{tag.Name}'");
-                chip.Click += async (_, _) => await RemoveLocalTagAsync(item, assetId, tag.Id);
-                _view.LocalTagsPanel.Children.Add(chip);
-            }
-        }
-
-        SetLocalTagEditorEnabled(true);
-        if (LocalSearchCanMatchTags())
-            await ApplyLocalLibrarySearchFilterAsync();
-    }
-
-    private void RenderProviderTags(IReadOnlyList<string> providerTags)
-    {
-        _view.ProviderTagsPanel.Children.Clear();
-        if (providerTags.Count == 0)
-        {
-            _view.ProviderTagsPanel.Children.Add(new TextBlock
-            {
-                Text = "No imported source tags.",
-                FontSize = 9,
-                Foreground = new SolidColorBrush(Color.Parse("#AAB0BC"))
-            });
-            return;
-        }
-
-        foreach (var tag in providerTags)
-        {
-            var chip = new Border
-            {
-                Background = new SolidColorBrush(Color.Parse("#28394D")),
-                CornerRadius = new CornerRadius(5),
-                Padding = new Thickness(7, 3),
-                Margin = new Thickness(2),
-                Child = new TextBlock
-                {
-                    Text = tag,
-                    FontSize = 9,
-                    Foreground = new SolidColorBrush(Color.Parse("#B7D4F5"))
-                }
-            };
-            ToolTip.SetTip(chip, "Imported from a gallery source · read-only");
-            _view.ProviderTagsPanel.Children.Add(chip);
-        }
-    }
-
-    private async Task AddLocalTagAsync(string? rawTag)
-    {
-        if (!_selectedTagAssetId.HasValue || _selectedTagPath is null)
-        {
-            _view.StatusLabel.Text = "Select an image to edit its local tags";
-            return;
-        }
-
-        var (tagNamespace, name) = SplitLocalTag(rawTag);
-        if (name.Length == 0)
-            return;
-
-        var path = _selectedTagPath;
-        var assetId = _selectedTagAssetId.Value;
-        var item = _imagesRecords.FirstOrDefault(image =>
-            string.Equals(image.FullPath, path, StringComparison.OrdinalIgnoreCase));
-        if (item is null)
-            return;
-
-        try
-        {
-            var tag = await _tagRepository.GetOrCreateAsync(tagNamespace, name);
-            await _tagRepository.AssignAsync(
-            [
-                new MediaTagAssignment(
-                    assetId,
-                    tag.Id,
-                    TagOrigin.Local,
-                    null,
-                    tag.FullName,
-                    null,
-                    DateTimeOffset.UtcNow)
-            ]);
-            _view.LocalTagInput.Text = string.Empty;
-            _view.LocalTagSuggestions.IsVisible = false;
-            await RefreshLocalTagsForImageAsync(item, assetId);
-        }
-        catch (Exception exception) when (exception is not OperationCanceledException)
-        {
-            _view.StatusLabel.Text = $"Could not assign local tag: {exception.Message}";
-        }
-    }
-
-    private async Task RemoveLocalTagAsync(ImageFileRecord item, Guid assetId, Guid tagId)
-    {
-        try
-        {
-            await _tagRepository.RemoveAsync(assetId, tagId, TagOrigin.Local);
-            await RefreshLocalTagsForImageAsync(item, assetId);
-        }
-        catch (Exception exception) when (exception is not OperationCanceledException)
-        {
-            _view.StatusLabel.Text = $"Could not remove local tag: {exception.Message}";
-        }
-    }
-
-    private async Task RefreshLocalTagSuggestionsAsync()
-    {
-        _tagSuggestionsCancellation?.Cancel();
-        _tagSuggestionsCancellation?.Dispose();
-        var prefix = _view.LocalTagInput.Text?.Trim() ?? string.Empty;
-        if (prefix.Length < 2 || !_selectedTagAssetId.HasValue)
-        {
-            _view.LocalTagSuggestions.IsVisible = false;
-            _view.LocalTagSuggestions.ItemsSource = null;
-            return;
-        }
-
-        var cancellation = new CancellationTokenSource();
-        _tagSuggestionsCancellation = cancellation;
-        var token = cancellation.Token;
-        try
-        {
-            await Task.Delay(250, token);
-            var tags = await _tagRepository.SearchAsync(prefix, 30, token);
-            if (token.IsCancellationRequested ||
-                !string.Equals(_view.LocalTagInput.Text?.Trim(), prefix, StringComparison.Ordinal))
-                return;
-
-            _view.LocalTagSuggestions.ItemsSource = tags.Select(tag => tag.FullName).ToArray();
-            _view.LocalTagSuggestions.IsVisible = tags.Count > 0;
-        }
-        catch (OperationCanceledException) when (token.IsCancellationRequested)
-        {
-        }
-        catch
-        {
-            if (!token.IsCancellationRequested)
-                _view.LocalTagSuggestions.IsVisible = false;
-        }
-        finally
-        {
-            if (ReferenceEquals(_tagSuggestionsCancellation, cancellation))
-                _tagSuggestionsCancellation = null;
-            cancellation.Dispose();
-        }
-    }
-
-    private async Task AddTagFilterAsync(string? rawTag, bool include)
-    {
-        var (tagNamespace, name) = SplitLocalTag(rawTag);
-        if (name.Length == 0)
-            return;
-
-        try
-        {
-            var tag = await _tagRepository.GetOrCreateAsync(tagNamespace, name);
-            var target = include ? _includedTagFilters : _excludedTagFilters;
-            var opposite = include ? _excludedTagFilters : _includedTagFilters;
-            if (!target.Contains(tag.FullName, StringComparer.OrdinalIgnoreCase))
-                target.Add(tag.FullName);
-            opposite.RemoveAll(value =>
-                string.Equals(value, tag.FullName, StringComparison.OrdinalIgnoreCase));
-
-            var input = include ? _view.IncludeTagInput : _view.ExcludeTagInput;
-            var suggestions = include ? _view.IncludeTagSuggestions : _view.ExcludeTagSuggestions;
-            input.Text = string.Empty;
-            suggestions.ItemsSource = null;
-            suggestions.IsVisible = false;
-            RenderTagFilterChips();
-            await ApplyLocalLibrarySearchFilterAsync();
-        }
-        catch (Exception exception) when (exception is not OperationCanceledException)
-        {
-            _view.StatusLabel.Text = $"Could not add tag filter: {exception.Message}";
-        }
-    }
-
-    private void RemoveTagFilter(string tag, bool include)
-    {
-        var target = include ? _includedTagFilters : _excludedTagFilters;
-        target.RemoveAll(value => string.Equals(value, tag, StringComparison.OrdinalIgnoreCase));
-        RenderTagFilterChips();
-        _ = ApplyLocalLibrarySearchFilterAsync();
-    }
-
-    private void RenderTagFilterChips()
-    {
-        _view.IncludedTagChips.Children.Clear();
-        _view.ExcludedTagChips.Children.Clear();
-        RenderTagFilterChipList(_includedTagFilters, include: true);
-        RenderTagFilterChipList(_excludedTagFilters, include: false);
-    }
-
-    private void RenderTagFilterChipList(IReadOnlyList<string> tags, bool include)
-    {
-        var panel = include ? _view.IncludedTagChips : _view.ExcludedTagChips;
-        foreach (var tag in tags)
-        {
-            var chip = new Button
-            {
-                Content = $"{tag}  ×",
-                Padding = new Thickness(6, 2),
-                Margin = new Thickness(2),
-                MinHeight = 22,
-                FontSize = 9,
-                Background = new SolidColorBrush(Color.Parse(include ? "#244A38" : "#4A292B")),
-                Foreground = new SolidColorBrush(Color.Parse(include ? "#A7E3BC" : "#F0B0B2")),
-                BorderThickness = new Thickness(0),
-                CornerRadius = new CornerRadius(5)
-            };
-            ToolTip.SetTip(chip, include
-                ? $"Require tag '{tag}' on every result"
-                : $"Exclude every result with tag '{tag}'");
-            chip.Click += (_, _) => RemoveTagFilter(tag, include);
-            panel.Children.Add(chip);
-        }
-    }
-
-    private async Task RefreshTagFilterSuggestionsAsync(bool include)
-    {
-        var input = include ? _view.IncludeTagInput : _view.ExcludeTagInput;
-        var list = include ? _view.IncludeTagSuggestions : _view.ExcludeTagSuggestions;
-        var selected = include ? _includedTagFilters : _excludedTagFilters;
-        var previous = include ? _includeTagSuggestionsCancellation : _excludeTagSuggestionsCancellation;
-        previous?.Cancel();
-        previous?.Dispose();
-
-        var prefix = input.Text?.Trim() ?? string.Empty;
-        if (prefix.Length < 2)
-        {
-            list.ItemsSource = null;
-            list.IsVisible = false;
-            if (include) _includeTagSuggestionsCancellation = null;
-            else _excludeTagSuggestionsCancellation = null;
-            return;
-        }
-
-        var cancellation = new CancellationTokenSource();
-        if (include) _includeTagSuggestionsCancellation = cancellation;
-        else _excludeTagSuggestionsCancellation = cancellation;
-        var token = cancellation.Token;
-        try
-        {
-            await Task.Delay(220, token);
-            var tags = await _tagRepository.SearchAsync(prefix, 30, token);
-            if (token.IsCancellationRequested ||
-                !string.Equals(input.Text?.Trim(), prefix, StringComparison.Ordinal))
-                return;
-
-            var suggestions = tags
-                .Select(tag => tag.FullName)
-                .Where(tag => !selected.Contains(tag, StringComparer.OrdinalIgnoreCase))
-                .ToArray();
-            list.ItemsSource = suggestions;
-            list.IsVisible = suggestions.Length > 0;
-        }
-        catch (OperationCanceledException) when (token.IsCancellationRequested)
-        {
-        }
-        catch
-        {
-            if (!token.IsCancellationRequested)
-            {
-                list.ItemsSource = null;
-                list.IsVisible = false;
-            }
-        }
-        finally
-        {
-            if (include && ReferenceEquals(_includeTagSuggestionsCancellation, cancellation))
-                _includeTagSuggestionsCancellation = null;
-            if (!include && ReferenceEquals(_excludeTagSuggestionsCancellation, cancellation))
-                _excludeTagSuggestionsCancellation = null;
-            cancellation.Dispose();
-        }
-    }
-
-    private void SetLocalTagEditorEnabled(bool enabled)
-    {
-        _view.LocalTagInput.IsEnabled = enabled;
-        _view.AddLocalTagButton.IsEnabled = enabled;
-        if (!enabled)
-        {
-            _view.LocalTagInput.Text = string.Empty;
-            _view.LocalTagSuggestions.ItemsSource = null;
-            _view.LocalTagSuggestions.IsVisible = false;
-        }
-    }
 
     private int FindImageRecordIndex(string fullPath)
     {
@@ -1286,17 +762,6 @@ internal sealed class LocalLibraryController : IDisposable
         return -1;
     }
 
-    private static (string Namespace, string Name) SplitLocalTag(string? rawTag)
-    {
-        if (string.IsNullOrWhiteSpace(rawTag))
-            return (string.Empty, string.Empty);
-
-        var value = rawTag.Trim();
-        var separator = value.IndexOf(':');
-        if (separator > 0 && separator < value.Length - 1)
-            return (value[..separator].Trim(), value[(separator + 1)..].Trim().Replace(' ', '_'));
-        return (string.Empty, value.Replace(' ', '_'));
-    }
 
     private ImageAsset CreateAsset(ImageFileRecord item) =>
         new(item.FullPath, _activeSourceId ?? "local-folder:unknown", item.FileName,
@@ -1334,17 +799,7 @@ internal sealed class LocalLibraryController : IDisposable
 
     private void ClearPreview()
     {
-        _tagEditorCancellation?.Cancel();
-        _tagEditorCancellation?.Dispose();
-        _tagEditorCancellation = null;
-        _tagSuggestionsCancellation?.Cancel();
-        _tagSuggestionsCancellation?.Dispose();
-        _tagSuggestionsCancellation = null;
-        _selectedTagAssetId = null;
-        _selectedTagPath = null;
-        _view.ProviderTagsPanel.Children.Clear();
-        _view.LocalTagsPanel.Children.Clear();
-        SetLocalTagEditorEnabled(false);
+        _tags.ClearSelection();
         _view.PreviewImage.Source = null;
         _bitmap?.Dispose();
         _bitmap = null;
@@ -1402,14 +857,7 @@ internal sealed class LocalLibraryController : IDisposable
         _localSearchCancellation?.Dispose();
         _previewCancellation?.Cancel();
         _previewCancellation?.Dispose();
-        _tagEditorCancellation?.Cancel();
-        _tagEditorCancellation?.Dispose();
-        _tagSuggestionsCancellation?.Cancel();
-        _tagSuggestionsCancellation?.Dispose();
-        _includeTagSuggestionsCancellation?.Cancel();
-        _includeTagSuggestionsCancellation?.Dispose();
-        _excludeTagSuggestionsCancellation?.Cancel();
-        _excludeTagSuggestionsCancellation?.Dispose();
+        _tags.Dispose();
         _bitmap?.Dispose();
     }
 }
