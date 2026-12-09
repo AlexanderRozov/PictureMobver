@@ -1,1 +1,28 @@
-<Application xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" x:Class="PictureMobver.App.UI.App" RequestedThemeVariant="Dark"><Application.Styles><FluentTheme/></Application.Styles></Application>
+<Application xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" x:Class="PictureMobver.App.UI.App" RequestedThemeVariant="Dark">
+  <Application.Resources>
+    <SolidColorBrush x:Key="AppBackgroundBrush" Color="#15171B"/>
+    <SolidColorBrush x:Key="SurfaceBrush" Color="#1C1F25"/>
+    <SolidColorBrush x:Key="ElevatedSurfaceBrush" Color="#202329"/>
+    <SolidColorBrush x:Key="PreviewSurfaceBrush" Color="#0D0F12"/>
+    <SolidColorBrush x:Key="PrimaryTextBrush" Color="#E8EAF0"/>
+    <SolidColorBrush x:Key="SecondaryTextBrush" Color="#AAB0BC"/>
+    <SolidColorBrush x:Key="MutedTextBrush" Color="#9299A6"/>
+    <SolidColorBrush x:Key="SubtleTextBrush" Color="#727B8A"/>
+    <SolidColorBrush x:Key="BorderBrush" Color="#303640"/>
+    <SolidColorBrush x:Key="ErrorBrush" Color="#E05252"/>
+    <SolidColorBrush x:Key="WarningBrush" Color="#F0A35A"/>
+    <SolidColorBrush x:Key="SuccessBrush" Color="#55B879"/>
+    <SolidColorBrush x:Key="ErrorTextBrush" Color="#F0A0A0"/>
+    <SolidColorBrush x:Key="SuccessSurfaceBrush" Color="#244A38"/>
+    <SolidColorBrush x:Key="SuccessTextBrush" Color="#A7E3BC"/>
+    <SolidColorBrush x:Key="CheckboxOverlayBrush" Color="#D91C1F25"/>
+    <SolidColorBrush x:Key="AccentBrush" Color="#6D9EFF"/>
+  </Application.Resources>
+  <Application.Styles>
+    <FluentTheme/>
+    <Style Selector="Button.accent">
+      <Setter Property="Background" Value="{DynamicResource AccentBrush}"/>
+      <Setter Property="Foreground" Value="#FFFFFF"/>
+    </Style>
+  </Application.Styles>
+</Application>

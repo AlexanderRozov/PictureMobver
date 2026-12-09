@@ -6,22 +6,25 @@ namespace PictureMobver.App.Features.Retouch.Views;
 
 public sealed partial class RetouchWindow : Window
 {
-    private readonly string _sourcePath;
     private readonly OpenCvInpaintingEngine _engine = new();
+    private string? _sourcePath;
     private string? _previewPath;
 
-    public RetouchWindow(string imagePath)
+    // Avalonia's runtime XAML loader requires a public parameterless constructor.
+    public RetouchWindow()
     {
         InitializeComponent();
+        ConfigureControls();
+    }
 
-        if (!File.Exists(imagePath))
-            throw new FileNotFoundException("The image selected for retouching no longer exists.", imagePath);
+    public RetouchWindow(string imagePath)
+        : this()
+    {
+        LoadImage(imagePath);
+    }
 
-        _sourcePath = Path.GetFullPath(imagePath);
-        ImageCanvas.LoadImage(_sourcePath);
-        FileNameLabel.Text = Path.GetFileName(_sourcePath);
-        ToolTip.SetTip(FileNameLabel, _sourcePath);
-
+    private void ConfigureControls()
+    {
         ImageCanvas.MaskChanged += (_, _) => OnMaskChanged();
 
         BrushSizeSlider.PropertyChanged += (_, args) =>
@@ -62,10 +65,44 @@ public sealed partial class RetouchWindow : Window
         CloseButton.Click += (_, _) => Close();
 
         UpdateMaskStatus();
+        SetImageActionsEnabled(false);
+        ProcessingStatusLabel.Text = "No image loaded.";
+    }
+
+    private void LoadImage(string imagePath)
+    {
+        if (string.IsNullOrWhiteSpace(imagePath))
+            throw new ArgumentException("An image path is required.", nameof(imagePath));
+
+        if (!File.Exists(imagePath))
+            throw new FileNotFoundException("The image selected for retouching no longer exists.", imagePath);
+
+        _sourcePath = Path.GetFullPath(imagePath);
+        ImageCanvas.LoadImage(_sourcePath);
+        FileNameLabel.Text = Path.GetFileName(_sourcePath);
+        ToolTip.SetTip(FileNameLabel, _sourcePath);
+        ProcessingStatusLabel.Text = "Ready. Paint a mask to begin.";
+        SetImageActionsEnabled(true);
+    }
+
+    private void SetImageActionsEnabled(bool enabled)
+    {
+        BrushSizeSlider.IsEnabled = enabled;
+        UndoButton.IsEnabled = enabled;
+        ClearMaskButton.IsEnabled = enabled;
+        MethodComboBox.IsEnabled = enabled;
+        RadiusSlider.IsEnabled = enabled;
+        ProcessButton.IsEnabled = enabled;
     }
 
     private async Task ProcessMaskAsync()
     {
+        if (string.IsNullOrWhiteSpace(_sourcePath))
+        {
+            ProcessingStatusLabel.Text = "No image loaded.";
+            return;
+        }
+
         var strokes = ImageCanvas.GetRetouchStrokes();
         if (strokes.Count == 0)
         {
@@ -123,7 +160,9 @@ public sealed partial class RetouchWindow : Window
 
     private void SaveResultCopy()
     {
-        if (string.IsNullOrWhiteSpace(_previewPath) || !File.Exists(_previewPath))
+        if (string.IsNullOrWhiteSpace(_sourcePath) ||
+            string.IsNullOrWhiteSpace(_previewPath) ||
+            !File.Exists(_previewPath))
         {
             ProcessingStatusLabel.Text = "There is no processed result to save.";
             return;

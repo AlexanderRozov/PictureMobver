@@ -5,45 +5,51 @@ using PictureMobver.Core.Abstractions;
 using PictureMobver.Core.Models;
 using PictureMobver.Infrastructure.Gallery;
 
-namespace PictureMobver.App;
+namespace PictureMobver.App.Features.Gallery;
 
-public sealed partial class MainWindow
+internal sealed partial class GalleryController
 {
     private Task<GallerySearchPage> SearchGalleryPageWithRetriesAsync(
         IGallerySourceProvider provider,
         GallerySearchRequest request,
         CancellationToken cancellationToken = default) =>
-        _desktopComposition.SearchGalleryPage.ExecuteAsync(
-            provider.SourceId, request, cancellationToken);
+        _composition.SearchGalleryPage.ExecuteAsync(provider.SourceId, request, cancellationToken);
 
     private async Task EnqueueGalleryResultsAsync()
     {
-        if (_gallerySearchInProgress) { GalleryStatusLabel.Text = "Wait until the gallery finishes loading before building the download list"; return; }
+        if (_gallerySearchInProgress)
+        {
+            _view.GalleryStatusLabel.Text = "Wait until the gallery finishes loading before building the download list";
+            return;
+        }
         await _galleryQueueInitialization;
-        if (!await EnsureGalleryDestinationAsync()) return;
+        if (!await EnsureGalleryDestinationAsync())
+            return;
         await EnsureLocalGalleryFileIndexAsync(forceRefresh: true, reloadThumbnails: true);
 
         var providers = GetSelectedGalleryProviders();
         if (providers.Count == 0)
         {
-            GalleryStatusLabel.Text = "Select at least one gallery source";
+            _view.GalleryStatusLabel.Text = "Select at least one gallery source";
             return;
         }
 
-        if (!int.TryParse(GalleryDownloadStartPageInput.Text, out var startPage) || startPage < 1 || startPage > 100_000)
+        if (!int.TryParse(_view.GalleryDownloadStartPageInput.Text, out var startPage) ||
+            startPage < 1 || startPage > 100_000)
         {
-            GalleryStatusLabel.Text = "Start page must be between 1 and 100000";
+            _view.GalleryStatusLabel.Text = "Start page must be between 1 and 100000";
             return;
         }
-        if (!int.TryParse(GalleryDownloadImageLimitInput.Text, out var imageLimit) || imageLimit < 0 || imageLimit > 1_000_000)
+        if (!int.TryParse(_view.GalleryDownloadImageLimitInput.Text, out var imageLimit) ||
+            imageLimit < 0 || imageLimit > 1_000_000)
         {
-            GalleryStatusLabel.Text = "Image limit must be between 0 and 1000000 (0 means all)";
+            _view.GalleryStatusLabel.Text = "Image limit must be between 0 and 1000000 (0 means all)";
             return;
         }
-        if (!int.TryParse(GalleryDownloadPageLimitInput.Text, out var requestedPageLimit) ||
+        if (!int.TryParse(_view.GalleryDownloadPageLimitInput.Text, out var requestedPageLimit) ||
             requestedPageLimit < 0 || requestedPageLimit > 100_000)
         {
-            GalleryStatusLabel.Text = "Page limit must be between 0 and 100000 (0 = automatic, up to 2500 pages)";
+            _view.GalleryStatusLabel.Text = "Page limit must be between 0 and 100000 (0 = automatic, up to 2500 pages)";
             return;
         }
 
@@ -56,7 +62,7 @@ public sealed partial class MainWindow
         var scanComplete = true;
         var scanWarnings = new List<string>();
 
-        GalleryDownloadAllButton.IsEnabled = false;
+        _view.GalleryDownloadAllButton.IsEnabled = false;
         try
         {
             foreach (var provider in providers)
@@ -67,12 +73,13 @@ public sealed partial class MainWindow
                      firstPageNumber < startPage + maxPages && !stopSource;
                      firstPageNumber += GallerySearchPageConcurrency)
                 {
-                    if (imageLimit > 0 && allPosts.Count >= imageLimit) break;
+                    if (imageLimit > 0 && allPosts.Count >= imageLimit)
+                        break;
 
                     var pageNumbers = Enumerable.Range(firstPageNumber, GallerySearchPageConcurrency)
                         .Where(pageNumber => pageNumber < startPage + maxPages)
                         .ToArray();
-                    GalleryStatusLabel.Text =
+                    _view.GalleryStatusLabel.Text =
                         $"Building list · {provider.DisplayName} · pages {pageNumbers[0]}–{pageNumbers[^1]} · " +
                         $"{allPosts.Count:N0}/{(imageLimit == 0 ? "all" : imageLimit.ToString("N0"))} collected…";
 
@@ -98,7 +105,8 @@ public sealed partial class MainWindow
                         {
                             if (seen.Add((post.SourceId, post.Id)))
                                 allPosts.Add(post);
-                            if (imageLimit > 0 && allPosts.Count >= imageLimit) break;
+                            if (imageLimit > 0 && allPosts.Count >= imageLimit)
+                                break;
                         }
 
                         if ((imageLimit > 0 && allPosts.Count >= imageLimit) ||
@@ -127,7 +135,8 @@ public sealed partial class MainWindow
             var alreadyQueuedKeys = _galleryQueueViewModel.Items
                 .Select(item => (item.SourceId, item.PostId))
                 .ToHashSet();
-            var alreadyQueued = allPosts.Count(post => alreadyQueuedKeys.Contains((post.SourceId, post.Id)));
+            var alreadyQueued = allPosts.Count(post =>
+                alreadyQueuedKeys.Contains((post.SourceId, post.Id)));
             var localCount = allPosts.Count(post =>
                 !alreadyQueuedKeys.Contains((post.SourceId, post.Id)) &&
                 _localGalleryFileIndex.TryGet(post.SourceId, post.Id, out _));
@@ -138,11 +147,12 @@ public sealed partial class MainWindow
                 .Select(group => $"{group.Key}: {group.Count():N0} unique")
                 .ToArray();
             var confirmation = await ShowGalleryQueueConfirmationAsync(
-                allPosts.Count, alreadyQueued, localCount, newCandidates, sourceBreakdown, startPage, maxPages,
-                requestedPageLimit > 0, scanComplete, scanWarnings);
+                allPosts.Count, alreadyQueued, localCount, newCandidates, sourceBreakdown,
+                startPage, maxPages, requestedPageLimit > 0, scanComplete, scanWarnings);
             if (!confirmation)
             {
-                GalleryStatusLabel.Text = $"List preview cancelled · {allPosts.Count:N0} collected · queue unchanged";
+                _view.GalleryStatusLabel.Text =
+                    $"List preview cancelled · {allPosts.Count:N0} collected · queue unchanged";
                 return;
             }
 
@@ -153,32 +163,34 @@ public sealed partial class MainWindow
             var added = 0;
             if (missingPosts.Length > 0)
             {
-                var enqueueResult = await _galleryQueueViewModel.EnqueueResultAsync(missingPosts, _galleryDestination!);
+                var enqueueResult = await _galleryQueueViewModel.EnqueueResultAsync(
+                    missingPosts, _galleryDestination!);
                 if (enqueueResult.IsFailure)
                 {
-                    GalleryStatusLabel.Text = $"Queue storage failed · {enqueueResult.Error!.Message}";
+                    _view.GalleryStatusLabel.Text =
+                        $"Queue storage failed · {enqueueResult.Error!.Message}";
                     return;
                 }
-
                 added = enqueueResult.Value;
             }
             RefreshGalleryQueueView();
-            GalleryStatusLabel.Text = scanWarnings.Count > 0
+            _view.GalleryStatusLabel.Text = scanWarnings.Count > 0
                 ? $"Partial list added · {allPosts.Count:N0} unique · {localCount:N0} already local · {added:N0} queued · stopped at source page errors"
                 : scanComplete
                     ? $"List added · {allPosts.Count:N0} unique · {localCount:N0} already local · {ignoredByExtension:N0} ignored by extension · {alreadyQueued:N0} already queued · {added:N0} new · downloads not started"
                     : requestedPageLimit > 0
                         ? $"Limited list added · {allPosts.Count:N0} unique · {localCount:N0} already local · {added:N0} queued · stopped at {maxPages:N0} pages per source"
                         : $"Partial list added · {allPosts.Count:N0} unique · {localCount:N0} already local · {added:N0} queued · safety limit reached";
-            MainTabs.SelectedIndex = 2;
+            _view.MainTabs.SelectedIndex = 2;
         }
         catch (Exception ex)
         {
-            GalleryStatusLabel.Text = $"List building failed · {allPosts.Count:N0} collected but not queued: {ex.Message}";
+            _view.GalleryStatusLabel.Text =
+                $"List building failed · {allPosts.Count:N0} collected but not queued: {ex.Message}";
         }
         finally
         {
-            GalleryDownloadAllButton.IsEnabled = true;
+            _view.GalleryDownloadAllButton.IsEnabled = true;
         }
     }
 
@@ -218,7 +230,8 @@ public sealed partial class MainWindow
         });
         content.Children.Add(new TextBlock
         {
-            Text = $"Start page: {startPage:N0}\nPage depth per source: {(userSelectedPageLimit ? maxPagesPerSource.ToString("N0") : "until end / safety cap")}\nUnique posts collected: {uniqueCount:N0}\nAlready present in queue: {alreadyQueued:N0}\nAlready available locally: {alreadyLocal:N0}\nNew queue candidates: {newCandidates:N0}",
+            Text =
+                $"Start page: {startPage:N0}\nPage depth per source: {(userSelectedPageLimit ? maxPagesPerSource.ToString("N0") : "until end / safety cap")}\nUnique posts collected: {uniqueCount:N0}\nAlready present in queue: {alreadyQueued:N0}\nAlready available locally: {alreadyLocal:N0}\nNew queue candidates: {newCandidates:N0}",
             FontSize = 13,
             TextWrapping = TextWrapping.Wrap
         });
@@ -234,7 +247,8 @@ public sealed partial class MainWindow
         content.Children.Add(sourceList);
         content.Children.Add(new TextBlock
         {
-            Text = "SHA-256 content duplicates are checked when the file is downloaded. Posts already in the queue are counted above. No downloads will start automatically.",
+            Text =
+                "SHA-256 content duplicates are checked when the file is downloaded. Posts already in the queue are counted above. No downloads will start automatically.",
             FontSize = 11,
             Foreground = new SolidColorBrush(Color.Parse("#9299A6")),
             TextWrapping = TextWrapping.Wrap
@@ -278,13 +292,14 @@ public sealed partial class MainWindow
         buttons.Children.Add(confirm);
         content.Children.Add(buttons);
         dialog.Content = new ScrollViewer { Content = content };
-        return await dialog.ShowDialog<bool>(this);
+        return await dialog.ShowDialog<bool>(_owner);
     }
 
     private async Task ChangeGalleryQueueOrderAsync()
     {
-        if (_isApplyingQueueOrder) return;
-        var order = GalleryQueueOrderComboBox.SelectedIndex switch
+        if (_isApplyingQueueOrder)
+            return;
+        var order = _view.GalleryQueueOrderComboBox.SelectedIndex switch
         {
             1 => GalleryDownloadOrder.NewestFirst,
             2 => GalleryDownloadOrder.PostIdAscending,
@@ -295,48 +310,54 @@ public sealed partial class MainWindow
         var orderResult = await _galleryQueueViewModel.SetOrderAsync(order);
         if (orderResult.IsFailure)
         {
-            GalleryStatusLabel.Text = $"Queue order could not be saved · {orderResult.Error!.Message}";
+            _view.GalleryStatusLabel.Text =
+                $"Queue order could not be saved · {orderResult.Error!.Message}";
             return;
         }
 
-        var label = GalleryQueueOrderComboBox.SelectedIndex switch
+        var label = _view.GalleryQueueOrderComboBox.SelectedIndex switch
         {
             1 => "newest first · from end",
             2 => "post ID ascending",
             3 => "post ID descending",
             _ => "oldest first"
         };
-        GalleryQueueFooterLabel.Text = $"Queue order saved · {label}";
+        _view.GalleryQueueFooterLabel.Text = $"Queue order saved · {label}";
     }
 
     private async Task ResumeGalleryDownloadsAsync()
     {
         if (_downloadAllRunning)
         {
-            GalleryStatusLabel.Text = "Pause Download all before starting the persistent queue";
+            _view.GalleryStatusLabel.Text = "Pause Download all before starting the persistent queue";
             return;
         }
-        if (_gallerySearchInProgress) { GalleryStatusLabel.Text = "Wait until the gallery finishes loading before starting downloads"; return; }
+        if (_gallerySearchInProgress)
+        {
+            _view.GalleryStatusLabel.Text = "Wait until the gallery finishes loading before starting downloads";
+            return;
+        }
         await _galleryQueueInitialization;
-        if (_galleryDownloadRunning) return;
+        if (_galleryDownloadRunning)
+            return;
         _galleryDownloadCancellation?.Dispose();
         _galleryDownloadCancellation = new CancellationTokenSource();
         _galleryDownloadRunning = true;
         UpdateGalleryQueueControlState();
-        GalleryStatusLabel.Text = "Downloading queued posts…";
+        _view.GalleryStatusLabel.Text = "Downloading queued posts…";
         var queueCompletedAnyItem = false;
         try
         {
             var completedSinceQueueRefresh = 0;
             var progress = new Progress<GalleryDownloadProgress>(value =>
             {
-                GalleryQueueCurrentLabel.Text = value.SourceId is null
+                _view.GalleryQueueCurrentLabel.Text = value.SourceId is null
                     ? "Preparing download…"
                     : $"{value.SourceId} · post #{value.PostId}";
-                GalleryQueueSpeedLabel.Text = FormatTransferRate(value.BytesPerSecond);
+                _view.GalleryQueueSpeedLabel.Text = DisplayFormat.Rate(value.BytesPerSecond);
                 var total = value.TotalBytes.GetValueOrDefault();
-                GalleryQueueProgressBar.IsIndeterminate = total <= 0;
-                GalleryQueueProgressBar.Value = total > 0
+                _view.GalleryQueueProgressBar.IsIndeterminate = total <= 0;
+                _view.GalleryQueueProgressBar.Value = total > 0
                     ? Math.Clamp(value.BytesReceived * 100d / total, 0d, 100d)
                     : 0;
                 var concurrency = value.SourceId is null
@@ -345,9 +366,9 @@ public sealed partial class MainWindow
                 var concurrencyText = concurrency.Maximum > 0
                     ? $" · {concurrency.Active}/{concurrency.Current} active (max {concurrency.Maximum})"
                     : string.Empty;
-                GalleryQueueProgressDetailLabel.Text = (total > 0
-                    ? $"{FormatByteCount(value.BytesReceived)} / {FormatByteCount(total)}"
-                    : $"{FormatByteCount(value.BytesReceived)} downloaded") + concurrencyText;
+                _view.GalleryQueueProgressDetailLabel.Text = (total > 0
+                    ? $"{DisplayFormat.Bytes(value.BytesReceived)} / {DisplayFormat.Bytes(total)}"
+                    : $"{DisplayFormat.Bytes(value.BytesReceived)} downloaded") + concurrencyText;
                 if (value.IsCompleted)
                 {
                     queueCompletedAnyItem = true;
@@ -361,11 +382,18 @@ public sealed partial class MainWindow
 
             // Every provider has its own adaptive request budget, so independent queues can run together.
             await Task.WhenAll(_galleryProviders.Providers.Select(provider =>
-                _galleryQueueViewModel.ProcessPendingAsync(provider, _galleryDownloadCancellation.Token, progress)));
-            GalleryStatusLabel.Text = "Download queue completed";
+                _galleryQueueViewModel.ProcessPendingAsync(
+                    provider, _galleryDownloadCancellation.Token, progress)));
+            _view.GalleryStatusLabel.Text = "Download queue completed";
         }
-        catch (OperationCanceledException) { GalleryStatusLabel.Text = "Download queue paused"; }
-        catch (Exception ex) { GalleryStatusLabel.Text = $"Queue failed: {ex.Message}"; }
+        catch (OperationCanceledException)
+        {
+            _view.GalleryStatusLabel.Text = "Download queue paused";
+        }
+        catch (Exception ex)
+        {
+            _view.GalleryStatusLabel.Text = $"Queue failed: {ex.Message}";
+        }
         finally
         {
             _galleryDownloadRunning = false;
@@ -380,23 +408,30 @@ public sealed partial class MainWindow
     private void PauseGalleryDownloads()
     {
         _galleryDownloadCancellation?.Cancel();
-        GalleryStatusLabel.Text = "Pausing download queue…";
+        _view.GalleryStatusLabel.Text = "Pausing download queue…";
     }
 
     private async Task RemoveSelectedGalleryQueueItemsAsync()
     {
         await _galleryQueueInitialization;
-        var selected = GalleryQueueList.SelectedItems?.OfType<GalleryDownloadQueueItem>().ToArray() ?? [];
-        if (selected.Length == 0) { GalleryStatusLabel.Text = "Select queue items to remove"; return; }
-        var removeResult = await _galleryQueueViewModel.RemoveAsync(selected.Select(x => (x.SourceId, x.PostId)));
+        var selected = _view.GalleryQueueList.SelectedItems?
+            .OfType<GalleryDownloadQueueItem>().ToArray() ?? [];
+        if (selected.Length == 0)
+        {
+            _view.GalleryStatusLabel.Text = "Select queue items to remove";
+            return;
+        }
+        var removeResult = await _galleryQueueViewModel.RemoveAsync(
+            selected.Select(x => (x.SourceId, x.PostId)));
         if (removeResult.IsFailure)
         {
-            GalleryStatusLabel.Text = $"Queue items could not be removed · {removeResult.Error!.Message}";
+            _view.GalleryStatusLabel.Text =
+                $"Queue items could not be removed · {removeResult.Error!.Message}";
             return;
         }
 
         RefreshGalleryQueueView();
-        GalleryStatusLabel.Text = $"Removed {removeResult.Value} queue item(s)";
+        _view.GalleryStatusLabel.Text = $"Removed {removeResult.Value} queue item(s)";
     }
 
     private async Task ClearCompletedGalleryQueueItemsAsync()
@@ -408,53 +443,60 @@ public sealed partial class MainWindow
         var removeResult = await _galleryQueueViewModel.RemoveAsync(completed);
         if (removeResult.IsFailure)
         {
-            GalleryStatusLabel.Text = $"Completed queue items could not be removed · {removeResult.Error!.Message}";
+            _view.GalleryStatusLabel.Text =
+                $"Completed queue items could not be removed · {removeResult.Error!.Message}";
             return;
         }
 
         RefreshGalleryQueueView();
-        GalleryStatusLabel.Text = $"Removed {removeResult.Value} completed item(s)";
+        _view.GalleryStatusLabel.Text = $"Removed {removeResult.Value} completed item(s)";
     }
 
     private async Task ClearAllGalleryQueueItemsAsync()
     {
         await _galleryQueueInitialization;
         _galleryDownloadCancellation?.Cancel();
-        while (_galleryDownloadRunning) await Task.Delay(50);
+        while (_galleryDownloadRunning)
+            await Task.Delay(50);
         var clearResult = await _galleryQueueViewModel.ClearAllAsync();
         if (clearResult.IsFailure)
         {
-            GalleryStatusLabel.Text = $"Queue could not be cleared · {clearResult.Error!.Message}";
+            _view.GalleryStatusLabel.Text = $"Queue could not be cleared · {clearResult.Error!.Message}";
             return;
         }
 
         RefreshGalleryQueueView();
-        GalleryStatusLabel.Text = $"Queue cleared · removed {clearResult.Value} item(s)";
-        GalleryQueueCurrentLabel.Text = "Waiting for downloads";
-        GalleryQueueSpeedLabel.Text = "0 B/s";
-        GalleryQueueProgressBar.Value = 0;
-        GalleryQueueProgressDetailLabel.Text = "No active file";
+        _view.GalleryStatusLabel.Text = $"Queue cleared · removed {clearResult.Value} item(s)";
+        _view.GalleryQueueCurrentLabel.Text = "Waiting for downloads";
+        _view.GalleryQueueSpeedLabel.Text = "0 B/s";
+        _view.GalleryQueueProgressBar.Value = 0;
+        _view.GalleryQueueProgressDetailLabel.Text = "No active file";
     }
 
     private async Task RetryFailedGalleryDownloadsAsync()
     {
         await _galleryQueueInitialization;
-        if (!await EnsureGalleryDestinationAsync()) return;
+        if (!await EnsureGalleryDestinationAsync())
+            return;
         var failed = _galleryQueueViewModel.Items
-            .Where(x => x.Status is global::PictureMobver.Infrastructure.Gallery.GalleryDownloadStatus.Failed
-                or global::PictureMobver.Infrastructure.Gallery.GalleryDownloadStatus.Unavailable)
+            .Where(x => x.Status is GalleryDownloadStatus.Failed or GalleryDownloadStatus.Unavailable)
             .Select(x => x.Post)
             .ToArray();
-        if (failed.Length == 0) { GalleryStatusLabel.Text = "No failed or unavailable downloads to retry"; return; }
+        if (failed.Length == 0)
+        {
+            _view.GalleryStatusLabel.Text = "No failed or unavailable downloads to retry";
+            return;
+        }
         var enqueueResult = await _galleryQueueViewModel.EnqueueResultAsync(failed, _galleryDestination!);
         if (enqueueResult.IsFailure)
         {
-            GalleryStatusLabel.Text = $"Failed items could not be requeued · {enqueueResult.Error!.Message}";
+            _view.GalleryStatusLabel.Text =
+                $"Failed items could not be requeued · {enqueueResult.Error!.Message}";
             return;
         }
 
         RefreshGalleryQueueView();
-        GalleryStatusLabel.Text = $"Retrying {enqueueResult.Value} failed / unavailable posts";
+        _view.GalleryStatusLabel.Text = $"Retrying {enqueueResult.Value} failed / unavailable posts";
         await ResumeGalleryDownloadsAsync();
     }
 
@@ -462,24 +504,16 @@ public sealed partial class MainWindow
     {
         _galleryQueueViewModel.Refresh();
         var items = _galleryQueueViewModel.Items;
-        GalleryQueueList.ItemsSource = items;
+        _view.GalleryQueueList.ItemsSource = items;
         var pending = _galleryQueueViewModel.PendingCount;
         var completed = _galleryQueueViewModel.CompletedCount;
         var failed = _galleryQueueViewModel.FailedCount;
         var unavailable = _galleryQueueViewModel.UnavailableCount;
-        GalleryQueueSummaryLabel.Text = $"{pending} pending · {completed} completed · {failed} failed · {unavailable} unavailable";
-        GalleryInlineQueueSummaryLabel.Text = $"{pending} pending · {completed} completed · {failed} failed · {unavailable} unavailable";
-        GalleryQueueFooterLabel.Text = $"{items.Count} total · {completed + failed + unavailable} processed · queue is saved automatically";
+        var summary = $"{pending} pending · {completed} completed · {failed} failed · {unavailable} unavailable";
+        _view.GalleryQueueSummaryLabel.Text = summary;
+        _view.GalleryInlineQueueSummaryLabel.Text = summary;
+        _view.GalleryQueueFooterLabel.Text =
+            $"{items.Count} total · {completed + failed + unavailable} processed · queue is saved automatically";
         UpdateGalleryQueueControlState();
     }
-
-    private IReadOnlyList<IGallerySourceProvider> GetSelectedGalleryProviders() =>
-        _galleryProviders.Providers
-            .Where(provider => _selectedGallerySourceIds.Contains(provider.SourceId))
-            .OrderBy(provider => provider.DisplayName, StringComparer.OrdinalIgnoreCase)
-            .ToArray();
-
-    private IGallerySourceProvider GetSelectedGalleryProvider() =>
-        GetSelectedGalleryProviders().FirstOrDefault()
-        ?? throw new InvalidOperationException("Select at least one gallery source.");
 }

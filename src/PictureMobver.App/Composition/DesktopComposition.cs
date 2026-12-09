@@ -2,6 +2,8 @@ using PictureMobver.Application.Sources;
 using PictureMobver.Application.Catalog;
 using PictureMobver.Infrastructure.Caching;
 using PictureMobver.Infrastructure.Duplicates;
+using PictureMobver.Infrastructure.Media;
+using PictureMobver.Infrastructure.Tags;
 using PictureMobver.Infrastructure.Gallery;
 using PictureMobver.Infrastructure.Imaging;
 using PictureMobver.Infrastructure.Downloads;
@@ -37,6 +39,10 @@ public sealed class DesktopComposition : IDisposable
         StreamImageCatalog catalog,
         IImagePreviewProvider previewProvider,
         SqliteDuplicateIndexRepository duplicateRepository,
+        SqliteMediaLibraryRepository mediaLibraryRepository,
+        MediaAssetRegistrar mediaAssetRegistrar,
+        SqliteTagRepository tagRepository,
+        SqliteMediaSearchRepository mediaSearchRepository,
         GalleryDownloadQueue galleryQueue,
         GalleryDownloadOutcomeJournal galleryOutcomeJournal,
         IMediaFileStore mediaFileStore,
@@ -50,11 +56,16 @@ public sealed class DesktopComposition : IDisposable
         FileSortService = fileSortService;
         ProviderSettingsStore = providerSettingsStore;
         SearchGalleryPage = new SearchGalleryPageUseCase(galleryProviders);
+        GallerySearch = new GallerySearchService(SearchGalleryPage);
         _ownedProviders = ownedProviders;
         SourceProvider = sourceProvider;
         Catalog = catalog;
         PreviewProvider = previewProvider;
         DuplicateRepository = duplicateRepository;
+        MediaLibraryRepository = mediaLibraryRepository;
+        MediaAssetRegistrar = mediaAssetRegistrar;
+        TagRepository = tagRepository;
+        MediaSearchRepository = mediaSearchRepository;
         GalleryQueue = galleryQueue;
         GalleryOutcomeJournal = galleryOutcomeJournal;
         MediaFileStore = mediaFileStore;
@@ -69,12 +80,17 @@ public sealed class DesktopComposition : IDisposable
     public IFileSortService FileSortService { get; }
     public GalleryProviderSettingsStore ProviderSettingsStore { get; }
     public SearchGalleryPageUseCase SearchGalleryPage { get; }
+    public GallerySearchService GallerySearch { get; }
 
     public ILogger<T> CreateLogger<T>() => PictureMobverLogging.CreateLogger<T>();
     public LocalFolderImageSourceProvider SourceProvider { get; }
     public StreamImageCatalog Catalog { get; }
     public IImagePreviewProvider PreviewProvider { get; }
     public SqliteDuplicateIndexRepository DuplicateRepository { get; }
+    public SqliteMediaLibraryRepository MediaLibraryRepository { get; }
+    public MediaAssetRegistrar MediaAssetRegistrar { get; }
+    public SqliteTagRepository TagRepository { get; }
+    public SqliteMediaSearchRepository MediaSearchRepository { get; }
     public GalleryDownloadQueue GalleryQueue { get; }
     public GalleryDownloadOutcomeJournal GalleryOutcomeJournal { get; }
     public IMediaFileStore MediaFileStore { get; }
@@ -130,6 +146,10 @@ public sealed class DesktopComposition : IDisposable
         var queue = new GalleryDownloadQueue();
         var outcomeJournal = new GalleryDownloadOutcomeJournal();
         var duplicateRepository = new SqliteDuplicateIndexRepository();
+        var mediaLibraryRepository = new SqliteMediaLibraryRepository();
+        var mediaAssetRegistrar = new MediaAssetRegistrar(mediaLibraryRepository);
+        var tagRepository = new SqliteTagRepository();
+        var mediaSearchRepository = new SqliteMediaSearchRepository();
         return new DesktopComposition(
             registry,
             rule34,
@@ -142,6 +162,10 @@ public sealed class DesktopComposition : IDisposable
             catalog,
             previewProvider,
             duplicateRepository,
+            mediaLibraryRepository,
+            mediaAssetRegistrar,
+            tagRepository,
+            mediaSearchRepository,
             queue,
             outcomeJournal,
             new AtomicMediaFileStore(),
