@@ -93,6 +93,8 @@ Do not make a universal image-processing abstraction with dozens of options. Pre
 - Added the Core `IMediaAssetRegistrar` port; Infrastructure's `MediaAssetRegistrar` implements it, and `DesktopComposition` exposes the port rather than the concrete adapter.
 - Wired the existing Application `AssignTagsUseCase`, `RemoveTagsUseCase` and `SearchTagsUseCase` into the Local Library tag presenter, and added the matching `GetOrCreateTagUseCase` for filter chips. The existing `ITagRepository` remains the read/query port for asset-tag hydration and display.
 - Kept asset identity freshness checks and UI projection in App. Do not create a second tag workflow; any further Application extraction should reuse these use cases and add only a cohesive query/use case that has a real consumer.
+- Started the Skia phase by adding `SkiaBitmapDecoder` in Infrastructure. Preview and gallery-thumbnail decoding now share target-size calculation, BGRA8888/premultiplied allocation, decode-result handling and `ImagePreview` buffer conversion. The preview provider retains its source-reopen fallback; the thumbnail renderer retains strict decode behavior.
+- Added a focused test covering bounded gallery preview decoding and conversion back into a composed tile. No EXIF policy, compressor behavior or full-resolution hasher path was changed in this slice.
 
 These are App-level presentation policies, not yet Application use cases. Keep them there until a second consumer justifies moving them inward.
 
