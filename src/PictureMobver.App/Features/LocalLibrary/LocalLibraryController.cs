@@ -15,6 +15,7 @@ using PictureMobver.Core.Models;
 using PictureMobver.Core.Media;
 using PictureMobver.Core.Tags;
 using PictureMobver.Infrastructure.Duplicates;
+using PictureMobver.Infrastructure.Media;
 using System.Collections.ObjectModel;
 using System.Runtime.InteropServices;
 
