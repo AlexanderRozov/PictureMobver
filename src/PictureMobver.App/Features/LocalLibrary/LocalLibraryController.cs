@@ -20,7 +20,6 @@ using PictureMobver.Infrastructure.Duplicates;
 using PictureMobver.Infrastructure.Media;
 using System.Collections.ObjectModel;
 using System.Runtime.InteropServices;
-using System.Text.RegularExpressions;
 
 namespace PictureMobver.App.Features.LocalLibrary;
 
@@ -649,100 +648,17 @@ internal sealed class LocalLibraryController : IDisposable
             hydratedByPath.TryGetValue(image.FullPath, out var updated) ? updated : image).ToArray();
     }
 
-    private bool LocalSearchCanMatchTags()
-    {
-        if (_includedTagFilters.Count > 0 || _excludedTagFilters.Count > 0)
-            return true;
+    private bool LocalSearchCanMatchTags() =>
+        LocalLibrarySearch.RequiresTagMetadata(
+            _view.SearchBox.Text?.Trim() ?? string.Empty,
+            _includedTagFilters.Count > 0 || _excludedTagFilters.Count > 0);
 
-        var query = _view.SearchBox.Text?.Trim() ?? string.Empty;
-        if (query.Length < 2)
-            return false;
-
-        var terms = Regex.Matches(query, "\"(?:\\\\.|[^\"\\\\])*\"|\\S+")
-            .Select(match => match.Value.Trim('"'))
-            .Where(term => term.Length > 0)
-            .Select(term => term.Length > 1 && term[0] == '-' ? term[1..] : term);
-
-        return terms.Any(term =>
-            !term.StartsWith("name:", StringComparison.OrdinalIgnoreCase) &&
-            !term.StartsWith("ext:", StringComparison.OrdinalIgnoreCase) &&
-            !term.StartsWith("re:", StringComparison.OrdinalIgnoreCase));
-    }
-
-    private bool MatchesLocalLibrarySearch(ImageFileRecord image, string query)
-    {
-        if (!LocalMediaTagFilter.Matches(
-                image.LocalTags,
-                image.ProviderTags,
-                _includedTagFilters,
-                _excludedTagFilters))
-            return false;
-
-        if (string.IsNullOrWhiteSpace(query))
-            return true;
-
-        var terms = Regex.Matches(query, "\"(?:\\\\.|[^\"\\\\])*\"|\\S+")
-            .Select(match => match.Value.Trim('"'))
-            .Where(term => term.Length > 0)
-            .ToArray();
-        foreach (var rawTerm in terms)
-        {
-            var negative = rawTerm.Length > 1 && rawTerm[0] == '-';
-            var term = negative ? rawTerm[1..] : rawTerm;
-            var matches = MatchesLocalLibraryTerm(image, term);
-            if (negative ? matches : !matches)
-                return false;
-        }
-
-        return true;
-    }
-
-    private static bool MatchesLocalLibraryTerm(ImageFileRecord image, string term)
-    {
-        if (term.StartsWith("re:", StringComparison.OrdinalIgnoreCase))
-        {
-            try
-            {
-                return Regex.IsMatch(
-                    image.FileName,
-                    term[3..],
-                    RegexOptions.IgnoreCase | RegexOptions.CultureInvariant,
-                    TimeSpan.FromMilliseconds(100));
-            }
-            catch (ArgumentException) { return false; }
-            catch (RegexMatchTimeoutException) { return false; }
-        }
-
-        if (term.StartsWith("ext:", StringComparison.OrdinalIgnoreCase))
-        {
-            var extension = term[4..].TrimStart('.', '*');
-            return extension.Length > 0 &&
-                   Path.GetExtension(image.FullPath).Equals("." + extension, StringComparison.OrdinalIgnoreCase);
-        }
-
-        if (term.StartsWith("name:", StringComparison.OrdinalIgnoreCase))
-            return image.FileName.Contains(term[5..], StringComparison.OrdinalIgnoreCase);
-
-        if (term.StartsWith("local:", StringComparison.OrdinalIgnoreCase))
-            return image.LocalTags.Any(tag => tag.Contains(term[6..], StringComparison.OrdinalIgnoreCase));
-
-        if (term.StartsWith("source:", StringComparison.OrdinalIgnoreCase))
-            return image.ProviderTags.Any(tag => tag.Contains(term[7..], StringComparison.OrdinalIgnoreCase));
-
-        if (term.StartsWith("tag:", StringComparison.OrdinalIgnoreCase))
-        {
-            var tag = term[4..];
-            return image.LocalTags.Any(value => value.Contains(tag, StringComparison.OrdinalIgnoreCase)) ||
-                   image.ProviderTags.Any(value => value.Contains(tag, StringComparison.OrdinalIgnoreCase));
-        }
-
-        var extensionTerm = term.TrimStart('.');
-        return image.FileName.Contains(term, StringComparison.OrdinalIgnoreCase) ||
-               (extensionTerm.Length > 0 &&
-                Path.GetExtension(image.FullPath).Contains(extensionTerm, StringComparison.OrdinalIgnoreCase)) ||
-               image.LocalTags.Any(tag => tag.Contains(term, StringComparison.OrdinalIgnoreCase)) ||
-               image.ProviderTags.Any(tag => tag.Contains(term, StringComparison.OrdinalIgnoreCase));
-    }
+    private bool MatchesLocalLibrarySearch(ImageFileRecord image, string query) =>
+        LocalLibrarySearch.Matches(
+            image,
+            query,
+            _includedTagFilters,
+            _excludedTagFilters);
 
     private int FindVisibleImageRecordIndex(string fullPath)
     {
