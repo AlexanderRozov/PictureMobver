@@ -1,5 +1,6 @@
 using System.Text.RegularExpressions;
 using PictureMobver.Core;
+using PictureMobver.Core.Models;
 using PictureMobver.Core.Tags;
 
 namespace PictureMobver.App.Features.LocalLibrary;
