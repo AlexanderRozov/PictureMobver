@@ -1,0 +1,596 @@
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Media.Imaging;
+using Avalonia.Platform;
+using Avalonia.Threading;
+using PictureMobver.App.Composition;
+using PictureMobver.App.Features.Duplicates;
+using PictureMobver.App.Features.Gallery;
+using PictureMobver.App.Features.Retouch.Views;
+using PictureMobver.Application.Catalog;
+using PictureMobver.Core;
+using PictureMobver.Core.Abstractions;
+using PictureMobver.Core.Duplicates;
+using PictureMobver.Core.Models;
+using PictureMobver.Infrastructure.Duplicates;
+using System.Collections.ObjectModel;
+using System.Runtime.InteropServices;
+
+namespace PictureMobver.App.Features.LocalLibrary;
+
+/// <summary>
+/// Presenter for the local image library: scanning, preview navigation, sorting/undo,
+/// retouch launch and duplicate highlighting. Contains no Avalonia window lifecycle code;
+/// the window only forwards events and supplies view elements.
+/// </summary>
+internal sealed class LocalLibraryController : IDisposable
+{
+    private const int ScanBatchSize = 128;
+
+    private readonly LocalLibraryView _view;
+    private readonly Window _owner;
+    private readonly Func<string, Task<string?>> _pickFolder;
+    private readonly StreamImageCatalog _catalog;
+    private readonly IImagePreviewProvider _previewProvider;
+    private readonly IFileSortService _sorter;
+    private readonly SqliteDuplicateIndexRepository _duplicateRepository;
+    private readonly IDuplicateScanner _duplicateScanner;
+
+    private readonly ObservableCollection<ImageFile> _images = [];
+    private readonly List<SortDestination> _destinations = [];
+    private readonly List<Button> _destinationButtons = [];
+    private readonly Stack<SortOperation> _undo = new();
+
+    private SortDestination? _activeDestination;
+    private WriteableBitmap? _bitmap;
+    private CancellationTokenSource? _scanCancellation;
+    private CancellationTokenSource? _previewCancellation;
+    private string? _source;
+    private string? _activeSourceId;
+    private int _index;
+    private bool _sortInProgress;
+
+    public LocalLibraryController(
+        LocalLibraryView view,
+        Window owner,
+        Func<string, Task<string?>> pickFolder,
+        StreamImageCatalog catalog,
+        IImagePreviewProvider previewProvider,
+        IFileSortService sorter,
+        SqliteDuplicateIndexRepository duplicateRepository,
+        IDuplicateScanner duplicateScanner)
+    {
+        _view = view ?? throw new ArgumentNullException(nameof(view));
+        _owner = owner ?? throw new ArgumentNullException(nameof(owner));
+        _pickFolder = pickFolder ?? throw new ArgumentNullException(nameof(pickFolder));
+        _catalog = catalog ?? throw new ArgumentNullException(nameof(catalog));
+        _previewProvider = previewProvider ?? throw new ArgumentNullException(nameof(previewProvider));
+        _sorter = sorter ?? throw new ArgumentNullException(nameof(sorter));
+        _duplicateRepository = duplicateRepository ?? throw new ArgumentNullException(nameof(duplicateRepository));
+        _duplicateScanner = duplicateScanner ?? throw new ArgumentNullException(nameof(duplicateScanner));
+        _view.ImageList.ItemsSource = _images;
+    }
+
+    public ObservableCollection<ImageFile> Images => _images;
+
+    public void Attach()
+    {
+        _view.OpenSourceButton.Click += async (_, _) => await ChooseSourceAsync();
+        _view.RescanButton.Click += async (_, _) => await ScanAsync();
+        _view.AddDestinationButton.Click += async (_, _) => await AddDestinationAsync();
+        _view.PreviousButton.Click += (_, _) => Navigate(-1);
+        _view.SkipButton.Click += (_, _) => Navigate(1);
+        _view.UndoButton.Click += async (_, _) => await UndoAsync();
+        _view.RetouchButton.Click += (_, _) => OpenRetouchWindow();
+        _view.RetouchSelectedButton.Click += (_, _) => OpenRetouchWindow();
+        _view.DuplicateFinderButton.Click += (_, _) => OpenDuplicateFinderWindow();
+        _view.ImageList.SelectionChanged += async (_, _) =>
+        {
+            if (_view.ImageList.SelectedIndex >= 0 && _view.ImageList.SelectedIndex != _index)
+            {
+                _index = _view.ImageList.SelectedIndex;
+                await ShowImageAsync();
+            }
+        };
+        UpdateControls();
+    }
+
+    public async void HandleKeyDown(object? sender, KeyEventArgs e)
+    {
+        // Do not steal navigation/editing keys while the user is typing in a control.
+        if (_view.SearchBox.IsKeyboardFocusWithin || _view.ModeComboBox.IsKeyboardFocusWithin)
+            return;
+
+        if (e.KeyModifiers.HasFlag(KeyModifiers.Control) && e.Key == Key.Z)
+        {
+            e.Handled = true;
+            await UndoAsync();
+            return;
+        }
+
+        switch (e.Key)
+        {
+            case Key.Left:
+                e.Handled = true;
+                Navigate(-1);
+                break;
+            case Key.Right:
+                e.Handled = true;
+                Navigate(1);
+                break;
+            case Key.C:
+                e.Handled = true;
+                if (_activeDestination is not null)
+                    await SortCurrentAsync(_activeDestination, SortMode.Copy);
+                else
+                    _view.StatusLabel.Text = "Choose a destination folder first";
+                break;
+            case Key.M:
+                e.Handled = true;
+                if (_activeDestination is not null)
+                    await SortCurrentAsync(_activeDestination, SortMode.Move);
+                else
+                    _view.StatusLabel.Text = "Choose a destination folder first";
+                break;
+            case Key.Enter:
+                if (_activeDestination is not null)
+                {
+                    e.Handled = true;
+                    await SortCurrentAsync(_activeDestination);
+                }
+                break;
+        }
+    }
+
+    private async Task ChooseSourceAsync()
+    {
+        var path = await _pickFolder("Choose source folder");
+        if (string.IsNullOrWhiteSpace(path))
+            return;
+        _source = path;
+        _view.SourceLabel.Text = path;
+        await ScanAsync();
+    }
+
+    private async Task AddDestinationAsync()
+    {
+        var path = await _pickFolder("Choose destination folder");
+        if (string.IsNullOrWhiteSpace(path) ||
+            _destinations.Any(destination =>
+                string.Equals(destination.DirectoryPath, path, StringComparison.OrdinalIgnoreCase)))
+            return;
+
+        var name = Path.GetFileName(path.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
+        var destination = new SortDestination(string.IsNullOrEmpty(name) ? path : name, path);
+        _destinations.Add(destination);
+        var button = new Button
+        {
+            Content = destination.Name,
+            MinHeight = 44,
+            HorizontalContentAlignment = Avalonia.Layout.HorizontalAlignment.Left
+        };
+        button.Click += async (_, _) =>
+        {
+            SetActiveDestination(destination);
+            await SortCurrentAsync(destination);
+        };
+        _destinationButtons.Add(button);
+        _view.DestinationButtons.Children.Add(button);
+        if (_activeDestination is null)
+            SetActiveDestination(destination);
+        _view.StatusLabel.Text = $"Added {path}";
+    }
+
+    private async Task ScanAsync()
+    {
+        if (_source is null)
+            return;
+
+        _scanCancellation?.Cancel();
+        _scanCancellation?.Dispose();
+        _scanCancellation = new CancellationTokenSource();
+        var token = _scanCancellation.Token;
+
+        _previewCancellation?.Cancel();
+        _images.Clear();
+        _index = 0;
+        ClearPreview();
+        _view.QueueLabel.Text = "Scanning…";
+        _view.StatusLabel.Text = "Enumerating images…";
+        _view.OpenSourceButton.IsEnabled = _view.RescanButton.IsEnabled = false;
+        _activeSourceId = $"local-folder:{Path.GetFullPath(_source)}";
+        var request = new ImageSourceRequest(_activeSourceId, _source, Recursive: true);
+        var pending = new List<ImageFile>(ScanBatchSize);
+        var total = 0;
+
+        try
+        {
+            await Task.Run(async () =>
+            {
+                await foreach (var asset in _catalog.ExecuteAsync(request, token).ConfigureAwait(false))
+                {
+                    pending.Add(new ImageFile(
+                        asset.LocalPath!, asset.SizeBytes ?? 0, asset.LastModified?.UtcDateTime ?? DateTime.MinValue));
+                    if (pending.Count < ScanBatchSize)
+                        continue;
+                    var batch = pending.ToArray();
+                    pending.Clear();
+                    total += batch.Length;
+                    await Dispatcher.UIThread.InvokeAsync(() => AppendBatch(batch));
+                }
+
+                if (pending.Count > 0)
+                {
+                    var batch = pending.ToArray();
+                    total += batch.Length;
+                    await Dispatcher.UIThread.InvokeAsync(() => AppendBatch(batch));
+                }
+            }, token);
+
+            _view.StatusLabel.Text = $"Scan complete · {total:N0} images";
+            _view.QueueLabel.Text = $"{total:N0} images";
+            await RefreshDuplicateHighlightsAsync();
+        }
+        catch (OperationCanceledException)
+        {
+            _view.StatusLabel.Text = "Scan cancelled";
+        }
+        catch (Exception ex)
+        {
+            _view.StatusLabel.Text = $"Scan failed: {ex.Message}";
+        }
+        finally
+        {
+            _view.OpenSourceButton.IsEnabled = _view.RescanButton.IsEnabled = true;
+            UpdateControls();
+        }
+    }
+
+    private void AppendBatch(IReadOnlyList<ImageFile> batch)
+    {
+        var wasEmpty = _images.Count == 0;
+        foreach (var image in batch)
+            _images.Add(image);
+        _view.QueueLabel.Text = $"{_images.Count:N0} images loaded…";
+        if (wasEmpty && _images.Count > 0)
+        {
+            _index = 0;
+            _view.ImageList.SelectedIndex = 0;
+            _ = ShowImageAsync();
+        }
+    }
+
+    private async Task SortCurrentAsync(SortDestination destination, SortMode? modeOverride = null)
+    {
+        if (_images.Count == 0 || _index < 0 || _index >= _images.Count)
+            return;
+        if (_sortInProgress)
+            return;
+
+        var item = _images[_index];
+        _sortInProgress = true;
+        UpdateControls();
+        try
+        {
+            var mode = modeOverride ?? (_view.ModeComboBox.SelectedIndex == 1 ? SortMode.Copy : SortMode.Move);
+            var operation = await Task.Run(() => _sorter.Sort(item.FullPath, destination.DirectoryPath, mode));
+            _undo.Push(operation);
+            _previewCancellation?.Cancel();
+            if (mode == SortMode.Move)
+            {
+                _images.RemoveAt(_index);
+                _index = Math.Min(_index, Math.Max(0, _images.Count - 1));
+            }
+            else
+            {
+                _index = Math.Min(_index + 1, _images.Count - 1);
+            }
+
+            _view.QueueLabel.Text = $"{_images.Count:N0} images remaining";
+            if (_images.Count == 0)
+                ClearPreview();
+            else
+            {
+                _view.ImageList.SelectedIndex = _index;
+                _ = ShowImageAsync();
+            }
+            _view.StatusLabel.Text = $"{mode}: {item.FileName} → {destination.Name}";
+        }
+        catch (Exception ex)
+        {
+            _view.StatusLabel.Text = $"Sort failed: {ex.Message}";
+        }
+        finally
+        {
+            _sortInProgress = false;
+            UpdateControls();
+        }
+    }
+
+    private void SetActiveDestination(SortDestination destination)
+    {
+        _activeDestination = destination;
+        for (var i = 0; i < _destinations.Count && i < _destinationButtons.Count; i++)
+        {
+            var isActive = ReferenceEquals(_destinations[i], destination);
+            _destinationButtons[i].Content = isActive ? $"✓ {_destinations[i].Name}" : _destinations[i].Name;
+        }
+        _view.StatusLabel.Text = $"Active destination: {destination.Name}";
+    }
+
+    private void Navigate(int delta)
+    {
+        if (_images.Count == 0)
+            return;
+        _index = Math.Clamp(_index + delta, 0, _images.Count - 1);
+        _view.ImageList.SelectedIndex = _index;
+        _ = ShowImageAsync();
+    }
+
+    private async Task UndoAsync()
+    {
+        if (!_undo.TryPeek(out var operation) || _sortInProgress)
+            return;
+
+        _sortInProgress = true;
+        UpdateControls();
+        try
+        {
+            await Task.Run(() => _sorter.Undo(operation));
+            _undo.Pop();
+            if (operation.Mode == SortMode.Move)
+            {
+                var info = new FileInfo(operation.SourcePath);
+                _images.Insert(Math.Clamp(_index, 0, _images.Count),
+                    new ImageFile(operation.SourcePath, info.Length, info.LastWriteTimeUtc));
+            }
+            _index = Math.Clamp(_index, 0, Math.Max(0, _images.Count - 1));
+            _view.ImageList.SelectedIndex = _index;
+            _ = ShowImageAsync();
+            _view.StatusLabel.Text = "Last operation undone";
+        }
+        catch (Exception ex)
+        {
+            _view.StatusLabel.Text = $"Undo failed: {ex.Message}";
+        }
+        finally
+        {
+            _sortInProgress = false;
+            UpdateControls();
+        }
+    }
+
+    private async Task ShowImageAsync()
+    {
+        if (_images.Count == 0 || _index < 0 || _index >= _images.Count)
+        {
+            ClearPreview();
+            return;
+        }
+
+        _previewCancellation?.Cancel();
+        _previewCancellation?.Dispose();
+        _previewCancellation = new CancellationTokenSource();
+        var token = _previewCancellation.Token;
+        var item = _images[_index];
+        _view.FileInfoLabel.Text = $"{item.FileName} · {item.SizeBytes / 1024d:N0} KB";
+        _view.StatusLabel.Text = $"{_index + 1:N0} / {_images.Count:N0}";
+
+        try
+        {
+            var asset = CreateAsset(item);
+            var preview = await _previewProvider.LoadAsync(asset, 2560, 1600, token);
+            if (token.IsCancellationRequested)
+                return;
+            var bitmap = CreateBitmap(preview);
+            _bitmap?.Dispose();
+            _bitmap = bitmap;
+            _view.PreviewImage.Source = bitmap;
+            _ = PrefetchAdjacentAsync(_index + 1, token);
+            _ = PrefetchAdjacentAsync(_index - 1, token);
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        catch (Exception ex)
+        {
+            ClearPreview();
+            _view.StatusLabel.Text = $"Preview failed: {ex.Message}";
+        }
+        UpdateControls();
+    }
+
+    private async Task PrefetchAdjacentAsync(int index, CancellationToken cancellationToken)
+    {
+        if (index < 0 || index >= _images.Count)
+            return;
+
+        try
+        {
+            await _previewProvider.LoadAsync(CreateAsset(_images[index]), 2560, 1600, cancellationToken);
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        catch (IOException)
+        {
+        }
+        catch (InvalidDataException)
+        {
+        }
+    }
+
+    private ImageAsset CreateAsset(ImageFile item) =>
+        new(item.FullPath, _activeSourceId ?? "local-folder:unknown", item.FileName,
+            GetContentType(Path.GetExtension(item.FullPath)), item.SizeBytes, item.LastModifiedUtc,
+            LocalPath: item.FullPath);
+
+    private static WriteableBitmap CreateBitmap(ImagePreview preview)
+    {
+        var bitmap = new WriteableBitmap(
+            new PixelSize(preview.Width, preview.Height),
+            new Vector(96, 96),
+            PixelFormat.Bgra8888,
+            AlphaFormat.Premul);
+        using var target = bitmap.Lock();
+        var copyLength = preview.Width * 4;
+        for (var y = 0; y < preview.Height; y++)
+        {
+            Marshal.Copy(
+                preview.Pixels,
+                y * preview.RowBytes,
+                IntPtr.Add(target.Address, y * target.RowBytes),
+                copyLength);
+        }
+        return bitmap;
+    }
+
+    private static string GetContentType(string extension) => extension.ToLowerInvariant() switch
+    {
+        ".png" => "image/png",
+        ".jpg" or ".jpeg" => "image/jpeg",
+        ".gif" => "image/gif",
+        ".webp" => "image/webp",
+        _ => "application/octet-stream"
+    };
+
+    private void ClearPreview()
+    {
+        _view.PreviewImage.Source = null;
+        _bitmap?.Dispose();
+        _bitmap = null;
+        _view.FileInfoLabel.Text = "";
+        UpdateControls();
+    }
+
+    private void UpdateControls()
+    {
+        _view.PreviousButton.IsEnabled = _images.Count > 0 && _index > 0;
+        _view.SkipButton.IsEnabled = _images.Count > 0 && _index < _images.Count - 1;
+        _view.UndoButton.IsEnabled = _undo.Count > 0 && !_sortInProgress;
+        _view.RetouchButton.IsEnabled = _images.Count > 0 && !_sortInProgress;
+        _view.RetouchSelectedButton.IsEnabled = _images.Count > 0 && !_sortInProgress;
+        _view.DestinationButtons.IsEnabled = !_sortInProgress;
+        _view.ImageList.IsEnabled = !_sortInProgress;
+        _view.PreviousButton.IsEnabled &= !_sortInProgress;
+        _view.SkipButton.IsEnabled &= !_sortInProgress;
+    }
+
+    private void OpenRetouchWindow()
+    {
+        var selectedImage = _view.ImageList.SelectedItem as ImageFile;
+        if (selectedImage is null && _index >= 0 && _index < _images.Count)
+            selectedImage = _images[_index];
+
+        if (selectedImage is null)
+        {
+            _view.StatusLabel.Text = "Select an image in the local image library before opening Retouch";
+            return;
+        }
+
+        try
+        {
+            var imagePath = selectedImage.FullPath;
+            new RetouchWindow(imagePath).Show(_owner);
+            _view.StatusLabel.Text = $"Retouch opened · {Path.GetFileName(imagePath)}";
+        }
+        catch (Exception ex)
+        {
+            _view.StatusLabel.Text = $"Could not open Retouch: {ex.Message}";
+        }
+    }
+
+    private void OpenDuplicateFinderWindow()
+    {
+        var window = new DuplicateFinderWindow(_duplicateRepository, _duplicateScanner);
+        window.Closed += async (_, _) => await RefreshDuplicateHighlightsAsync();
+        window.Show(_owner);
+    }
+
+    internal async Task ReviewDuplicateGroupAsync(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        if (sender is not Control control || control.DataContext is not ImageFile image)
+            return;
+
+        try
+        {
+            var result = await _duplicateRepository.LoadLastCompletedScanAsync();
+            var fullPath = Path.GetFullPath(image.FullPath);
+            var group = result?.ExactGroups.Concat(result.VisualGroups).FirstOrDefault(candidate =>
+                candidate.Files.Any(file =>
+                    Path.GetFullPath(file.FullPath).Equals(fullPath, StringComparison.OrdinalIgnoreCase)));
+            if (group is null)
+            {
+                _view.StatusLabel.Text =
+                    "Duplicate group is no longer present in the last completed scan. Run Find duplicates again.";
+                await RefreshDuplicateHighlightsAsync();
+                return;
+            }
+
+            await new DuplicateReviewWindow(group, _duplicateRepository).ShowDialog(_owner);
+            await RefreshDuplicateHighlightsAsync();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
+        {
+            _view.StatusLabel.Text = $"Could not open duplicate review: {ex.Message}";
+        }
+    }
+
+    private async Task RefreshDuplicateHighlightsAsync()
+    {
+        try
+        {
+            var result = await _duplicateRepository.LoadLastCompletedScanAsync();
+            var labels = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            if (result is not null)
+            {
+                foreach (var file in result.Files)
+                    labels[Path.GetFullPath(file.FullPath)] = "UNIQUE · scanned, no duplicate match";
+
+                for (var index = 0; index < result.ExactGroups.Count; index++)
+                {
+                    var group = result.ExactGroups[index];
+                    var label =
+                        $"EXACT DUPLICATE · group {index + 1} · {group.Files.Count} files · recoverable {DisplayFormat.Bytes(group.WastedBytes)}";
+                    foreach (var file in group.Files)
+                        labels[Path.GetFullPath(file.FullPath)] = label;
+                }
+
+                for (var index = 0; index < result.VisualGroups.Count; index++)
+                {
+                    var group = result.VisualGroups[index];
+                    var label =
+                        $"VISUAL MATCH · group {index + 1} · {group.Files.Count} files · recoverable {DisplayFormat.Bytes(group.WastedBytes)}";
+                    foreach (var file in group.Files)
+                        labels.TryAdd(Path.GetFullPath(file.FullPath), label);
+                }
+            }
+
+            for (var index = 0; index < _images.Count; index++)
+            {
+                var image = _images[index];
+                labels.TryGetValue(Path.GetFullPath(image.FullPath), out var label);
+                if (!string.Equals(image.DuplicateLabel, label, StringComparison.Ordinal))
+                    _images[index] = image with { DuplicateLabel = label };
+            }
+
+            if (labels.Count > 0)
+                _view.StatusLabel.Text =
+                    $"Duplicate highlights loaded · {labels.Count:N0} files · based on the last completed scan";
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
+        {
+            _view.StatusLabel.Text = $"Could not load duplicate highlights: {ex.Message}";
+        }
+    }
+
+    public void Dispose()
+    {
+        _scanCancellation?.Cancel();
+        _scanCancellation?.Dispose();
+        _previewCancellation?.Cancel();
+        _previewCancellation?.Dispose();
+        _bitmap?.Dispose();
+    }
+}
