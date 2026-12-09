@@ -50,6 +50,9 @@ internal sealed partial class GalleryController : IDisposable
     private readonly GalleryQueueViewModel _galleryQueueViewModel;
 
     private readonly ObservableCollection<GalleryPostPreview> _galleryPosts = [];
+    // Complete search result set. The observable collection contains only items matching
+    // the current live include/exclude filters, so changing filters can reveal older posts.
+    private readonly List<GalleryPostPreview> _galleryDiscoveredPosts = [];
     private readonly AsyncPauseGate _galleryLoadingPauseGate = new();
     // Byte-bounded LRU: only disposable thumbnail/preview bytes live here; user originals never do.
     private readonly WeightedLruCache<string, byte[]> _galleryThumbnailCache =
@@ -332,8 +335,12 @@ internal sealed partial class GalleryController : IDisposable
         _galleryThumbnailsCancellation?.Cancel();
         _galleryThumbnailsCancellation?.Dispose();
         _galleryThumbnailBitmapCache.Clear();
-        foreach (var item in _galleryPosts)
+        foreach (var item in _galleryDiscoveredPosts)
+        {
+            item.PropertyChanged -= OnGalleryPostPreviewPropertyChanged;
             item.Dispose();
+        }
+        _galleryDiscoveredPosts.Clear();
         _galleryPreviewBitmap?.Dispose();
         _galleryDownloadCancellation?.Cancel();
         _galleryDownloadCancellation?.Dispose();
