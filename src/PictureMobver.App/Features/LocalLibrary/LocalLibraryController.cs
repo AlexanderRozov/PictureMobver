@@ -7,7 +7,6 @@ using Avalonia.Platform;
 using Avalonia.Threading;
 using PictureMobver.App.Composition;
 using PictureMobver.App.Features.Duplicates;
-using PictureMobver.App.Features.Gallery;
 using PictureMobver.App.Features.Retouch.Views;
 using PictureMobver.Application.Catalog;
 using PictureMobver.Core;
