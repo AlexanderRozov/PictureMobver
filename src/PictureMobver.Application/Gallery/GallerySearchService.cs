@@ -257,11 +257,13 @@ public sealed class GallerySearchService
                             chunkPosts.Add(post);
                             allProviderPosts.Add(post);
 
-                            if (!GalleryPostTagFilter.IsExcludedByTags(post, criteria.ExcludedTags) &&
-                                livePostKeys.TryAdd((post.SourceId, post.Id), 0))
+                            // Keep the entire discovered set available to the UI. Include/exclude
+                            // filters are mutable while a search is running, so applying them here
+                            // would permanently discard posts that the user may want to reveal later.
+                            if (livePostKeys.TryAdd((post.SourceId, post.Id), 0) &&
+                                callbacks.OnPostDiscovered is { } onPostDiscovered)
                             {
-                                if (callbacks.OnPostDiscovered is { } onPostDiscovered)
-                                    await onPostDiscovered(post, page.Page, cancellationToken);
+                                await onPostDiscovered(post, page.Page, cancellationToken);
                             }
                         }
 
