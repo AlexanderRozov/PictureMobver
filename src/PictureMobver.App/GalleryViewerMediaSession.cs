@@ -102,9 +102,13 @@ internal sealed class GalleryViewerMediaSession : IAsyncDisposable
         }
     }
 
-    public Task SetActiveAsync(ViewerMediaCacheKey? key) => _cache.SetActiveAsync(key);
+    public Task SetActiveAsync(GalleryPost post, int mediaIndex) =>
+        _cache.SetActiveAsync(new ViewerMediaCacheKey(post.SourceId, post.Id, mediaIndex));
 
-    public bool Contains(ViewerMediaCacheKey key) => _cache.Contains(key);
+    public Task ClearActiveAsync() => _cache.SetActiveAsync(null);
+
+    public bool Contains(GalleryPost post, int mediaIndex) =>
+        _cache.Contains(new ViewerMediaCacheKey(post.SourceId, post.Id, mediaIndex));
 
     public ValueTask DisposeAsync() => _cache.DisposeAsync();
 
