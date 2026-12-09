@@ -828,8 +828,11 @@ internal sealed class LocalLibraryController : IDisposable
         _tagEditorCancellation?.Dispose();
         _tagEditorCancellation = null;
         _tagSuggestionsCancellation?.Cancel();
+        _tagSuggestionsCancellation?.Dispose();
+        _tagSuggestionsCancellation = null;
         _selectedTagAssetId = null;
         _selectedTagPath = null;
+        _view.ProviderTagsPanel.Children.Clear();
         _view.LocalTagsPanel.Children.Clear();
         SetLocalTagEditorEnabled(false);
         _view.PreviewImage.Source = null;
