@@ -37,7 +37,7 @@ internal sealed class LocalLibraryController : IDisposable
     private readonly SqliteDuplicateIndexRepository _duplicateRepository;
     private readonly IDuplicateScanner _duplicateScanner;
 
-    private readonly ObservableCollection<ImageFile> _images = [];
+    private readonly ObservableCollection<ImageFileRecord> _imagesRecords = [];
     private readonly List<SortDestination> _destinations = [];
     private readonly List<Button> _destinationButtons = [];
     private readonly Stack<SortOperation> _undo = new();
@@ -69,10 +69,11 @@ internal sealed class LocalLibraryController : IDisposable
         _sorter = sorter ?? throw new ArgumentNullException(nameof(sorter));
         _duplicateRepository = duplicateRepository ?? throw new ArgumentNullException(nameof(duplicateRepository));
         _duplicateScanner = duplicateScanner ?? throw new ArgumentNullException(nameof(duplicateScanner));
-        _view.ImageList.ItemsSource = _images;
+
+        _view.ImageList.ItemsSource = _imagesRecords;
     }
 
-    public ObservableCollection<ImageFile> Images => _images;
+    public ObservableCollection<ImageFileRecord> ImagesRecords => _imagesRecords;
 
     public void Attach()
     {
@@ -193,7 +194,7 @@ internal sealed class LocalLibraryController : IDisposable
         var token = _scanCancellation.Token;
 
         _previewCancellation?.Cancel();
-        _images.Clear();
+        _imagesRecords.Clear();
         _index = 0;
         ClearPreview();
         _view.QueueLabel.Text = "Scanning…";
@@ -201,7 +202,7 @@ internal sealed class LocalLibraryController : IDisposable
         _view.OpenSourceButton.IsEnabled = _view.RescanButton.IsEnabled = false;
         _activeSourceId = $"local-folder:{Path.GetFullPath(_source)}";
         var request = new ImageSourceRequest(_activeSourceId, _source, Recursive: true);
-        var pending = new List<ImageFile>(ScanBatchSize);
+        var pending = new List<ImageFileRecord>(ScanBatchSize);
         var total = 0;
 
         try
@@ -210,7 +211,7 @@ internal sealed class LocalLibraryController : IDisposable
             {
                 await foreach (var asset in _catalog.ExecuteAsync(request, token).ConfigureAwait(false))
                 {
-                    pending.Add(new ImageFile(
+                    pending.Add(new ImageFileRecord(
                         asset.LocalPath!, asset.SizeBytes ?? 0, asset.LastModified?.UtcDateTime ?? DateTime.MinValue));
                     if (pending.Count < ScanBatchSize)
                         continue;
@@ -247,13 +248,13 @@ internal sealed class LocalLibraryController : IDisposable
         }
     }
 
-    private void AppendBatch(IReadOnlyList<ImageFile> batch)
+    private void AppendBatch(IReadOnlyList<ImageFileRecord> batch)
     {
-        var wasEmpty = _images.Count == 0;
+        var wasEmpty = _imagesRecords.Count == 0;
         foreach (var image in batch)
-            _images.Add(image);
-        _view.QueueLabel.Text = $"{_images.Count:N0} images loaded…";
-        if (wasEmpty && _images.Count > 0)
+            _imagesRecords.Add(image);
+        _view.QueueLabel.Text = $"{_imagesRecords.Count:N0} images loaded…";
+        if (wasEmpty && _imagesRecords.Count > 0)
         {
             _index = 0;
             _view.ImageList.SelectedIndex = 0;
@@ -263,12 +264,12 @@ internal sealed class LocalLibraryController : IDisposable
 
     private async Task SortCurrentAsync(SortDestination destination, SortMode? modeOverride = null)
     {
-        if (_images.Count == 0 || _index < 0 || _index >= _images.Count)
+        if (_imagesRecords.Count == 0 || _index < 0 || _index >= _imagesRecords.Count)
             return;
         if (_sortInProgress)
             return;
 
-        var item = _images[_index];
+        var item = _imagesRecords[_index];
         _sortInProgress = true;
         UpdateControls();
         try
@@ -279,16 +280,16 @@ internal sealed class LocalLibraryController : IDisposable
             _previewCancellation?.Cancel();
             if (mode == SortMode.Move)
             {
-                _images.RemoveAt(_index);
-                _index = Math.Min(_index, Math.Max(0, _images.Count - 1));
+                _imagesRecords.RemoveAt(_index);
+                _index = Math.Min(_index, Math.Max(0, _imagesRecords.Count - 1));
             }
             else
             {
-                _index = Math.Min(_index + 1, _images.Count - 1);
+                _index = Math.Min(_index + 1, _imagesRecords.Count - 1);
             }
 
-            _view.QueueLabel.Text = $"{_images.Count:N0} images remaining";
-            if (_images.Count == 0)
+            _view.QueueLabel.Text = $"{_imagesRecords.Count:N0} images remaining";
+            if (_imagesRecords.Count == 0)
                 ClearPreview();
             else
             {
@@ -321,9 +322,9 @@ internal sealed class LocalLibraryController : IDisposable
 
     private void Navigate(int delta)
     {
-        if (_images.Count == 0)
+        if (_imagesRecords.Count == 0)
             return;
-        _index = Math.Clamp(_index + delta, 0, _images.Count - 1);
+        _index = Math.Clamp(_index + delta, 0, _imagesRecords.Count - 1);
         _view.ImageList.SelectedIndex = _index;
         _ = ShowImageAsync();
     }
@@ -342,10 +343,10 @@ internal sealed class LocalLibraryController : IDisposable
             if (operation.Mode == SortMode.Move)
             {
                 var info = new FileInfo(operation.SourcePath);
-                _images.Insert(Math.Clamp(_index, 0, _images.Count),
-                    new ImageFile(operation.SourcePath, info.Length, info.LastWriteTimeUtc));
+                _imagesRecords.Insert(Math.Clamp(_index, 0, _imagesRecords.Count),
+                    new ImageFileRecord(operation.SourcePath, info.Length, info.LastWriteTimeUtc));
             }
-            _index = Math.Clamp(_index, 0, Math.Max(0, _images.Count - 1));
+            _index = Math.Clamp(_index, 0, Math.Max(0, _imagesRecords.Count - 1));
             _view.ImageList.SelectedIndex = _index;
             _ = ShowImageAsync();
             _view.StatusLabel.Text = "Last operation undone";
@@ -363,7 +364,7 @@ internal sealed class LocalLibraryController : IDisposable
 
     private async Task ShowImageAsync()
     {
-        if (_images.Count == 0 || _index < 0 || _index >= _images.Count)
+        if (_imagesRecords.Count == 0 || _index < 0 || _index >= _imagesRecords.Count)
         {
             ClearPreview();
             return;
@@ -373,9 +374,9 @@ internal sealed class LocalLibraryController : IDisposable
         _previewCancellation?.Dispose();
         _previewCancellation = new CancellationTokenSource();
         var token = _previewCancellation.Token;
-        var item = _images[_index];
+        var item = _imagesRecords[_index];
         _view.FileInfoLabel.Text = $"{item.FileName} · {item.SizeBytes / 1024d:N0} KB";
-        _view.StatusLabel.Text = $"{_index + 1:N0} / {_images.Count:N0}";
+        _view.StatusLabel.Text = $"{_index + 1:N0} / {_imagesRecords.Count:N0}";
 
         try
         {
@@ -403,12 +404,12 @@ internal sealed class LocalLibraryController : IDisposable
 
     private async Task PrefetchAdjacentAsync(int index, CancellationToken cancellationToken)
     {
-        if (index < 0 || index >= _images.Count)
+        if (index < 0 || index >= _imagesRecords.Count)
             return;
 
         try
         {
-            await _previewProvider.LoadAsync(CreateAsset(_images[index]), 2560, 1600, cancellationToken);
+            await _previewProvider.LoadAsync(CreateAsset(_imagesRecords[index]), 2560, 1600, cancellationToken);
         }
         catch (OperationCanceledException)
         {
@@ -421,7 +422,7 @@ internal sealed class LocalLibraryController : IDisposable
         }
     }
 
-    private ImageAsset CreateAsset(ImageFile item) =>
+    private ImageAsset CreateAsset(ImageFileRecord item) =>
         new(item.FullPath, _activeSourceId ?? "local-folder:unknown", item.FileName,
             GetContentType(Path.GetExtension(item.FullPath)), item.SizeBytes, item.LastModifiedUtc,
             LocalPath: item.FullPath);
@@ -466,11 +467,11 @@ internal sealed class LocalLibraryController : IDisposable
 
     private void UpdateControls()
     {
-        _view.PreviousButton.IsEnabled = _images.Count > 0 && _index > 0;
-        _view.SkipButton.IsEnabled = _images.Count > 0 && _index < _images.Count - 1;
+        _view.PreviousButton.IsEnabled = _imagesRecords.Count > 0 && _index > 0;
+        _view.SkipButton.IsEnabled = _imagesRecords.Count > 0 && _index < _imagesRecords.Count - 1;
         _view.UndoButton.IsEnabled = _undo.Count > 0 && !_sortInProgress;
-        _view.RetouchButton.IsEnabled = _images.Count > 0 && !_sortInProgress;
-        _view.RetouchSelectedButton.IsEnabled = _images.Count > 0 && !_sortInProgress;
+        _view.RetouchButton.IsEnabled = _imagesRecords.Count > 0 && !_sortInProgress;
+        _view.RetouchSelectedButton.IsEnabled = _imagesRecords.Count > 0 && !_sortInProgress;
         _view.DestinationButtons.IsEnabled = !_sortInProgress;
         _view.ImageList.IsEnabled = !_sortInProgress;
         _view.PreviousButton.IsEnabled &= !_sortInProgress;
@@ -479,9 +480,9 @@ internal sealed class LocalLibraryController : IDisposable
 
     private void OpenRetouchWindow()
     {
-        var selectedImage = _view.ImageList.SelectedItem as ImageFile;
-        if (selectedImage is null && _index >= 0 && _index < _images.Count)
-            selectedImage = _images[_index];
+        var selectedImage = _view.ImageList.SelectedItem as ImageFileRecord;
+        if (selectedImage is null && _index >= 0 && _index < _imagesRecords.Count)
+            selectedImage = _imagesRecords[_index];
 
         if (selectedImage is null)
         {
@@ -510,7 +511,7 @@ internal sealed class LocalLibraryController : IDisposable
 
     internal async Task ReviewDuplicateGroupAsync(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {
-        if (sender is not Control control || control.DataContext is not ImageFile image)
+        if (sender is not Control control || control.DataContext is not ImageFileRecord image)
             return;
 
         try
@@ -567,12 +568,12 @@ internal sealed class LocalLibraryController : IDisposable
                 }
             }
 
-            for (var index = 0; index < _images.Count; index++)
+            for (var index = 0; index < _imagesRecords.Count; index++)
             {
-                var image = _images[index];
+                var image = _imagesRecords[index];
                 labels.TryGetValue(Path.GetFullPath(image.FullPath), out var label);
                 if (!string.Equals(image.DuplicateLabel, label, StringComparison.Ordinal))
-                    _images[index] = image with { DuplicateLabel = label };
+                    _imagesRecords[index] = image with { DuplicateLabel = label };
             }
 
             if (labels.Count > 0)
