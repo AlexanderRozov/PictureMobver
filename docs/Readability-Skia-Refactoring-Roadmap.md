@@ -115,6 +115,19 @@ These are App-level presentation policies, not yet Application use cases. Keep t
 - The current tile renderer decodes source pixels to a bounded 420×420 intermediate and composes a 256×256 tile for gallery cards. The shared decoder's global 4,194,304-pixel cap is therefore a safety ceiling, not the normal gallery tile allocation.
 - No cache-size or concurrency defaults were changed in this audit: there is not yet profiling evidence that justifies changing user-visible throughput or cache behavior. Tests/build/CI remain deferred until explicitly requested.
 
+
+### Gallery image viewer audit
+
+- The viewer already delegates navigation, selected position, loading state and command availability to the Application `GalleryViewerViewModel`. Keep that boundary; do not introduce a second navigation controller.
+- The remaining `GalleryImageViewerWindow` still combines Avalonia presentation with media staging/retry, disk-cache coordination, prefetch, bitmap decoding, animation playback, save/convert and sequential-download orchestration. These are distinct responsibilities, but should be extracted in small slices rather than another broad rewrite.
+- Found and fixed an ownership bug in the viewer-scoped disk LRU: prefetching the next original could evict the currently displayed original when their combined size exceeded the 768 MiB cache budget. The active cache key is now pinned; trimming evicts the oldest non-active entry first. If the active original alone exceeds the budget, it remains available until it is no longer active.
+- The viewer releases the previous active key only after cancelling and awaiting its prefetch, then pins the newly loaded cache entry before starting the next prefetch. Sequential mode continues to own its staged file directly and does not use the disk cache.
+- Window shutdown now cancels and awaits the active media load as well as prefetch before disposing the viewer cache. This prevents in-flight staging/cache operations from racing cache disposal and staged-file cleanup.
+- Added a focused disk-cache test proving that a prefetched item is evicted rather than the active original when the cache budget is exceeded. The test is authored but has not been run.
+- Memory note: still images are staged to disk; animated GIF/WebP additionally retain the complete encoded file in a managed byte array while playing. The decoder caps each animation frame at 256 MiB decoded, but the encoded animation buffer can still be as large as the viewer's 512 MiB staged-file limit. Keep this as a separate future memory-policy decision; do not silently lower accepted file sizes without a product decision.
+- Next extraction candidate: move media staging/retry/cache/prefetch coordination into one App-level `GalleryViewerMediaSession`, leaving the window to own Avalonia bitmap presentation, animation controls and save dialogs. Keep Skia native objects inside Infrastructure and do not expose them through Application/Core.
+- Build, tests and CI remain deferred until explicitly requested.
+
 ## Target dependency flow
 
 ```
