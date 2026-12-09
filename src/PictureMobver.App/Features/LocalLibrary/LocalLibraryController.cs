@@ -344,6 +344,44 @@ internal sealed class LocalLibraryController : IDisposable
         try
         {
             await Task.Delay(140, token);
+
+            // Hydrate tags for every indexed file in one SQLite batch when the query
+            // can match tags. Files without a Media Library location are not hashed or
+            // registered here; they simply have no persisted tags to match yet.
+            if (LocalSearchCanMatchTags() && snapshot.Length > 0)
+            {
+                var tagAssignments = await _tagRepository.GetAssignmentsByLocationPathsAsync(
+                    snapshot.Select(image => image.FullPath).ToArray(), token);
+
+                snapshot = snapshot.Select(image =>
+                {
+                    if (!tagAssignments.TryGetValue(image.FullPath, out var assignments))
+                        return image with { LocalTags = [], ProviderTags = [] };
+
+                    var localTags = assignments
+                        .Where(assignment => assignment.Origin == TagOrigin.Local)
+                        .Select(assignment => assignment.OriginalTag)
+                        .Where(tag => !string.IsNullOrWhiteSpace(tag))
+                        .Cast<string>()
+                        .Distinct(StringComparer.OrdinalIgnoreCase)
+                        .ToArray();
+                    var providerTags = assignments
+                        .Where(assignment => assignment.Origin == TagOrigin.Provider)
+                        .Select(assignment =>
+                        {
+                            var tag = assignment.OriginalTag;
+                            return string.IsNullOrWhiteSpace(assignment.SourceId)
+                                ? tag
+                                : string.IsNullOrWhiteSpace(tag) ? null : $"{assignment.SourceId}: {tag}";
+                        })
+                        .Where(tag => !string.IsNullOrWhiteSpace(tag))
+                        .Cast<string>()
+                        .Distinct(StringComparer.OrdinalIgnoreCase)
+                        .ToArray();
+                    return image with { LocalTags = localTags, ProviderTags = providerTags };
+                }).ToArray();
+            }
+
             var results = await Task.Run(
                 () => snapshot.Where(image => MatchesLocalLibrarySearch(image, query)).ToArray(),
                 token);
@@ -359,6 +397,12 @@ internal sealed class LocalLibraryController : IDisposable
                     _ = ApplyLocalLibrarySearchFilterAsync();
                     return;
                 }
+
+                // Preserve hydrated tag metadata in the master collection. It is reused
+                // by subsequent searches without another SQLite lookup when filenames
+                // are filtered, and is shared by the list row and selected-item editor.
+                for (var index = 0; index < snapshot.Length; index++)
+                    _allImagesRecords[index] = snapshot[index];
 
                 var currentPath = _imagesRecords.Count > 0 &&
                                   _index >= 0 && _index < _imagesRecords.Count
