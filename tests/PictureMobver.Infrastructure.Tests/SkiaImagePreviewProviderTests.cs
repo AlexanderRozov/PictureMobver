@@ -40,6 +40,31 @@ public sealed class SkiaImagePreviewProviderTests
 
 
     [Fact]
+    public void GalleryPreviewCanBeComposedThroughTheSharedPixelBufferContract()
+    {
+        var bytes = CreatePng(
+            SKAlphaType.Unpremul,
+            SKColors.Transparent,
+            new SKColor(80, 120, 200, 180),
+            width: 128,
+            height: 64);
+
+        ImagePreview preview;
+        using (var stream = new MemoryStream(bytes, writable: false))
+            preview = SkiaGalleryThumbnailRenderer.DecodePreview(stream, 64, 64);
+
+        Assert.Equal(64, preview.Width);
+        Assert.Equal(32, preview.Height);
+        Assert.Equal(preview.Width * 4, preview.RowBytes);
+
+        var tile = SkiaGalleryThumbnailRenderer.ComposeGalleryTile(preview, tileSize: 192);
+
+        Assert.Equal(192, tile.Width);
+        Assert.Equal(192, tile.Height);
+        Assert.Equal(tile.Width * 4, tile.RowBytes);
+    }
+
+    [Fact]
     public void DecodesGalleryTileDirectlyToNativeBgraPremultipliedBitmap()
     {
         var bytes = CreatePng(SKAlphaType.Unpremul, SKColors.Transparent, new SKColor(80, 120, 200, 180));
