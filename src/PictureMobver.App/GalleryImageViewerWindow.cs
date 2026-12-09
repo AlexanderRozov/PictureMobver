@@ -46,6 +46,7 @@ public sealed class GalleryImageViewerWindow : Window
     private double _fitScale = 1;
     private readonly string? _destinationDirectory;
     private LoadedMedia? _loadedMedia;
+    private bool _loadedMediaIsCached;
     private readonly IMediaFileStore _mediaFileStore;
     private readonly GalleryViewerMediaSession _mediaSession;
     private readonly GalleryViewerImagePresenter _imagePresenter = new();
@@ -274,9 +275,10 @@ public sealed class GalleryImageViewerWindow : Window
             catch (Exception ex) { _logger.LogDebug(ex, "Viewer save ended during window shutdown."); }
             _prefetchCancellation?.Dispose();
             _prefetchCancellation = null;
-            if (_sequentialMode && _loadedMedia is { } loaded)
+            if (_loadedMedia is { } loaded && !_loadedMediaIsCached)
                 await _mediaFileStore.DeleteStagedAsync(loaded.StagedFilePath);
             _loadedMedia = null;
+            _loadedMediaIsCached = false;
             _bitmap?.Dispose();
             _bitmap = null;
             _animationPlayer.FrameReady -= OnAnimationFrameReady;
@@ -327,9 +329,10 @@ public sealed class GalleryImageViewerWindow : Window
             ? CancellationTokenSource.CreateLinkedTokenSource(externalCancellationToken)
             : new CancellationTokenSource();
         var token = _loadCancellation.Token;
-        if (_sequentialMode && _loadedMedia is { } previousMedia)
+        if (_loadedMedia is { } previousMedia && !_loadedMediaIsCached)
             await _mediaFileStore.DeleteStagedAsync(previousMedia.StagedFilePath);
         _loadedMedia = null;
+        _loadedMediaIsCached = false;
         StagedMediaFile? stagedMedia = null;
         var stagedMediaIsCached = false;
         var post = _posts[_index];
@@ -377,6 +380,7 @@ public sealed class GalleryImageViewerWindow : Window
             var extension = await GetImageExtensionAsync(stagedMedia.Path, post.FileExtension, token);
             _loadedMedia = new LoadedMedia(post, _currentMediaIndex, _currentMediaCount,
                 stagedMedia.Path, stagedMedia.ByteLength, stagedMedia.Sha256, extension.TrimStart('.'), isSample);
+            _loadedMediaIsCached = original.IsCached;
             var isGifOrWebp = extension.Equals(".gif", StringComparison.OrdinalIgnoreCase) ||
                               extension.Equals(".webp", StringComparison.OrdinalIgnoreCase);
             GalleryViewerAnimationLoadResult? animation = null;
