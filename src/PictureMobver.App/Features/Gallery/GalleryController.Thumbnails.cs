@@ -388,7 +388,7 @@ internal sealed partial class GalleryController
             _view.GalleryStatusLabel.Text = $"Loading gallery thumbnails · {settled:N0}/{total:N0} settled";
     }
 
-    private async Task<Bitmap> TryLoadThumbnailAsync(GalleryPostPreview item, CancellationToken token)
+    private async Task<WriteableBitmap> TryLoadThumbnailAsync(GalleryPostPreview item, CancellationToken token)
     {
         if (item.LocalFilePath is { } localPath)
         {
@@ -403,7 +403,7 @@ internal sealed partial class GalleryController
                     return await Task.Run(() =>
                     {
                         using var localStream = File.OpenRead(localPath);
-                        return Bitmap.DecodeToWidth(localStream, 320);
+                        return SkiaPreviewBitmapFactory.Create(SkiaImageDecoder.Decode(localStream, 320, 320));
                     }, token);
                 }
                 catch (OperationCanceledException)
@@ -474,6 +474,6 @@ internal sealed partial class GalleryController
             throw lastThumbnailError ?? new InvalidDataException("No usable thumbnail URL.");
 
         using var bitmapStream = new MemoryStream(imageBytes, writable: false);
-        return new Bitmap(bitmapStream);
+        return SkiaPreviewBitmapFactory.Create(SkiaImageDecoder.Decode(bitmapStream, 320, 320));
     }
 }
