@@ -1430,30 +1430,7 @@ internal sealed class LocalLibraryController : IDisposable
         try
         {
             var result = await _duplicateRepository.LoadLastCompletedScanAsync();
-            var labels = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-            if (result is not null)
-            {
-                foreach (var file in result.Files)
-                    labels[Path.GetFullPath(file.FullPath)] = "UNIQUE · scanned, no duplicate match";
-
-                for (var index = 0; index < result.ExactGroups.Count; index++)
-                {
-                    var group = result.ExactGroups[index];
-                    var label =
-                        $"EXACT DUPLICATE · group {index + 1} · {group.Files.Count} files · recoverable {DisplayFormat.Bytes(group.WastedBytes)}";
-                    foreach (var file in group.Files)
-                        labels[Path.GetFullPath(file.FullPath)] = label;
-                }
-
-                for (var index = 0; index < result.VisualGroups.Count; index++)
-                {
-                    var group = result.VisualGroups[index];
-                    var label =
-                        $"VISUAL MATCH · group {index + 1} · {group.Files.Count} files · recoverable {DisplayFormat.Bytes(group.WastedBytes)}";
-                    foreach (var file in group.Files)
-                        labels.TryAdd(Path.GetFullPath(file.FullPath), label);
-                }
-            }
+            var labels = DuplicateHighlightBuilder.Build(result);
 
             for (var index = 0; index < _allImagesRecords.Count; index++)
             {
