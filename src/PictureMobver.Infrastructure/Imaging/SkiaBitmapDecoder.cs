@@ -10,6 +10,9 @@ namespace PictureMobver.Infrastructure.Imaging;
 /// </summary>
 internal static class SkiaBitmapDecoder
 {
+    // Linear filtering avoids nearest-neighbour artifacts during thumbnail and preview downscaling.
+    public static readonly SKSamplingOptions ResizeSampling = new(SKFilterMode.Linear);
+
     public static SKBitmap DecodeBounded(
         Stream stream,
         int maxWidth,
@@ -94,7 +97,8 @@ internal static class SkiaBitmapDecoder
             canvas.Clear(SKColors.Transparent);
             canvas.DrawBitmap(
                 source,
-                new SKRect(0, 0, targetInfo.Width, targetInfo.Height));
+                new SKRect(0, 0, targetInfo.Width, targetInfo.Height),
+                ResizeSampling);
             canvas.Flush();
             return normalized;
         }
