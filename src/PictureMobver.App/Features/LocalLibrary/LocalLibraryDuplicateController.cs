@@ -88,10 +88,9 @@ internal sealed class LocalLibraryDuplicateController
                     _allImages[index] = image with { DuplicateLabel = label };
             }
 
-            var currentByPath = _allImages.ToDictionary(
-                image => Path.GetFullPath(image.FullPath),
-                image => image,
-                StringComparer.OrdinalIgnoreCase);
+            var currentByPath = new Dictionary<string, ImageFileRecord>(StringComparer.OrdinalIgnoreCase);
+            foreach (var image in _allImages)
+                currentByPath[Path.GetFullPath(image.FullPath)] = image;
 
             for (var index = 0; index < _visibleImages.Count; index++)
             {
