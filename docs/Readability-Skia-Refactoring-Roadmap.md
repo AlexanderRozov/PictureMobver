@@ -138,6 +138,15 @@ These are App-level presentation policies, not yet Application use cases. Keep t
 - No build, test or CI run was performed.
 - Build, tests and CI remain deferred until explicitly requested.
 
+### Gallery viewer animation player — step 1
+
+- Added `GalleryViewerAnimationPlayer` to own animated GIF/WebP metadata, encoded-byte retention, frame durations, repeat counters, playback timer, pause/replay and frame decoding.
+- The player uses `GalleryViewerImagePresenter` to create Avalonia bitmaps and emits completed frames to the window. The window remains the owner of the displayed bitmap and handles image assignment, zoom and disposal of replaced frames.
+- Moved animated-file metadata probing and encoded-byte loading into the player. Unsupported or non-animated variants continue through the regular file-backed image presenter path; the existing original-only save policy for GIF and supported animations is preserved.
+- Playback cancellation is scoped to the loaded animation. Stopping/replacing an animation cancels frame work; decoded frames that lose the race with cancellation are disposed rather than published.
+- The window no longer owns frame counters, encoded animation buffers, playback timer or frame-advance logic. It only wires player events to the UI and forwards the play/pause command.
+- No build, tests or CI were run. Validation remains deferred until explicitly requested.
+
 ### Gallery viewer image presenter — step 1
 
 - Added an App-level `GalleryViewerImagePresenter` for decoding staged still-image files and PNG animation frames into Avalonia `Bitmap` instances.
