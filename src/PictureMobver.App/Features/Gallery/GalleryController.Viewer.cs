@@ -43,7 +43,8 @@ internal sealed partial class GalleryController
             _galleryProviders, posts, index, localFiles, _galleryDestination,
             sequentialMode: true, sequentialFormat: format, mediaFileStore: _mediaFileStore,
             viewerMediaCache: _composition.CreateViewerMediaCache(),
-            logger: _composition.CreateLogger<GalleryImageViewerWindow>(), outcomeJournal: _outcomeJournal);
+            logger: _composition.CreateLogger<GalleryImageViewerWindow>(), outcomeJournal: _outcomeJournal,
+            imageConverter: _composition.ImageConverter);
         _sequentialGalleryViewer = viewer;
         _view.GallerySequentialButton.IsEnabled = false;
         _view.GallerySequentialStopButton.IsEnabled = true;
