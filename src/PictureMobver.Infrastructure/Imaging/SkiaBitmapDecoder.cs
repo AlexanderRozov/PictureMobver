@@ -13,6 +13,7 @@ internal static class SkiaBitmapDecoder
 {
     internal const int MaximumPreviewDimension = 4096;
     internal const long MaximumPreviewPixels = 4_194_304;
+    private const long MaximumNativeDecodePixels = 16_777_216;
 
     // Linear filtering avoids nearest-neighbour artifacts during thumbnail and preview downscaling.
     public static readonly SKSamplingOptions ResizeSampling = new(SKFilterMode.Linear);
@@ -86,7 +87,7 @@ internal static class SkiaBitmapDecoder
             var smallerScale = desiredScale * Math.Pow(0.75, attempt + 1);
             var smallerSize = codec.GetScaledDimensions((float)smallerScale);
             if (smallerSize.Width <= 0 || smallerSize.Height <= 0 ||
-                smallerSize == supportedSize)
+                (smallerSize.Width == supportedSize.Width && smallerSize.Height == supportedSize.Height))
                 break;
 
             supportedSize = smallerSize;
@@ -94,8 +95,17 @@ internal static class SkiaBitmapDecoder
 
         if ((long)supportedSize.Width * supportedSize.Height > MaximumPreviewPixels)
         {
-            result = SKCodecResult.InvalidScale;
-            return null;
+            // PNG and some other codecs may not provide scaled decoding. Permit
+            // a bounded native decode for moderate sources, then resize in memory.
+            // Large sources must be rejected rather than allocating an unbounded bitmap.
+            var sourcePixels = (long)sourceInfo.Width * sourceInfo.Height;
+            if (sourcePixels > MaximumNativeDecodePixels)
+            {
+                result = SKCodecResult.InvalidScale;
+                return null;
+            }
+
+            supportedSize = new SKSizeI(sourceInfo.Width, sourceInfo.Height);
         }
 
         var decodeInfo = new SKImageInfo(
