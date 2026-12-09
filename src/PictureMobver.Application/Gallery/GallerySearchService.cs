@@ -151,9 +151,13 @@ public sealed class GallerySearchService
                 ? Math.Min(options.NormalizedSafetyPageLimit, options.PageLimit.Value)
                 : options.NormalizedSafetyPageLimit;
 
-            // E-Hentai pagination is cursor-based: page N depends on the next link returned
-            // by page N-1. Never schedule its pages concurrently.
-            var pageConcurrency = provider.SourceId.Equals("e-hentai", StringComparison.OrdinalIgnoreCase)
+            // E-Hentai pagination is cursor-based. Danbooru also serializes searches
+            // internally and builds later pages from a shared sequential cache; queuing
+            // several page requests only makes their timeout include semaphore wait time.
+            var requiresSequentialPages =
+                provider.SourceId.Equals("e-hentai", StringComparison.OrdinalIgnoreCase) ||
+                provider.SourceId.Equals("danbooru", StringComparison.OrdinalIgnoreCase);
+            var pageConcurrency = requiresSequentialPages
                 ? 1
                 : options.NormalizedPageConcurrency;
 
