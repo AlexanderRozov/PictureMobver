@@ -5,7 +5,6 @@ using Avalonia.Media;
 using PictureMobver.Core;
 using PictureMobver.Core.Media;
 using PictureMobver.Core.Tags;
-using PictureMobver.Infrastructure.Media;
 using System.Collections.ObjectModel;
 
 namespace PictureMobver.App.Features.LocalLibrary;
@@ -18,7 +17,7 @@ internal sealed class LocalLibraryTagController : IDisposable
 {
     private readonly LocalLibraryView _view;
     private readonly IMediaLibraryRepository _mediaLibraryRepository;
-    private readonly MediaAssetRegistrar _mediaAssetRegistrar;
+    private readonly IMediaAssetRegistrar _mediaAssetRegistrar;
     private readonly ITagRepository _tagRepository;
     private readonly ObservableCollection<ImageFileRecord> _allImages;
     private readonly ObservableCollection<ImageFileRecord> _visibleImages;
@@ -36,7 +35,7 @@ internal sealed class LocalLibraryTagController : IDisposable
     public LocalLibraryTagController(
         LocalLibraryView view,
         IMediaLibraryRepository mediaLibraryRepository,
-        MediaAssetRegistrar mediaAssetRegistrar,
+        IMediaAssetRegistrar mediaAssetRegistrar,
         ITagRepository tagRepository,
         ObservableCollection<ImageFileRecord> allImages,
         ObservableCollection<ImageFileRecord> visibleImages,
