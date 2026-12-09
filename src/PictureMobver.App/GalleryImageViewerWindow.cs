@@ -422,7 +422,7 @@ public sealed class GalleryImageViewerWindow : Window
                 StartAnimation();
             }
             _logger.LogDebug("Viewer media opened. Source={SourceId} PostId={PostId} MediaIndex={MediaIndex} Bytes={Bytes} CacheHit={CacheHit}",
-                post.SourceId, post.Id, _currentMediaIndex, stagedMedia.ByteLength, _mediaSession.Contains(post, _currentMediaIndex));
+                post.SourceId, post.Id, _currentMediaIndex, stagedMedia.ByteLength, original.CacheHit);
             StartPrefetchNextMedia();
             return true;
         }
