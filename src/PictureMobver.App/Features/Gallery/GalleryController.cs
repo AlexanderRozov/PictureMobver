@@ -84,7 +84,7 @@ internal sealed partial class GalleryController : IDisposable
     private bool _isRestoringGallerySession;
     private int? _galleryRestoreThumbnailCursor;
     private double _galleryRestoreScrollOffset;
-    private Bitmap? _galleryPreviewBitmap;
+    private WriteableBitmap? _galleryPreviewBitmap;
     private CancellationTokenSource? _galleryPreviewCancellation;
     private CancellationTokenSource? _galleryThumbnailsCancellation;
     private CancellationTokenSource? _galleryDownloadCancellation;
