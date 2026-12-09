@@ -28,9 +28,6 @@ public sealed class SkiaImagePreviewProvider : IImagePreviewProvider
         try
         {
             await using var stream = await _source.OpenReadAsync(asset, cancellationToken).ConfigureAwait(false);
-            using var codec = SKCodec.Create(stream)
-                ?? throw new InvalidDataException($"Unsupported image: {asset.DisplayName}");
-
             // Never pass codec.Info through to the UI. Indexed, grayscale, 16-bit and
             // opaque sources are converted by the shared decoder into canonical BGRA.
             using var bitmap = SkiaBitmapDecoder.TryDecodeBounded(
@@ -55,6 +52,4 @@ public sealed class SkiaImagePreviewProvider : IImagePreviewProvider
             _decodeSlots.Release();
         }
     }
-
-
 }
