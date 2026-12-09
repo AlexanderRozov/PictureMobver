@@ -62,6 +62,7 @@ public sealed class GalleryImageViewerWindow : Window
     private LoadedMedia? _loadedMedia;
     private readonly IMediaFileStore _mediaFileStore;
     private readonly GalleryViewerMediaSession _mediaSession;
+    private readonly GalleryViewerImagePresenter _imagePresenter = new();
     private readonly ILogger<GalleryImageViewerWindow> _logger;
     private readonly GalleryDownloadOutcomeJournal? _outcomeJournal;
     private string? _lastSavedPath;
@@ -388,14 +389,11 @@ public sealed class GalleryImageViewerWindow : Window
                 _animationFormat = animationMetadata.Format;
                 var firstFramePng = await Task.Run(
                     () => AnimatedImageDecoder.DecodeFrameToPng(animationBytes!, animationLength, 0), token);
-                using var firstFrameStream = new MemoryStream(firstFramePng, writable: false);
-                bitmap = await Task.Run(() => Bitmap.DecodeToWidth(firstFrameStream, 4096), token);
+                bitmap = await _imagePresenter.DecodePngAsync(firstFramePng, limitWidth: true, token);
             }
             else
             {
-                await using var previewStream = new FileStream(stagedMedia.Path, FileMode.Open, FileAccess.Read,
-                    FileShare.Read, 128 * 1024, FileOptions.Asynchronous | FileOptions.SequentialScan);
-                bitmap = await Task.Run(() => Bitmap.DecodeToWidth(previewStream, 4096), token);
+                bitmap = await _imagePresenter.DecodeFileAsync(stagedMedia.Path, token);
             }
 
             if (token.IsCancellationRequested) { bitmap.Dispose(); return false; }
@@ -582,8 +580,7 @@ public sealed class GalleryImageViewerWindow : Window
         token.ThrowIfCancellationRequested();
         if (!ReferenceEquals(encodedBytes, _animationEncodedBytes)) return;
 
-        using var frameStream = new MemoryStream(pngBytes, writable: false);
-        var frameBitmap = new Bitmap(frameStream);
+        var frameBitmap = await _imagePresenter.DecodePngAsync(pngBytes, limitWidth: false, token);
         var previousBitmap = _bitmap;
         _bitmap = frameBitmap;
         _image.Source = frameBitmap;
