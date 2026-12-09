@@ -126,7 +126,7 @@ internal sealed class GalleryViewerSequentialSession : IAsyncDisposable
                 {
                     var provider = _providers.GetRequired(post.SourceId);
                     mediaCount = Math.Max(1,
-                        await provider.GetViewerMediaCountOrSingleAsync(post, cancellationToken) ?? 1);
+                        await provider.GetViewerMediaCountAsync(post, cancellationToken) ?? 1);
                 }
                 catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
                 {
