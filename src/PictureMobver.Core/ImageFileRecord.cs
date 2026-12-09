@@ -6,6 +6,7 @@ public sealed record ImageFileRecord(string FullPath, long SizeBytes, DateTime L
     public string? DuplicateLabel { get; init; }
     public IReadOnlyList<string> LocalTags { get; init; } = [];
     public IReadOnlyList<string> ProviderTags { get; init; } = [];
+    public bool TagMetadataLoaded { get; init; }
     public bool HasLocalTags => LocalTags.Count > 0;
     public bool HasProviderTags => ProviderTags.Count > 0;
     public string ProviderTagText => ProviderTags.Count == 0 ? string.Empty : $"source: {string.Join(", ", ProviderTags)}";
