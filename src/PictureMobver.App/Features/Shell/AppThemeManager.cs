@@ -11,7 +11,7 @@ internal static class AppThemeManager
     public static void Apply(AppThemeSettings settings)
     {
         ArgumentNullException.ThrowIfNull(settings);
-        var application = Application.Current;
+        var application = Avalonia.Application.Current;
         if (application is null)
             return;
 
