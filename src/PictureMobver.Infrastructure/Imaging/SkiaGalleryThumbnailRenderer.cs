@@ -99,7 +99,7 @@ public static class SkiaGalleryThumbnailRenderer
             DrawTransparencyGrid(canvas, containRect, tileSize);
             using var clip = new SKPath();
             clip.AddRoundRect(containRect, tileSize * 0.025f, tileSize * 0.025f);
-            using (var imagePaint = new SKPaint { IsAntialias = true, FilterQuality = SKFilterQuality.High })
+            using (var imagePaint = new SKPaint { IsAntialias = true })
             {
                 canvas.Save();
                 canvas.ClipPath(clip, antialias: true);
