@@ -120,6 +120,10 @@ public sealed partial class MainWindow : Window
         var localLibraryView = new LocalLibraryView(
             ImageList,
             PreviewImage,
+            LocalTagsPanel,
+            LocalTagInput,
+            AddLocalTagButton,
+            LocalTagSuggestions,
             SourceLabel,
             QueueLabel,
             StatusLabel,
@@ -163,7 +167,10 @@ public sealed partial class MainWindow : Window
             _composition.PreviewProvider,
             _composition.FileSortService,
             _composition.DuplicateRepository,
-            _composition.DuplicateScanner);
+            _composition.DuplicateScanner,
+            _composition.MediaAssetRegistrar,
+            _composition.MediaLibraryRepository,
+            _composition.TagRepository);
         _galleryController = new GalleryController(
             galleryView,
             this,
