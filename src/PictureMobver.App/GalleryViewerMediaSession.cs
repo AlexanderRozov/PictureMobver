@@ -1,28 +1,105 @@
 using PictureMobver.Application.Gallery;
 using PictureMobver.Application.Sources;
 using PictureMobver.Core.Models;
+using PictureMobver.Infrastructure.Caching;
 
 namespace PictureMobver.App;
 
 /// <summary>
-/// Acquires and stages one verified viewer original. Cache and prefetch ownership
-/// intentionally remain with the window until the next extraction step.
+/// Owns viewer-original acquisition, disk-cache residency and next-item prefetch.
+/// It deliberately does not own decoded Avalonia bitmaps or animation state.
 /// </summary>
-internal sealed class GalleryViewerMediaSession
+internal sealed class GalleryViewerMediaSession : IAsyncDisposable
 {
     private const long MaxOriginalBytes = 512L * 1024 * 1024;
     private readonly GallerySourceProviderRegistry _providers;
     private readonly IMediaFileStore _mediaFileStore;
+    private readonly ViewerMediaDiskCache _cache;
 
     public GalleryViewerMediaSession(
         GallerySourceProviderRegistry providers,
-        IMediaFileStore mediaFileStore)
+        IMediaFileStore mediaFileStore,
+        ViewerMediaDiskCache cache)
     {
         _providers = providers ?? throw new ArgumentNullException(nameof(providers));
         _mediaFileStore = mediaFileStore ?? throw new ArgumentNullException(nameof(mediaFileStore));
+        _cache = cache ?? throw new ArgumentNullException(nameof(cache));
     }
 
-    public async Task<GalleryViewerOriginal> StageOriginalAsync(
+    public async Task<GalleryViewerOriginal> LoadOriginalAsync(
+        GalleryPost post,
+        int mediaIndex,
+        IReadOnlyDictionary<(string SourceId, long Id), LocalGalleryFile> localFiles,
+        bool useCache,
+        CancellationToken cancellationToken)
+    {
+        var cacheKey = new ViewerMediaCacheKey(post.SourceId, post.Id, mediaIndex);
+        if (useCache && _cache.TryGet(cacheKey, out var cached))
+        {
+            await _cache.SetActiveAsync(cacheKey);
+            return new GalleryViewerOriginal(cached.File, cached.IsLocal, cached.IsSample, IsCached: true, CacheHit: true);
+        }
+
+        var original = await StageOriginalAsync(post, mediaIndex, localFiles, cancellationToken);
+        if (!useCache)
+            return new GalleryViewerOriginal(original.File, original.IsLocal, original.IsSample, IsCached: false, CacheHit: false);
+
+        try
+        {
+            await _cache.StoreAsync(cacheKey, new CachedViewerMedia(original.File, original.IsLocal, original.IsSample));
+            await _cache.SetActiveAsync(cacheKey);
+            return new GalleryViewerOriginal(original.File, original.IsLocal, original.IsSample, IsCached: true, CacheHit: false);
+        }
+        catch
+        {
+            // StoreAsync may have committed the entry before a later cleanup operation failed.
+            if (!_cache.Contains(cacheKey))
+                await _mediaFileStore.DeleteStagedAsync(original.File.Path);
+            throw;
+        }
+    }
+
+    public async Task<StagedMediaFile?> PrefetchNextAsync(
+        GalleryPost post,
+        int mediaIndex,
+        IReadOnlyDictionary<(string SourceId, long Id), LocalGalleryFile> localFiles,
+        CancellationToken cancellationToken)
+    {
+        var cacheKey = new ViewerMediaCacheKey(post.SourceId, post.Id, mediaIndex);
+        if (_cache.TryGet(cacheKey, out _))
+            return null;
+
+        var provider = _providers.GetRequired(post.SourceId);
+        var mediaCount = await provider.GetViewerMediaCountOrSingleAsync(post, cancellationToken);
+        // A known total bounds the prefetch; an unknown total means "try it".
+        if (mediaCount.HasValue && mediaIndex >= Math.Max(1, mediaCount.Value))
+            return null;
+        if (_cache.TryGet(cacheKey, out _))
+            return null;
+
+        var original = await StageOriginalAsync(post, mediaIndex, localFiles, cancellationToken);
+        try
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            await _cache.StoreAsync(cacheKey,
+                new CachedViewerMedia(original.File, original.IsLocal, original.IsSample));
+            return original.File;
+        }
+        catch
+        {
+            if (!_cache.Contains(cacheKey))
+                await _mediaFileStore.DeleteStagedAsync(original.File.Path);
+            throw;
+        }
+    }
+
+    public Task SetActiveAsync(ViewerMediaCacheKey? key) => _cache.SetActiveAsync(key);
+
+    public bool Contains(ViewerMediaCacheKey key) => _cache.Contains(key);
+
+    public ValueTask DisposeAsync() => _cache.DisposeAsync();
+
+    private async Task<GalleryViewerOriginal> StageOriginalAsync(
         GalleryPost post,
         int mediaIndex,
         IReadOnlyDictionary<(string SourceId, long Id), LocalGalleryFile> localFiles,
@@ -49,7 +126,7 @@ internal sealed class GalleryViewerMediaSession
                     FileShare.Read, 128 * 1024, FileOptions.Asynchronous | FileOptions.SequentialScan);
                 var stagedLocal = await _mediaFileStore.StageAsync(
                     localStream, post.FileExtension, MaxOriginalBytes, cancellationToken);
-                return new GalleryViewerOriginal(stagedLocal, true, localFile.IsSample);
+                return new GalleryViewerOriginal(stagedLocal, true, localFile.IsSample, IsCached: false, CacheHit: false);
             }
             catch (OperationCanceledException)
             {
@@ -80,7 +157,7 @@ internal sealed class GalleryViewerMediaSession
                             : await provider.OpenReadAsync(candidates[candidateIndex], cancellationToken);
                         var staged = await _mediaFileStore.StageAsync(
                             source, post.FileExtension, MaxOriginalBytes, cancellationToken);
-                        return new GalleryViewerOriginal(staged, false, post.IsSample);
+                        return new GalleryViewerOriginal(staged, false, post.IsSample, IsCached: false, CacheHit: false);
                     }
                     catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
                     {
@@ -126,4 +203,6 @@ internal sealed class GalleryViewerMediaSession
 internal sealed record GalleryViewerOriginal(
     StagedMediaFile File,
     bool IsLocal,
-    bool IsSample);
+    bool IsSample,
+    bool IsCached,
+    bool CacheHit);
