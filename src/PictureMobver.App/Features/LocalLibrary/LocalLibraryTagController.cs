@@ -2,6 +2,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Media;
+using PictureMobver.Application.Tags;
 using PictureMobver.Core;
 using PictureMobver.Core.Media;
 using PictureMobver.Core.Tags;
@@ -19,6 +20,10 @@ internal sealed class LocalLibraryTagController : IDisposable
     private readonly IMediaLibraryRepository _mediaLibraryRepository;
     private readonly IMediaAssetRegistrar _mediaAssetRegistrar;
     private readonly ITagRepository _tagRepository;
+    private readonly AssignTagsUseCase _assignTags;
+    private readonly RemoveTagsUseCase _removeTags;
+    private readonly SearchTagsUseCase _searchTags;
+    private readonly GetOrCreateTagUseCase _getOrCreateTag;
     private readonly ObservableCollection<ImageFileRecord> _allImages;
     private readonly ObservableCollection<ImageFileRecord> _visibleImages;
     private readonly Func<Task> _applySearchFilter;
@@ -37,6 +42,10 @@ internal sealed class LocalLibraryTagController : IDisposable
         IMediaLibraryRepository mediaLibraryRepository,
         IMediaAssetRegistrar mediaAssetRegistrar,
         ITagRepository tagRepository,
+        AssignTagsUseCase assignTags,
+        RemoveTagsUseCase removeTags,
+        SearchTagsUseCase searchTags,
+        GetOrCreateTagUseCase getOrCreateTag,
         ObservableCollection<ImageFileRecord> allImages,
         ObservableCollection<ImageFileRecord> visibleImages,
         Func<Task> applySearchFilter)
@@ -45,6 +54,10 @@ internal sealed class LocalLibraryTagController : IDisposable
         _mediaLibraryRepository = mediaLibraryRepository ?? throw new ArgumentNullException(nameof(mediaLibraryRepository));
         _mediaAssetRegistrar = mediaAssetRegistrar ?? throw new ArgumentNullException(nameof(mediaAssetRegistrar));
         _tagRepository = tagRepository ?? throw new ArgumentNullException(nameof(tagRepository));
+        _assignTags = assignTags ?? throw new ArgumentNullException(nameof(assignTags));
+        _removeTags = removeTags ?? throw new ArgumentNullException(nameof(removeTags));
+        _searchTags = searchTags ?? throw new ArgumentNullException(nameof(searchTags));
+        _getOrCreateTag = getOrCreateTag ?? throw new ArgumentNullException(nameof(getOrCreateTag));
         _allImages = allImages ?? throw new ArgumentNullException(nameof(allImages));
         _visibleImages = visibleImages ?? throw new ArgumentNullException(nameof(visibleImages));
         _applySearchFilter = applySearchFilter ?? throw new ArgumentNullException(nameof(applySearchFilter));
@@ -381,18 +394,10 @@ internal sealed class LocalLibraryTagController : IDisposable
 
         try
         {
-            var tag = await _tagRepository.GetOrCreateAsync(tagNamespace, name);
-            await _tagRepository.AssignAsync(
-            [
-                new MediaTagAssignment(
-                    assetId,
-                    tag.Id,
-                    TagOrigin.Local,
-                    null,
-                    tag.FullName,
-                    null,
-                    DateTimeOffset.UtcNow)
-            ]);
+            await _assignTags.ExecuteAsync(
+                assetId,
+                [new TagInput(tagNamespace, name)],
+                TagOrigin.Local);
             _view.LocalTagInput.Text = string.Empty;
             _view.LocalTagSuggestions.IsVisible = false;
             await RefreshTagsForImageAsync(item, assetId);
@@ -407,7 +412,7 @@ internal sealed class LocalLibraryTagController : IDisposable
     {
         try
         {
-            await _tagRepository.RemoveAsync(assetId, tagId, TagOrigin.Local);
+            await _removeTags.ExecuteAsync(assetId, [tagId], TagOrigin.Local);
             await RefreshTagsForImageAsync(item, assetId);
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
@@ -433,7 +438,7 @@ internal sealed class LocalLibraryTagController : IDisposable
         try
         {
             await Task.Delay(250, token);
-            var tags = await _tagRepository.SearchAsync(prefix, 30, token);
+            var tags = await _searchTags.ExecuteAsync(prefix, 30, token);
             if (token.IsCancellationRequested ||
                 !string.Equals(_view.LocalTagInput.Text?.Trim(), prefix, StringComparison.Ordinal))
                 return;
@@ -465,7 +470,7 @@ internal sealed class LocalLibraryTagController : IDisposable
 
         try
         {
-            var tag = await _tagRepository.GetOrCreateAsync(tagNamespace, name);
+            var tag = await _getOrCreateTag.ExecuteAsync(new TagInput(tagNamespace, name));
             var target = include ? _includedFilters : _excludedFilters;
             var opposite = include ? _excludedFilters : _includedFilters;
             if (!target.Contains(tag.FullName, StringComparer.OrdinalIgnoreCase))
