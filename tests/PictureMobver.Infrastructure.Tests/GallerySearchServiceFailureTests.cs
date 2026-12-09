@@ -28,10 +28,31 @@ public sealed class GallerySearchServiceFailureTests
         Assert.Equal(1, healthyProvider.SearchCalls);
     }
 
+
+    [Fact]
+    public async Task SearchAsync_KeepsPostsCollectedBeforeProviderFailure()
+    {
+        var partialProvider = new SearchFailureTestProvider(
+            "partial", "Partial source", failSearch: false, failAfterFirstPage: true);
+        var providers = new GallerySourceProviderRegistry([partialProvider]);
+        var service = new GallerySearchService(new SearchGalleryPageUseCase(providers));
+
+        var result = await service.SearchAsync(
+            [partialProvider],
+            GallerySearchCriteria.Empty,
+            new GallerySearchOptions(Page: 1, PageSize: 20, SafetyPageLimit: 3, PageConcurrency: 1));
+
+        var source = Assert.Single(result.Sources);
+        Assert.Single(source.Posts);
+        Assert.Contains(source.IncompleteReasons,
+            reason => reason.Contains("page 2", StringComparison.Ordinal));
+    }
+
     private sealed class SearchFailureTestProvider(
         string sourceId,
         string displayName,
-        bool failSearch) : IGallerySourceProvider
+        bool failSearch,
+        bool failAfterFirstPage = false) : IGallerySourceProvider
     {
         public string SourceId { get; } = sourceId;
         public string DisplayName { get; } = displayName;
@@ -42,8 +63,16 @@ public sealed class GallerySearchServiceFailureTests
             CancellationToken cancellationToken = default)
         {
             SearchCalls++;
-            if (failSearch)
+            if (failSearch || (failAfterFirstPage && request.Page > 1))
                 throw new InvalidOperationException("Simulated provider failure.");
+
+            if (failAfterFirstPage)
+            {
+                var post = new GalleryPost(
+                    SourceId, 101, "https://example.test/preview.jpg",
+                    "https://example.test/image.jpg", [], 640, 480, 1024, "safe", ".jpg");
+                return Task.FromResult(new GallerySearchPage([post], request.Page, HasMore: true));
+            }
 
             return Task.FromResult(new GallerySearchPage([], request.Page, HasMore: false));
         }
