@@ -259,8 +259,13 @@ internal sealed partial class GalleryController : IDisposable
         _galleryQueueInitialization = LoadGalleryQueueAsync();
 
         LoadDownloadAllSettings();
-        if (_galleryBrowserState.IsPaused)
-            _galleryLoadingPauseGate.Pause();
+
+        // Pause is a runtime control, not a durable session state. The browser session
+        // is restored automatically below, so restoring a persisted paused gate here
+        // would block its very first provider request until the user manually resumes.
+        _galleryLoadingPauseGate.Resume();
+        _galleryBrowserState.IsPaused = false;
+
         UpdateGalleryLoadingPauseButton();
         _ = RestoreGalleryBrowserSessionAsync();
         _view.XBrowserDestinationLabel.Text = string.IsNullOrWhiteSpace(_galleryDestination)
