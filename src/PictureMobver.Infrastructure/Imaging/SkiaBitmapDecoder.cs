@@ -6,12 +6,13 @@ namespace PictureMobver.Infrastructure.Imaging;
 
 /// <summary>
 /// Shared bounded Skia decode policy for preview and gallery thumbnail pipelines.
-/// Returned bitmaps are caller-owned and use BGRA8888 with premultiplied alpha.
+/// Default output is BGRA8888 with premultiplied alpha; alternate decode formats
+/// are normalized before crossing the ImagePreview boundary.
 /// </summary>
 internal static class SkiaBitmapDecoder
 {
-    private const int MaximumPreviewDimension = 4096;
-    private const long MaximumPreviewPixels = 4_194_304;
+    internal const int MaximumPreviewDimension = 4096;
+    internal const long MaximumPreviewPixels = 4_194_304;
 
     // Linear filtering avoids nearest-neighbour artifacts during thumbnail and preview downscaling.
     public static readonly SKSamplingOptions ResizeSampling = new(SKFilterMode.Linear);
@@ -198,9 +199,10 @@ internal static class SkiaBitmapDecoder
 
     private static void ValidateBounds(int maxWidth, int maxHeight)
     {
-        if (maxWidth <= 0 || maxHeight <= 0)
-            throw new ArgumentOutOfRangeException(
-                nameof(maxWidth), "Maximum image dimensions must be positive.");
+        if (maxWidth <= 0)
+            throw new ArgumentOutOfRangeException(nameof(maxWidth), "Maximum image width must be positive.");
+        if (maxHeight <= 0)
+            throw new ArgumentOutOfRangeException(nameof(maxHeight), "Maximum image height must be positive.");
     }
 
     private static string FormatSourceName(string? sourceName) =>
