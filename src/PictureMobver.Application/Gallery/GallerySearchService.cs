@@ -55,10 +55,30 @@ public sealed class GallerySearchService
         GallerySearchOptions options,
         CancellationToken cancellationToken)
     {
-        var page = await _searchPage.ExecuteAsync(
-            provider.SourceId,
-            new GallerySearchRequest(query, options.NormalizedPage, options.NormalizedPageSize),
-            cancellationToken);
+        GallerySearchPage page;
+        try
+        {
+            page = await _searchPage.ExecuteAsync(
+                provider.SourceId,
+                new GallerySearchRequest(query, options.NormalizedPage, options.NormalizedPageSize),
+                cancellationToken);
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception exception)
+        {
+            return new GallerySourceSearchResult(
+                provider.SourceId,
+                provider.DisplayName,
+                [],
+                null,
+                false,
+                null,
+                false,
+                [$"{provider.DisplayName}: search failed: {exception.Message}"]);
+        }
 
         return new GallerySourceSearchResult(
             provider.SourceId,
@@ -136,18 +156,41 @@ public sealed class GallerySearchService
                     pageNumbers[^1],
                     allProviderPosts.Count));
 
-                var pageBatch = await Task.WhenAll(pageNumbers.Select(pageNumber =>
-                    _searchPage.ExecuteAsync(
-                        provider.SourceId,
-                        new GallerySearchRequest(activeQuery, pageNumber, options.NormalizedPageSize),
-                        cancellationToken)));
+                var pageBatch = await Task.WhenAll(pageNumbers.Select(async pageNumber =>
+                {
+                    try
+                    {
+                        var page = await _searchPage.ExecuteAsync(
+                            provider.SourceId,
+                            new GallerySearchRequest(activeQuery, pageNumber, options.NormalizedPageSize),
+                            cancellationToken);
+                        return (Page: page, Error: (Exception?)null);
+                    }
+                    catch (OperationCanceledException)
+                    {
+                        throw;
+                    }
+                    catch (Exception exception)
+                    {
+                        return (Page: (GallerySearchPage?)null, Error: exception);
+                    }
+                }));
 
                 await WaitWhilePausedAsync(callbacks, cancellationToken);
                 cancellationToken.ThrowIfCancellationRequested();
 
                 for (var pageIndex = 0; pageIndex < pageBatch.Length; pageIndex++)
                 {
-                    var page = pageBatch[pageIndex];
+                    var batchItem = pageBatch[pageIndex];
+                    if (batchItem.Error is { } pageError)
+                    {
+                        earlyTerminationReason =
+                            $"page {pageNumbers[pageIndex]} failed: {pageError.Message}";
+                        stopLoading = true;
+                        break;
+                    }
+
+                    var page = batchItem.Page!;
                     summaryMetadataPage ??= page;
                     windowFirstPage ??= page;
                     lastPage = page;
