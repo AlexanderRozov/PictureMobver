@@ -7,7 +7,7 @@ namespace PictureMobver.Infrastructure.Media;
 /// Registers an existing local image in the Media Library using the same hashing
 /// implementation as Duplicate Finder. Hashing is streamed by ImageFileHasher.
 /// </summary>
-public sealed class MediaAssetRegistrar
+public sealed class MediaAssetRegistrar : IMediaAssetRegistrar
 {
     private readonly ImageFileHasher _hasher;
     private readonly IMediaLibraryRepository _repository;
