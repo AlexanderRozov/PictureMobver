@@ -278,6 +278,7 @@ internal sealed partial class GalleryController
             return;
         }
 
+        var assetId = _selectedGalleryTagAssetId.Value;
         var (tagNamespace, name) = SplitGalleryTag(rawTag);
         if (name.Length == 0)
             return;
@@ -288,7 +289,7 @@ internal sealed partial class GalleryController
             await _composition.TagRepository.AssignAsync(
             [
                 new MediaTagAssignment(
-                    _selectedGalleryTagAssetId.Value,
+                    assetId,
                     tag.Id,
                     TagOrigin.Local,
                     null,
@@ -299,7 +300,8 @@ internal sealed partial class GalleryController
 
             _view.GalleryLocalTagInput.Text = string.Empty;
             _view.GalleryLocalTagSuggestions.IsVisible = false;
-            await LoadGalleryLocalTagsAsync(preview);
+            if (ReferenceEquals(_selectedGalleryTagsPreview, preview))
+                await LoadGalleryLocalTagsAsync(preview);
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
@@ -313,11 +315,13 @@ internal sealed partial class GalleryController
             _selectedGalleryTagsPreview is not { } preview)
             return;
 
+        var assetId = _selectedGalleryTagAssetId.Value;
         try
         {
             await _composition.TagRepository.RemoveAsync(
-                _selectedGalleryTagAssetId.Value, tagId, TagOrigin.Local);
-            await LoadGalleryLocalTagsAsync(preview);
+                assetId, tagId, TagOrigin.Local);
+            if (ReferenceEquals(_selectedGalleryTagsPreview, preview))
+                await LoadGalleryLocalTagsAsync(preview);
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
