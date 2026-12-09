@@ -198,3 +198,8 @@ SkiaSharp remains an Infrastructure implementation detail. Never expose native S
 - Made Skia resampling explicit for preview normalization and gallery cover/contain rendering. These presentation paths use linear sampling rather than relying on the default nearest-neighbour mode. Perceptual-hash normalization deliberately retains Skia's previous default sampling to avoid silently changing persisted pHash semantics; any future hash-algorithm change must include a version/migration strategy.
 
 - Tightened native-buffer ownership in the shared decoder: cache and validate the native pixel pointer before copying, and dispose the destination bitmap if preview-buffer conversion fails. Added exception-safe disposal to perceptual-hash normalization as well.
+
+- Removed the preview provider's unbounded `SKBitmap.Decode(stream)` fallback. If BGRA scaled decode is rejected, the provider retries through `SKCodec.GetPixels` using RGBA output at the same bounded dimensions; the result is then normalized back to canonical BGRA premultiplied pixels.
+- Added a shared decode-output ceiling of 4096 pixels per dimension and 4,194,304 pixels total. This also protects callers that accidentally request very large preview bounds; no source image is upscaled.
+- Capped each preview provider's concurrent decode slots at four (default remains two), even if a caller supplies a larger value.
+- Added tests for the global pixel budget and bounded RGBA fallback normalization. They are authored but not executed.
