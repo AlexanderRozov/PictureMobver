@@ -44,6 +44,8 @@ public sealed class GalleryPostPreview : INotifyPropertyChanged, IDisposable
 
     /// <summary>Local, user-managed tags loaded from the Media Library.</summary>
     public IReadOnlyList<string> LocalTags => _localTags;
+    public bool HasLocalTags => _localTags.Count > 0;
+    public string LocalTagText => _localTags.Count == 0 ? string.Empty : $"local: {string.Join(", ", _localTags)}";
 
     public Bitmap? Thumbnail
     {
@@ -112,6 +114,8 @@ public sealed class GalleryPostPreview : INotifyPropertyChanged, IDisposable
             return;
         _localTags = normalized;
         OnPropertyChanged(nameof(LocalTags));
+        OnPropertyChanged(nameof(HasLocalTags));
+        OnPropertyChanged(nameof(LocalTagText));
     }
 
     /// <summary>Sets the tile state: lane colour while downloading, green done, orange sample-only, red failed.</summary>
