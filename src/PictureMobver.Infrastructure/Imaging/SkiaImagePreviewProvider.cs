@@ -39,12 +39,20 @@ public sealed class SkiaImagePreviewProvider : IImagePreviewProvider
             // output buffer. Retry through Skia's bitmap decoder and an explicit canvas
             // conversion; this also normalizes the source alpha type before Avalonia sees it.
             cancellationToken.ThrowIfCancellationRequested();
+            await using var fallbackInfoStream = await _source.OpenReadAsync(asset, cancellationToken).ConfigureAwait(false);
+            using var fallbackCodec = SKCodec.Create(fallbackInfoStream);
+            var fallbackOrigin = fallbackCodec?.EncodedOrigin ?? SKEncodedOrigin.TopLeft;
+
             await using var fallbackStream = await _source.OpenReadAsync(asset, cancellationToken).ConfigureAwait(false);
             using var decoded = SKBitmap.Decode(fallbackStream);
             if (decoded is null)
                 throw new InvalidDataException($"Image decode failed ({result}) and fallback decoding failed: {asset.DisplayName}");
 
-            using var normalized = SkiaBitmapDecoder.ResizeAndNormalize(decoded, maxWidth, maxHeight);
+            using var oriented = fallbackOrigin == SKEncodedOrigin.TopLeft
+                ? null
+                : SkiaImageOrientation.Apply(decoded, fallbackOrigin);
+            using var normalized = SkiaBitmapDecoder.ResizeAndNormalize(
+                oriented ?? decoded, maxWidth, maxHeight);
             return SkiaBitmapDecoder.ToPreview(normalized);
         }
         finally
