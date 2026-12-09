@@ -353,3 +353,14 @@ No build, tests or CI were run, as requested.
 - The preview surface remains clipped to its rounded container. The image retains `Stretch=Uniform` in the Local Browser and selected-image preview; thumbnails retain `UniformToFill`.
 - No decoder, color conversion, alpha premultiplication, or cache policy was changed.
 - Build, tests and CI were not run.
+
+## Local Browser alpha-transfer diagnostics
+
+- Added `Trace.WriteLine` diagnostics around `LocalLibraryController.CreateBitmap`.
+- On each selected preview, the output records source filename, dimensions, canonical BGRA8888/Premul source contract, source stride and buffer length.
+- The Skia-side byte array is scanned for fully transparent, partially transparent and opaque pixels, alpha range, and pixels violating the premultiplied-alpha invariant (a color component greater than alpha).
+- After copying into Avalonia `WriteableBitmap`, the target stride, pixel format and alpha format are logged, and alpha-category counts are measured again from the locked target memory.
+- Preview exceptions are logged with the full exception and source path.
+- Logging uses `System.Diagnostics.Trace`; the app already configures Avalonia `.LogToTrace()`, so inspect the Visual Studio Output window (Debug) or the process trace output.
+- This is diagnostic instrumentation only. No pixel format, alpha format, decoder, or rendering behavior was intentionally changed.
+- Build and tests were not run.
