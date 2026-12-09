@@ -295,3 +295,18 @@ SkiaSharp remains an Infrastructure implementation detail. Never expose native S
 - Save dialogs, format selection, suggested filenames, direct `IStorageFile` writing, atomic folder writing, output-length/hash handoff and sequential outcome accounting remain in `GalleryImageViewerWindow` unchanged.
 - Added Infrastructure tests for all three output formats, SHA-256 consistency, EXIF rotation and rejection above the export working-set budget. Tests are authored but not run.
 - No build, tests or CI were run. The current limit bounds decoded native bitmap working memory; encoded `SKData` plus the returned managed byte array still add output-size-dependent memory. A future streaming encoder would be a separate change and is not part of this extraction.
+
+### Gallery viewer sequential workflow — audit and extraction, step 1
+
+- Audited the sequential workflow before extracting it. The old window loop owned post/media traversal, cursor progression, pause/stop flags, saved/failed counters, outcome-journal writes and the calls into loading/saving.
+- Lifecycle findings:
+  - The sequential loop task was not retained by the window. Shutdown awaited the active media load and save, but could finish while the outer traversal or an outcome-journal write was still running.
+  - The first provider media-count request could start before `_loadCancellation` existed, so Stop could not cancel that initial enumeration.
+  - Pause was boundary-based: a media item already being loaded/saved completed, then the cursor remained on the next item for Resume. This behavior is preserved.
+  - `SaveCurrentAsync` re-enabled the Save buttons in its `finally` block without checking sequential mode. The buttons now remain disabled until sequential processing ends or is stopped.
+- Added `GalleryViewerSequentialSession` to own traversal, current post/media cursor, pause/resume gate, stop cancellation, completion state, saved/failed counters and outcome-journal persistence. The session uses the existing provider registry and journal; no new persistence model or schema was introduced.
+- Kept Avalonia-specific work in `GalleryImageViewerWindow`. The window supplies a callback that loads and saves one media item, plus a small position callback to update the existing ViewModel and UI. The per-item result is a separate small type.
+- Stop now cancels the session token. That token is linked into the current viewer load and propagated through conversion, output stream copying/flushing and atomic folder save. A completed item's journal record is still written even if Stop is requested immediately after that item.
+- Window shutdown now stops and awaits the entire sequential session before releasing the active staged file, image resources and media cache. The session's cancellation source is disposed as part of that shutdown.
+- Added App tests for pausing between media items, resuming from the next item, and cancelling/awaiting a blocked initial media-count request. Tests are authored but not run.
+- No build, tests or CI were run. Existing sequential output naming, original/converted format selection, SHA-256 verification, reduced/sample status and journal schema remain unchanged.
