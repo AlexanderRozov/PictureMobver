@@ -55,10 +55,30 @@ public sealed class GallerySearchService
         GallerySearchOptions options,
         CancellationToken cancellationToken)
     {
-        var page = await _searchPage.ExecuteAsync(
-            provider.SourceId,
-            new GallerySearchRequest(query, options.NormalizedPage, options.NormalizedPageSize),
-            cancellationToken);
+        GallerySearchPage page;
+        try
+        {
+            page = await _searchPage.ExecuteAsync(
+                provider.SourceId,
+                new GallerySearchRequest(query, options.NormalizedPage, options.NormalizedPageSize),
+                cancellationToken);
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception exception)
+        {
+            return new GallerySourceSearchResult(
+                provider.SourceId,
+                provider.DisplayName,
+                [],
+                null,
+                false,
+                null,
+                false,
+                [$"{provider.DisplayName}: search failed: {exception.Message}"]);
+        }
 
         return new GallerySourceSearchResult(
             provider.SourceId,
@@ -136,11 +156,26 @@ public sealed class GallerySearchService
                     pageNumbers[^1],
                     allProviderPosts.Count));
 
-                var pageBatch = await Task.WhenAll(pageNumbers.Select(pageNumber =>
-                    _searchPage.ExecuteAsync(
-                        provider.SourceId,
-                        new GallerySearchRequest(activeQuery, pageNumber, options.NormalizedPageSize),
-                        cancellationToken)));
+                GallerySearchPage[] pageBatch;
+                try
+                {
+                    pageBatch = await Task.WhenAll(pageNumbers.Select(pageNumber =>
+                        _searchPage.ExecuteAsync(
+                            provider.SourceId,
+                            new GallerySearchRequest(activeQuery, pageNumber, options.NormalizedPageSize),
+                            cancellationToken)));
+                }
+                catch (OperationCanceledException)
+                {
+                    throw;
+                }
+                catch (Exception exception)
+                {
+                    incompleteReasons.Add(
+                        $"{provider.DisplayName}: search failed on pages {pageNumbers[0]}–{pageNumbers[^1]}: {exception.Message}");
+                    stopLoading = true;
+                    break;
+                }
 
                 await WaitWhilePausedAsync(callbacks, cancellationToken);
                 cancellationToken.ThrowIfCancellationRequested();
@@ -217,6 +252,14 @@ public sealed class GallerySearchService
                 reachedSafetyLimit = true;
 
             finalPage = lastPage;
+
+            // A provider failure ends only this provider's pagination. Posts from all
+            // previously completed pages remain in the outcome and other providers run.
+            if (stopLoading && lastPage is null && incompleteReasons.Count > 0)
+                break;
+            if (incompleteReasons.Count > 0 &&
+                incompleteReasons[^1].StartsWith($"{provider.DisplayName}: search failed", StringComparison.Ordinal))
+                break;
 
             if (windowFirstPage?.TotalCount is long windowEstimate)
                 estimatedCountAcrossWindows += windowEstimate;
