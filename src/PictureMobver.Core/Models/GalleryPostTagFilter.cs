@@ -1,50 +1,63 @@
 namespace PictureMobver.Core.Models;
 
-/// <summary>Applies source-independent exclusion rules to gallery post metadata.</summary>
+/// <summary>Applies source-independent include/exclude rules to gallery post metadata.</summary>
 public static class GalleryPostTagFilter
 {
     /// <summary>
-    /// Returns true when a post contains any excluded tag. E-Hentai currently exposes
-    /// gallery titles instead of structured tags, so title words are used as a fallback.
+    /// Returns true only when every included tag is present and no excluded tag is present.
+    /// E-Hentai currently exposes gallery titles instead of structured tags, so title words
+    /// are used as a fallback for both include and exclude matching.
     /// </summary>
+    public static bool Matches(
+        GalleryPost post,
+        IReadOnlyCollection<string> includedTags,
+        IReadOnlyCollection<string> excludedTags)
+    {
+        ArgumentNullException.ThrowIfNull(post);
+        ArgumentNullException.ThrowIfNull(includedTags);
+        ArgumentNullException.ThrowIfNull(excludedTags);
+
+        foreach (var includedTag in includedTags)
+        {
+            if (!string.IsNullOrWhiteSpace(includedTag) && !ContainsTag(post, includedTag))
+                return false;
+        }
+
+        return !IsExcludedByTags(post, excludedTags);
+    }
+
+    /// <summary>Returns true when a post contains any excluded tag.</summary>
     public static bool IsExcludedByTags(GalleryPost post, IReadOnlyCollection<string> excludedTags)
     {
         ArgumentNullException.ThrowIfNull(post);
         ArgumentNullException.ThrowIfNull(excludedTags);
 
-        if (excludedTags.Count == 0)
-            return false;
+        return excludedTags.Any(tag => !string.IsNullOrWhiteSpace(tag) && ContainsTag(post, tag));
+    }
 
-        foreach (var excludedTag in excludedTags)
-        {
-            if (string.IsNullOrWhiteSpace(excludedTag))
-                continue;
+    public static bool ContainsTag(GalleryPost post, string tag)
+    {
+        ArgumentNullException.ThrowIfNull(post);
+        ArgumentException.ThrowIfNullOrWhiteSpace(tag);
 
-            var normalized = NormalizeTag(excludedTag);
-            if (post.Tags.Any(tag => string.Equals(NormalizeTag(tag), normalized,
-                    StringComparison.OrdinalIgnoreCase)))
-                return true;
+        var normalized = NormalizeTag(tag);
+        if (post.Tags.Any(value => string.Equals(NormalizeTag(value), normalized,
+                StringComparison.OrdinalIgnoreCase)))
+            return true;
 
-            if (post.SourceId.Equals("e-hentai", StringComparison.OrdinalIgnoreCase) &&
-                TitleContainsTerm(post.Tags, excludedTag))
-                return true;
-        }
-
-        return false;
+        return post.SourceId.Equals("e-hentai", StringComparison.OrdinalIgnoreCase) &&
+               TitleContainsTerm(post.Tags, tag);
     }
 
     private static string NormalizeTag(string value) => value.Trim().Replace(' ', '_');
 
-    private static bool TitleContainsTerm(IReadOnlyList<string> titleParts, string excludedTag)
+    private static bool TitleContainsTerm(IReadOnlyList<string> titleParts, string term)
     {
         var title = string.Join(' ', titleParts).Replace('_', ' ');
-        var term = excludedTag.Replace('_', ' ').Trim();
-        if (term.Length == 0)
-            return false;
-
         var normalizedTitle = $" {NormalizeTitle(title)} ";
-        var normalizedTerm = $" {NormalizeTitle(term)} ";
-        return normalizedTitle.Contains(normalizedTerm, StringComparison.OrdinalIgnoreCase);
+        var normalizedTerm = $" {NormalizeTitle(term.Replace('_', ' ').Trim())} ";
+        return normalizedTerm.Length > 2 &&
+               normalizedTitle.Contains(normalizedTerm, StringComparison.OrdinalIgnoreCase);
     }
 
     private static string NormalizeTitle(string value)
