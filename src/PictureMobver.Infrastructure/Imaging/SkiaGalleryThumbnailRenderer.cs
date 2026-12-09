@@ -1,6 +1,5 @@
 using PictureMobver.Core.Models;
 using SkiaSharp;
-using System.Runtime.InteropServices;
 
 namespace PictureMobver.Infrastructure.Imaging;
 
@@ -14,7 +13,7 @@ public static class SkiaGalleryThumbnailRenderer
     public static ImagePreview DecodePreview(Stream stream, int maxWidth, int maxHeight)
     {
         using var bitmap = DecodeBitmap(stream, maxWidth, maxHeight);
-        return ToPreview(bitmap);
+        return SkiaBitmapDecoder.ToPreview(bitmap);
     }
 
     /// <summary>
@@ -33,33 +32,16 @@ public static class SkiaGalleryThumbnailRenderer
     public static ImagePreview DecodeGalleryTile(Stream stream, int tileSize = 360)
     {
         using var tile = DecodeGalleryTileBitmap(stream, tileSize);
-        return ToPreview(tile);
+        return SkiaBitmapDecoder.ToPreview(tile);
     }
 
     public static ImagePreview ComposeGalleryTile(ImagePreview preview, int tileSize = 360)
     {
         ArgumentNullException.ThrowIfNull(preview);
         ValidateTileSize(tileSize);
-        if (preview.Width <= 0 || preview.Height <= 0 ||
-            preview.RowBytes < checked(preview.Width * 4) ||
-            preview.Pixels.Length < checked(preview.RowBytes * preview.Height))
-            throw new InvalidDataException("The Skia preview buffer has invalid dimensions or stride.");
-
-        var sourceInfo = new SKImageInfo(
-            preview.Width, preview.Height, SKColorType.Bgra8888, SKAlphaType.Premul);
-        using var source = new SKBitmap(sourceInfo);
-        var rowBytes = checked(preview.Width * 4);
-        for (var y = 0; y < preview.Height; y++)
-        {
-            Marshal.Copy(
-                preview.Pixels,
-                y * preview.RowBytes,
-                IntPtr.Add(source.GetPixels(), y * source.RowBytes),
-                rowBytes);
-        }
-
+        using var source = SkiaBitmapDecoder.FromPreview(preview);
         using var output = ComposeGalleryTileBitmap(source, tileSize);
-        return ToPreview(output);
+        return SkiaBitmapDecoder.ToPreview(output);
     }
 
     private static SKBitmap DecodeBitmap(Stream stream, int maxWidth, int maxHeight) =>
@@ -157,6 +139,4 @@ public static class SkiaGalleryThumbnailRenderer
         }
     }
 
-    private static ImagePreview ToPreview(SKBitmap bitmap) =>
-        SkiaBitmapDecoder.ToPreview(bitmap);
-}
+
