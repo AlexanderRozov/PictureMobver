@@ -11,19 +11,41 @@ public static class GalleryPostTagFilter
     public static bool Matches(
         GalleryPost post,
         IReadOnlyCollection<string> includedTags,
+        IReadOnlyCollection<string> excludedTags) =>
+        Matches(post, [], includedTags, excludedTags);
+
+    /// <summary>
+    /// Matches the provider metadata plus optional local tags assigned by the user.
+    /// Each included tag must be present in either collection; one excluded tag is enough
+    /// to hide the post.
+    /// </summary>
+    public static bool Matches(
+        GalleryPost post,
+        IReadOnlyCollection<string> additionalTags,
+        IReadOnlyCollection<string> includedTags,
         IReadOnlyCollection<string> excludedTags)
     {
         ArgumentNullException.ThrowIfNull(post);
+        ArgumentNullException.ThrowIfNull(additionalTags);
         ArgumentNullException.ThrowIfNull(includedTags);
         ArgumentNullException.ThrowIfNull(excludedTags);
 
         foreach (var includedTag in includedTags)
         {
-            if (!string.IsNullOrWhiteSpace(includedTag) && !ContainsTag(post, includedTag))
+            if (string.IsNullOrWhiteSpace(includedTag))
+                continue;
+            if (!ContainsTag(post, includedTag) && !ContainsTag(additionalTags, includedTag))
                 return false;
         }
 
-        return !IsExcludedByTags(post, excludedTags);
+        foreach (var excludedTag in excludedTags)
+        {
+            if (!string.IsNullOrWhiteSpace(excludedTag) &&
+                (ContainsTag(post, excludedTag) || ContainsTag(additionalTags, excludedTag)))
+                return false;
+        }
+
+        return true;
     }
 
     /// <summary>Returns true when a post contains any excluded tag.</summary>
@@ -47,6 +69,13 @@ public static class GalleryPostTagFilter
 
         return post.SourceId.Equals("e-hentai", StringComparison.OrdinalIgnoreCase) &&
                TitleContainsTerm(post.Tags, tag);
+    }
+
+    private static bool ContainsTag(IReadOnlyCollection<string> tags, string tag)
+    {
+        var normalized = NormalizeTag(tag);
+        return tags.Any(value => string.Equals(NormalizeTag(value), normalized,
+            StringComparison.OrdinalIgnoreCase));
     }
 
     private static string NormalizeTag(string value) => value.Trim().Replace(' ', '_');
