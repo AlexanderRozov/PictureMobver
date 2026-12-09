@@ -70,6 +70,59 @@ internal static class SkiaBitmapDecoder
                 throw new InvalidDataException("Skia could not allocate the bounded decode pixel buffer.");
 
             result = codec.GetPixels(targetInfo, pixelAddress);
+            if (result == SKCodecResult.InvalidScale)
+            {
+                // Some formats (notably PNG) cannot decode to arbitrary scaled dimensions.
+                // For reasonably sized sources, decode at native dimensions within the same
+                // global pixel budget and resize in memory. Never use this fallback for huge
+                // sources because that would defeat bounded decoding.
+                bitmap.Dispose();
+                bitmap = null!;
+
+                if ((long)sourceInfo.Width * sourceInfo.Height > MaximumPreviewPixels)
+                    return null;
+
+                var nativeInfo = new SKImageInfo(
+                    sourceInfo.Width, sourceInfo.Height, colorType, alphaType);
+                using var nativeBitmap = new SKBitmap(nativeInfo);
+                var nativeAddress = nativeBitmap.GetPixels();
+                if (nativeAddress == IntPtr.Zero)
+                    throw new InvalidDataException("Skia could not allocate the native fallback pixel buffer.");
+
+                result = codec.GetPixels(nativeInfo, nativeAddress);
+                if (result is not (SKCodecResult.Success or SKCodecResult.IncompleteInput))
+                    return null;
+
+                using var orientedNative = codec.EncodedOrigin == SKEncodedOrigin.TopLeft
+                    ? null
+                    : SkiaImageOrientation.Apply(nativeBitmap, codec.EncodedOrigin);
+
+                var sourceForResize = orientedNative ?? nativeBitmap;
+                var finalInfo = CreateTargetInfo(
+                    sourceForResize.Width, sourceForResize.Height,
+                    swapsDimensions ? maxHeight : maxWidth,
+                    swapsDimensions ? maxWidth : maxHeight,
+                    colorType, alphaType);
+
+                var resized = new SKBitmap(finalInfo);
+                try
+                {
+                    using var canvas = new SKCanvas(resized);
+                    canvas.Clear(SKColors.Transparent);
+                    canvas.DrawBitmap(
+                        sourceForResize,
+                        new SKRect(0, 0, finalInfo.Width, finalInfo.Height),
+                        ResizeSampling);
+                    canvas.Flush();
+                    return resized;
+                }
+                catch
+                {
+                    resized.Dispose();
+                    throw;
+                }
+            }
+
             if (result is not (SKCodecResult.Success or SKCodecResult.IncompleteInput))
             {
                 bitmap.Dispose();
