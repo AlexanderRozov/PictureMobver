@@ -333,7 +333,7 @@ public sealed class GalleryImageViewerWindow : Window
             UpdateNavigationButtons();
             var cacheKey = new ViewerMediaCacheKey(post.SourceId, post.Id, _currentMediaIndex);
             var original = await _mediaSession.LoadOriginalAsync(
-                post, _currentMediaIndex, _localFiles, useCache: !_sequentialMode, token);
+                post, _currentMediaIndex, _localFiles, useCache: !_sequentialMode, cancellationToken: token);
             stagedMedia = original.File;
             stagedMediaIsCached = original.IsCached;
             var loadedFromLocal = original.IsLocal;
