@@ -3,6 +3,7 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Media;
 using PictureMobver.App.Features.LocalLibrary;
+using PictureMobver.App.Configuration;
 
 namespace PictureMobver.App.Features.Shell;
 
@@ -16,6 +17,7 @@ internal sealed class ShellController : IDisposable
     private readonly ShellView _view;
     private readonly LocalLibraryController _localLibrary;
     private bool _updatingUiScale;
+    private readonly AppThemeSettingsStore _themeSettingsStore = new();
 
     public ShellController(ShellView view, LocalLibraryController localLibrary)
     {
@@ -26,6 +28,7 @@ internal sealed class ShellController : IDisposable
     public void Attach(Window window)
     {
         ArgumentNullException.ThrowIfNull(window);
+        AppThemeManager.Apply(_themeSettingsStore.Load());
         _view.UiScaleLocalSlider.ValueChanged += (_, args) => ApplyUiScale(args.NewValue);
         _view.UiScaleGallerySlider.ValueChanged += (_, args) => ApplyUiScale(args.NewValue);
         _view.UiScaleDownloadsSlider.ValueChanged += (_, args) => ApplyUiScale(args.NewValue);
