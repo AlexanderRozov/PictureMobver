@@ -15,6 +15,7 @@ public sealed class SkiaImagePreviewProvider : IImagePreviewProvider
 
     public SkiaImagePreviewProvider(IImageSourceProvider source, int maxConcurrentDecodes = 2)
     {
+        ArgumentNullException.ThrowIfNull(source);
         _source = source;
         _decodeSlots = new SemaphoreSlim(Math.Clamp(maxConcurrentDecodes, 1, 4));
     }
@@ -31,7 +32,7 @@ public sealed class SkiaImagePreviewProvider : IImagePreviewProvider
             // Never pass codec.Info through to the UI. Indexed, grayscale, 16-bit and
             // opaque sources are converted by the shared decoder into canonical BGRA.
             using var bitmap = SkiaBitmapDecoder.TryDecodeBounded(
-                stream, maxWidth, maxHeight, out var result, out var encodedOrigin, asset.DisplayName);
+                stream, maxWidth, maxHeight, out var result, out _, asset.DisplayName);
             if (bitmap is not null)
                 return SkiaBitmapDecoder.ToPreview(bitmap);
 
