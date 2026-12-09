@@ -62,36 +62,8 @@ public static class SkiaGalleryThumbnailRenderer
         return ToPreview(output);
     }
 
-    private static SKBitmap DecodeBitmap(Stream stream, int maxWidth, int maxHeight)
-    {
-        ArgumentNullException.ThrowIfNull(stream);
-        if (maxWidth <= 0 || maxHeight <= 0)
-            throw new ArgumentOutOfRangeException(nameof(maxWidth));
-
-        using var codec = SKCodec.Create(stream)
-            ?? throw new InvalidDataException("Skia could not identify the image format.");
-        var source = codec.Info;
-        if (source.Width <= 0 || source.Height <= 0)
-            throw new InvalidDataException("The image has invalid dimensions.");
-
-        var scale = Math.Min(1d, Math.Min((double)maxWidth / source.Width, (double)maxHeight / source.Height));
-        var width = Math.Max(1, (int)Math.Round(source.Width * scale));
-        var height = Math.Max(1, (int)Math.Round(source.Height * scale));
-        var info = new SKImageInfo(width, height, SKColorType.Bgra8888, SKAlphaType.Premul);
-        var bitmap = new SKBitmap(info);
-        try
-        {
-            var result = codec.GetPixels(info, bitmap.GetPixels());
-            if (result is not (SKCodecResult.Success or SKCodecResult.IncompleteInput))
-                throw new InvalidDataException($"Skia image decode failed: {result}.");
-            return bitmap;
-        }
-        catch
-        {
-            bitmap.Dispose();
-            throw;
-        }
-    }
+    private static SKBitmap DecodeBitmap(Stream stream, int maxWidth, int maxHeight) =>
+        SkiaBitmapDecoder.DecodeBounded(stream, maxWidth, maxHeight);
 
     private static void ValidateTileSize(int tileSize)
     {
@@ -185,11 +157,6 @@ public static class SkiaGalleryThumbnailRenderer
         }
     }
 
-    private static ImagePreview ToPreview(SKBitmap bitmap)
-    {
-        var byteCount = checked(bitmap.RowBytes * bitmap.Height);
-        var pixels = new byte[byteCount];
-        Marshal.Copy(bitmap.GetPixels(), pixels, 0, byteCount);
-        return new ImagePreview(bitmap.Width, bitmap.Height, bitmap.RowBytes, pixels);
-    }
+    private static ImagePreview ToPreview(SKBitmap bitmap) =>
+        SkiaBitmapDecoder.ToPreview(bitmap);
 }
