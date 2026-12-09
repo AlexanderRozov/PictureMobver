@@ -162,17 +162,33 @@ internal sealed partial class GalleryController
             MinHeight = 650,
             CanResize = true,
             WindowStartupLocation = WindowStartupLocation.CenterOwner,
-            Background = new Avalonia.Media.SolidColorBrush(Avalonia.Media.Color.Parse("#1C1F25")),
-            Foreground = new Avalonia.Media.SolidColorBrush(Avalonia.Media.Color.Parse("#E8EAF0"))
+            Background = AppThemeManager.GetBrush("SurfaceBrush", "#1C1F25"),
+            Foreground = AppThemeManager.GetBrush("PrimaryTextBrush", "#E8EAF0")
         };
 
         var content = new StackPanel { Margin = new Avalonia.Thickness(18), Spacing = 10 };
-        content.Children.Add(new TextBlock { Text = "Rule34.xxx API credentials", FontSize = 17, FontWeight = Avalonia.Media.FontWeight.Bold });
+        var themeSettingsStore = new AppThemeSettingsStore();
+        var currentTheme = themeSettingsStore.Load();
+        content.Children.Add(new TextBlock { Text = "APPLICATION APPEARANCE", FontSize = 15, FontWeight = Avalonia.Media.FontWeight.Bold });
+        content.Children.Add(new TextBlock
+        {
+            Text = "The palette is applied to the main workspace, gallery and settings dialogs.",
+            TextWrapping = Avalonia.Media.TextWrapping.Wrap,
+            Foreground = AppThemeManager.GetBrush("SecondaryTextBrush", "#AAB0BC"),
+            FontSize = 10
+        });
+        var themeCombo = new ComboBox { ItemsSource = new[] { "Dark", "Light" }, SelectedItem = currentTheme.Theme, MinHeight = 34 };
+        var accentCombo = new ComboBox { ItemsSource = new[] { "Blue", "Violet", "Teal" }, SelectedItem = currentTheme.Accent, MinHeight = 34 };
+        content.Children.Add(new TextBlock { Text = "Theme", FontSize = 11 });
+        content.Children.Add(themeCombo);
+        content.Children.Add(new TextBlock { Text = "Accent colour", FontSize = 11 });
+        content.Children.Add(accentCombo);
+        content.Children.Add(new TextBlock { Text = "RULE34.XXX API CREDENTIALS", FontSize = 15, FontWeight = Avalonia.Media.FontWeight.Bold, Margin = new Avalonia.Thickness(0, 10, 0, 0) });
         content.Children.Add(new TextBlock
         {
             Text = "Rule34 made API credentials mandatory in August 2025. Create an account and generate the key in Account → Options → API Access Credentials.",
             TextWrapping = Avalonia.Media.TextWrapping.Wrap,
-            Foreground = new Avalonia.Media.SolidColorBrush(Avalonia.Media.Color.Parse("#AAB0BC")),
+            Foreground = AppThemeManager.GetBrush("SecondaryTextBrush", "#AAB0BC"),
             FontSize = 11
         });
         content.Children.Add(new TextBlock { Text = "API key", FontSize = 11 });
@@ -185,7 +201,7 @@ internal sealed partial class GalleryController
         {
             Text = "Credentials are stored locally in your PictureMobver application settings and sent only to Rule34.xxx API requests.",
             TextWrapping = Avalonia.Media.TextWrapping.Wrap,
-            Foreground = new Avalonia.Media.SolidColorBrush(Avalonia.Media.Color.Parse("#9299A6")),
+            Foreground = AppThemeManager.GetBrush("MutedTextBrush", "#9299A6"),
             FontSize = 10
         });
 
@@ -298,7 +314,27 @@ internal sealed partial class GalleryController
         _downloadAllSettings.IgnoredExtensions = extensionRows.Where(row => row.Ignore.IsChecked == true).Select(row => row.Extension).ToList();
         _composition.Rule34Provider.SetCredentials(_downloadAllSettings.Rule34ApiKey, _downloadAllSettings.Rule34UserId);
         SaveDownloadAllSettings();
-        _view.GalleryStatusLabel.Text = "Pixiv and Zerochan settings saved; provider configuration updated.";
+        try
+        {
+            var updatedTheme = new AppThemeSettings
+            {
+                Theme = themeCombo.SelectedItem?.ToString() == "Light" ? "Light" : "Dark",
+                Accent = accentCombo.SelectedItem?.ToString() switch
+                {
+                    "Violet" => "Violet",
+                    "Teal" => "Teal",
+                    _ => "Blue"
+                }
+            };
+            themeSettingsStore.Save(updatedTheme);
+            AppThemeManager.Apply(updatedTheme);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            _view.GalleryStatusLabel.Text = $"Provider settings saved, but appearance settings failed: {ex.Message}";
+            return;
+        }
+        _view.GalleryStatusLabel.Text = "Provider settings and application appearance saved.";
     }
 
     private GalleryDownloadAllSession CaptureDownloadAllSession(bool active) => new()
