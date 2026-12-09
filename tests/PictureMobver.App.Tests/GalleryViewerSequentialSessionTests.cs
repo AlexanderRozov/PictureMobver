@@ -49,12 +49,12 @@ public sealed class GalleryViewerSequentialSessionTests
             await Task.Yield();
 
             Assert.False(secondMediaStarted.Task.IsCompleted);
-            Assert.Equal([0], processed);
+            Assert.Equal(new[] { 0 }, processed);
 
             session.Resume();
             await completion.WaitAsync(TimeSpan.FromSeconds(5));
 
-            Assert.Equal([0, 1], processed);
+            Assert.Equal(new[] { 0, 1 }, processed);
             Assert.Equal(2, session.SavedCount);
             Assert.Equal(0, session.FailedCount);
             Assert.True(session.IsCompleted);
