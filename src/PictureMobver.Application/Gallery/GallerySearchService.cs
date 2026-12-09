@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using PictureMobver.Core.Abstractions;
 using PictureMobver.Core.Models;
 
@@ -13,6 +14,7 @@ public sealed class GallerySearchService
 {
     private const int GelbooruSearchWindowLimit = 8_400; // 42 HTML posts × 200 pages
     private const int MaxGelbooruCursorWindows = 100;
+    private const int MaxConcurrentProviderSearches = 3;
 
     private readonly SearchGalleryPageUseCase _searchPage;
 
@@ -32,20 +34,37 @@ public sealed class GallerySearchService
         callbacks ??= new GallerySearchCallbacks();
 
         var query = criteria.BuildQuery();
-        var results = new List<GallerySourceSearchResult>(providers.Count);
-        var livePostKeys = new HashSet<(string SourceId, long Id)>();
+        var results = new GallerySourceSearchResult[providers.Count];
+        var livePostKeys = new ConcurrentDictionary<(string SourceId, long Id), byte>();
 
-        foreach (var provider in providers)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            var result = options.NavigateOnly
-                ? await SearchSinglePageAsync(provider, criteria, query, options, cancellationToken)
-                : await SearchProviderAsync(
-                    provider, criteria, query, options, callbacks, livePostKeys, cancellationToken);
-            results.Add(result);
-        }
+        // Search independent providers concurrently. A slow or unreachable first source
+        // must not prevent the remaining selected galleries from producing visible posts.
+        // Keep the fan-out bounded because each provider may also request several pages.
+        using var providerConcurrency = new SemaphoreSlim(
+            Math.Max(1, Math.Min(MaxConcurrentProviderSearches, providers.Count)));
+        var providerTasks = providers
+            .Select((provider, index) => SearchOneProviderAsync(provider, index))
+            .ToArray();
 
+        await Task.WhenAll(providerTasks);
         return new GallerySearchOutcome(results, options.NormalizedPage, query);
+
+        async Task SearchOneProviderAsync(IGallerySourceProvider provider, int index)
+        {
+            await providerConcurrency.WaitAsync(cancellationToken);
+            try
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                results[index] = options.NavigateOnly
+                    ? await SearchSinglePageAsync(provider, criteria, query, options, cancellationToken)
+                    : await SearchProviderAsync(
+                        provider, criteria, query, options, callbacks, livePostKeys, cancellationToken);
+            }
+            finally
+            {
+                providerConcurrency.Release();
+            }
+        }
     }
 
     private async Task<GallerySourceSearchResult> SearchSinglePageAsync(
@@ -97,7 +116,7 @@ public sealed class GallerySearchService
         string query,
         GallerySearchOptions options,
         GallerySearchCallbacks callbacks,
-        HashSet<(string SourceId, long Id)> livePostKeys,
+        ConcurrentDictionary<(string SourceId, long Id), byte> livePostKeys,
         CancellationToken cancellationToken)
     {
         // Gelbooru limits a single search window on some deployments even when the site
@@ -235,7 +254,7 @@ public sealed class GallerySearchService
                             allProviderPosts.Add(post);
 
                             if (!GalleryPostTagFilter.IsExcludedByTags(post, criteria.ExcludedTags) &&
-                                livePostKeys.Add((post.SourceId, post.Id)))
+                                livePostKeys.TryAdd((post.SourceId, post.Id), 0))
                             {
                                 if (callbacks.OnPostDiscovered is { } onPostDiscovered)
                                     await onPostDiscovered(post, page.Page, cancellationToken);
