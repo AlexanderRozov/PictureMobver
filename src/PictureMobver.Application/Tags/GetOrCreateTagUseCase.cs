@@ -19,7 +19,7 @@ public sealed class GetOrCreateTagUseCase
             throw new ArgumentException("Tag name is required.", nameof(input));
 
         return _repository.GetOrCreateAsync(
-            input.Namespace ?? string.Empty,
+            input.Namespace,
             input.Name,
             cancellationToken);
     }
