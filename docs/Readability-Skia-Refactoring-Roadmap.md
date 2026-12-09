@@ -86,6 +86,7 @@ Do not make a universal image-processing abstraction with dozens of options. Pre
 - Added focused tests for name/extension/regex/tag prefixes, local/source tag separation, quoted phrases, negation, invalid regex handling and explicit include/exclude filters.
 - Extracted duplicate scan result-to-label projection into `DuplicateHighlightBuilder`. The controller now only applies the resulting labels to the observable collections and updates status text.
 - Added tests for empty scan results, unique labels, exact-vs-visual precedence, recoverable-byte formatting and case-insensitive normalized paths.
+- Extracted the Local Library duplicate-finder/review workflow into `LocalLibraryDuplicateController`. The main presenter now forwards the XAML review event and delegates refresh/open operations; duplicate repository/scanner dependencies are no longer stored by the main presenter.
 - Kept both extracted classes internal; no new public extension point was introduced.
 
 These are App-level presentation policies, not yet Application use cases. Keep them there until a second consumer justifies moving them inward.
