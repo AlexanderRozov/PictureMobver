@@ -107,9 +107,6 @@ internal sealed class GalleryViewerMediaSession : IAsyncDisposable
 
     public Task ClearActiveAsync() => _cache.SetActiveAsync(null);
 
-    public bool Contains(GalleryPost post, int mediaIndex) =>
-        _cache.Contains(new ViewerMediaCacheKey(post.SourceId, post.Id, mediaIndex));
-
     public ValueTask DisposeAsync() => _cache.DisposeAsync();
 
     private async Task<GalleryViewerOriginal> StageOriginalAsync(
