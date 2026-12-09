@@ -138,6 +138,17 @@ These are App-level presentation policies, not yet Application use cases. Keep t
 - No build, test or CI run was performed.
 - Build, tests and CI remain deferred until explicitly requested.
 
+### Gallery viewer media session — step 2
+
+- Moved viewer disk-cache ownership into `GalleryViewerMediaSession`: cache lookup, storage, active-key pinning, cache-hit reporting and async disposal now go through the session.
+- Moved next-item prefetch into the session as well. It checks the provider's known media count, reuses an existing cache entry, stages through the same local/provider acquisition path, and stores the verified original in the disk LRU.
+- Prefetch now shares retry and alternate-original URL handling with on-demand loading rather than maintaining a second, simpler network acquisition path.
+- The window retains only the prefetch cancellation source/task so it can cancel and await the operation during navigation and shutdown. It no longer knows how to stage or insert a prefetched file.
+- The active cache key remains pinned after a cache hit or newly staged load. Navigation first cancels and awaits prefetch, then clears the active key; the next load pins its own key before another prefetch starts. The existing LRU policy still evicts non-active entries first.
+- Save/navigation lifetime remains guarded in the window: navigation buttons and keyboard navigation are disabled during save, and shutdown awaits the active save before disposing the session/cache. Sequential mode continues to own its staged file directly and bypasses the cache.
+- Added an App test covering prefetch-to-load cache reuse, ensuring the provider is called once and the cached staged file is removed when the session is disposed. Existing Infrastructure coverage continues to verify active-entry protection when the disk budget is exceeded. Tests are authored but not run.
+- No build, tests or CI were run, as requested.
+
 ## Target dependency flow
 
 ```
