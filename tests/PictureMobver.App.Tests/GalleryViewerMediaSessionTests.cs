@@ -5,6 +5,7 @@ using PictureMobver.Application.Sources;
 using PictureMobver.Core.Abstractions;
 using PictureMobver.Core.Models;
 using PictureMobver.Infrastructure.Caching;
+using Xunit;
 
 namespace PictureMobver.App.Tests;
 
