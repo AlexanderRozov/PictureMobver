@@ -58,9 +58,10 @@ internal sealed partial class GalleryController
         viewer.Show(_owner);
     }
 
-    private void StopSequentialGalleryLoadingFromPanel()
+    private async Task StopSequentialGalleryLoadingFromPanelAsync()
     {
-        _sequentialGalleryViewer?.StopSequentialFromMainPanel();
+        if (_sequentialGalleryViewer is { } viewer)
+            await viewer.StopSequentialFromMainPanelAsync();
         _view.GallerySequentialStopButton.IsEnabled = false;
     }
 
