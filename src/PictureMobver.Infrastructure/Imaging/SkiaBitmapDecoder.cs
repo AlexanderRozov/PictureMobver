@@ -40,8 +40,14 @@ internal static class SkiaBitmapDecoder
             throw new InvalidDataException(
                 $"The image has invalid dimensions{FormatSourceName(sourceName)}.");
 
+        var swapsDimensions = codec.EncodedOrigin is
+            SKEncodedOrigin.LeftTop or SKEncodedOrigin.RightTop or
+            SKEncodedOrigin.RightBottom or SKEncodedOrigin.LeftBottom;
         var targetInfo = CreateTargetInfo(
-            sourceInfo.Width, sourceInfo.Height, maxWidth, maxHeight);
+            sourceInfo.Width,
+            sourceInfo.Height,
+            swapsDimensions ? maxHeight : maxWidth,
+            swapsDimensions ? maxWidth : maxHeight);
         var bitmap = new SKBitmap(targetInfo);
         try
         {
