@@ -10,6 +10,7 @@ using PictureMobver.Infrastructure.Downloads;
 using PictureMobver.Application.Gallery;
 using PictureMobver.Core.Abstractions;
 using PictureMobver.Core.Duplicates;
+using PictureMobver.Core.Media;
 using PictureMobver.Infrastructure.Files;
 using PictureMobver.Infrastructure.Sources;
 using PictureMobver.App.Configuration;
@@ -40,7 +41,7 @@ public sealed class DesktopComposition : IDisposable
         IImagePreviewProvider previewProvider,
         SqliteDuplicateIndexRepository duplicateRepository,
         SqliteMediaLibraryRepository mediaLibraryRepository,
-        MediaAssetRegistrar mediaAssetRegistrar,
+        IMediaAssetRegistrar mediaAssetRegistrar,
         SqliteTagRepository tagRepository,
         SqliteMediaSearchRepository mediaSearchRepository,
         GalleryDownloadQueue galleryQueue,
@@ -88,7 +89,7 @@ public sealed class DesktopComposition : IDisposable
     public IImagePreviewProvider PreviewProvider { get; }
     public SqliteDuplicateIndexRepository DuplicateRepository { get; }
     public SqliteMediaLibraryRepository MediaLibraryRepository { get; }
-    public MediaAssetRegistrar MediaAssetRegistrar { get; }
+    public IMediaAssetRegistrar MediaAssetRegistrar { get; }
     public SqliteTagRepository TagRepository { get; }
     public SqliteMediaSearchRepository MediaSearchRepository { get; }
     public GalleryDownloadQueue GalleryQueue { get; }
