@@ -150,7 +150,9 @@ public sealed class SqliteDuplicateIndexRepository : IDuplicateIndexRepository
         await using var command = connection.CreateCommand();
         command.CommandText = "SELECT result_json FROM duplicate_last_scan WHERE id=1;";
         var json = await command.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false) as string;
-        return string.IsNullOrWhiteSpace(json) ? null : JsonSerializer.Deserialize<DuplicateScanResult>(json);
+        return string.IsNullOrWhiteSpace(json)
+            ? null
+            : JsonSerializer.Deserialize(json, DuplicateScanJsonContext.Default.DuplicateScanResult);
     }
 
     public async Task SaveLastCompletedScanAsync(
@@ -158,7 +160,7 @@ public sealed class SqliteDuplicateIndexRepository : IDuplicateIndexRepository
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(result);
-        var json = JsonSerializer.Serialize(result);
+        var json = JsonSerializer.Serialize(result, DuplicateScanJsonContext.Default.DuplicateScanResult);
         await EnsureInitializedAsync(cancellationToken).ConfigureAwait(false);
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
