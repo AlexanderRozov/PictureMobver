@@ -288,7 +288,7 @@ public sealed class GalleryImageViewerWindow : Window
         _prefetchCancellation = null;
         _prefetchTask = Task.CompletedTask;
         if (!_sequentialMode)
-            await _mediaSession.SetActiveAsync(null);
+            await _mediaSession.ClearActiveAsync();
         StopAnimation();
         _loadCancellation?.Cancel();
         _loadCancellation?.Dispose();
@@ -331,7 +331,6 @@ public sealed class GalleryImageViewerWindow : Window
                 (_currentMediaCount > 1 ? $" · image {_currentMediaIndex + 1}/{_currentMediaCount}" : string.Empty) +
                 $" · {post.DimensionsText} · {post.FileExtension}";
             UpdateNavigationButtons();
-            var cacheKey = new ViewerMediaCacheKey(post.SourceId, post.Id, _currentMediaIndex);
             var original = await _mediaSession.LoadOriginalAsync(
                 post, _currentMediaIndex, _localFiles, useCache: !_sequentialMode, cancellationToken: token);
             stagedMedia = original.File;
@@ -421,7 +420,7 @@ public sealed class GalleryImageViewerWindow : Window
                 StartAnimation();
             }
             _logger.LogDebug("Viewer media opened. Source={SourceId} PostId={PostId} MediaIndex={MediaIndex} Bytes={Bytes} CacheHit={CacheHit}",
-                post.SourceId, post.Id, _currentMediaIndex, stagedMedia.ByteLength, _mediaSession.Contains(cacheKey));
+                post.SourceId, post.Id, _currentMediaIndex, stagedMedia.ByteLength, _mediaSession.Contains(post, _currentMediaIndex));
             StartPrefetchNextMedia();
             return true;
         }
