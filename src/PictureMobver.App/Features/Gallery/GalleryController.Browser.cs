@@ -5,12 +5,14 @@ using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using PictureMobver.App;
 using PictureMobver.App.Configuration;
 using PictureMobver.Application.Gallery;
 using PictureMobver.Core.Abstractions;
 using PictureMobver.Core.Models;
 using PictureMobver.Infrastructure.Caching;
 using PictureMobver.Infrastructure.Gallery;
+using PictureMobver.Infrastructure.Imaging;
 
 namespace PictureMobver.App.Features.Gallery;
 
@@ -733,7 +735,7 @@ internal sealed partial class GalleryController
                     var localBitmap = await Task.Run(() =>
                     {
                         using var localStream = File.OpenRead(localPreviewPath);
-                        return Bitmap.DecodeToWidth(localStream, 1400);
+                        return SkiaPreviewBitmapFactory.Create(SkiaImageDecoder.Decode(localStream, 1400, 1400));
                     }, token);
                     if (token.IsCancellationRequested)
                     {
@@ -795,7 +797,7 @@ internal sealed partial class GalleryController
                 }
 
                 using var memory = new MemoryStream(bytes, writable: false);
-                var bitmap = new Bitmap(memory);
+                var bitmap = SkiaPreviewBitmapFactory.Create(SkiaImageDecoder.Decode(memory, 1400, 1400));
                 if (token.IsCancellationRequested)
                 {
                     bitmap.Dispose();
