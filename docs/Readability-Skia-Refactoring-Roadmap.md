@@ -192,3 +192,5 @@ SkiaSharp remains an Infrastructure implementation detail. Never expose native S
 - No dependency-direction violation is introduced.
 - No user-visible behavior regression in local browsing, tagging, gallery search, downloads or image output.
 - The change reduces responsibility or duplication in a measurable way and does not add abstraction without a consumer.
+
+- Added rotated-JPEG preview and compression-output tests, including a non-square preview-bound case. These tests are authored but have not been run.
