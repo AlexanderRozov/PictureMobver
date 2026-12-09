@@ -238,7 +238,7 @@
 
 		<!-- Right: preview and download -->
 		<Border Grid.Row="1" Grid.Column="4" Background="{DynamicResource SurfaceBrush}" Padding="12" Margin="0,10,0,10" CornerRadius="6">
-		  <Grid RowDefinitions="*,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto">
+		  <Grid RowDefinitions="*,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto">
 			<Border Background="{DynamicResource PreviewSurfaceBrush}" CornerRadius="6" Padding="8">
 			  <Image x:Name="GalleryPreviewImage" Stretch="Uniform"/>
 			</Border>
@@ -298,9 +298,9 @@
                  </Grid>
               </StackPanel>
             </Grid>
-            <TextBlock Grid.Row="6" x:Name="GalleryDownloadAllProgressLabel" Text="Download all is idle" Foreground="{DynamicResource SecondaryTextBrush}" FontSize="10" Margin="0,8,0,3" TextWrapping="Wrap"/>
-            <ProgressBar Grid.Row="7" x:Name="GalleryDownloadAllProgressBar" Minimum="0" Maximum="100" Value="0" Height="8"/>
-            <ItemsControl Grid.Row="8" x:Name="GalleryDownloadLanesList" Margin="0,8,0,0">
+            <TextBlock Grid.Row="9" x:Name="GalleryDownloadAllProgressLabel" Text="Download all is idle" Foreground="{DynamicResource SecondaryTextBrush}" FontSize="10" Margin="0,8,0,3" TextWrapping="Wrap"/>
+            <ProgressBar Grid.Row="10" x:Name="GalleryDownloadAllProgressBar" Minimum="0" Maximum="100" Value="0" Height="8"/>
+            <ItemsControl Grid.Row="11" x:Name="GalleryDownloadLanesList" Margin="0,8,0,0">
               <ItemsControl.ItemTemplate>
                 <DataTemplate DataType="app:DownloadLane">
                   <StackPanel Spacing="2" Margin="0,0,0,5">
@@ -311,8 +311,8 @@
                 </DataTemplate>
               </ItemsControl.ItemTemplate>
             </ItemsControl>
-			<TextBlock Grid.Row="9" x:Name="GalleryInlineQueueSummaryLabel" Text="0 pending · 0 completed" Foreground="{DynamicResource SecondaryTextBrush}" FontSize="10" Margin="0,8,0,8"/>
-			<TextBlock Grid.Row="10" Text="Manage downloads in the Downloads tab" Foreground="{DynamicResource SubtleTextBrush}" FontSize="10" TextWrapping="Wrap"/>
+			<TextBlock Grid.Row="12" x:Name="GalleryInlineQueueSummaryLabel" Text="0 pending · 0 completed" Foreground="{DynamicResource SecondaryTextBrush}" FontSize="10" Margin="0,8,0,8"/>
+			<TextBlock Grid.Row="13" Text="Manage downloads in the Downloads tab" Foreground="{DynamicResource SubtleTextBrush}" FontSize="10" TextWrapping="Wrap"/>
 		  </Grid>
 		</Border>
 
