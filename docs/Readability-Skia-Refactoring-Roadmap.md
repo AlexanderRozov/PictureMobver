@@ -138,6 +138,15 @@ These are App-level presentation policies, not yet Application use cases. Keep t
 - No build, test or CI run was performed.
 - Build, tests and CI remain deferred until explicitly requested.
 
+### Gallery viewer image presenter — step 1
+
+- Added an App-level `GalleryViewerImagePresenter` for decoding staged still-image files and PNG animation frames into Avalonia `Bitmap` instances.
+- Moved the 4096-pixel preview-width policy and decode work off the window into the presenter. File streams and frame-memory streams are created and disposed on the decode worker.
+- The presenter checks cancellation after native bitmap creation and disposes a just-created bitmap if the request was cancelled before ownership could be returned.
+- The window still owns the displayed bitmap, assigns it to the Avalonia `Image`, applies fit/zoom, and disposes replaced/current bitmaps. Animation timing, frame selection, encoded-byte retention and playback controls remain window responsibilities.
+- No Core/Application contracts, Skia ownership, original staging, disk-cache policy, save behavior or sequential workflow were changed.
+- No build, tests or CI were run. Validation remains deferred until explicitly requested.
+
 ### Gallery viewer media session — step 2
 
 - Moved viewer disk-cache ownership into `GalleryViewerMediaSession`: cache lookup, storage, active-key pinning, cache-hit reporting and async disposal now go through the session.
