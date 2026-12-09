@@ -285,6 +285,9 @@ internal sealed class LocalLibraryController : IDisposable
 
             _view.StatusLabel.Text = $"Scan complete · {total:N0} images";
             _view.QueueLabel.Text = BuildLocalLibraryCountText();
+            // The final tag filter runs after enumeration so it includes every file,
+            // not only the batches that happened to arrive before the current query.
+            await ApplyLocalLibrarySearchFilterAsync();
             await RefreshDuplicateHighlightsAsync();
         }
         catch (OperationCanceledException)
