@@ -480,6 +480,7 @@ internal sealed class LocalLibraryController : IDisposable
 
         _selectedTagAssetId = null;
         _selectedTagPath = item.FullPath;
+        _view.ProviderTagsPanel.Children.Clear();
         _view.LocalTagsPanel.Children.Clear();
         SetLocalTagEditorEnabled(false);
         _view.LocalTagsPanel.Children.Add(new TextBlock
@@ -531,6 +532,30 @@ internal sealed class LocalLibraryController : IDisposable
     {
         var assignments = await _tagRepository.GetAssetTagsAsync(
             assetId, cancellationToken);
+        var providerAssignments = assignments
+            .Where(assignment => assignment.Origin == TagOrigin.Provider)
+            .ToArray();
+        var providerNames = new List<string>(providerAssignments.Length);
+        foreach (var assignment in providerAssignments)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var providerTag = assignment.OriginalTag;
+            if (string.IsNullOrWhiteSpace(providerTag))
+            {
+                var tag = await _tagRepository.GetByIdAsync(assignment.TagId, cancellationToken);
+                providerTag = tag?.FullName;
+            }
+
+            if (!string.IsNullOrWhiteSpace(providerTag))
+            {
+                var label = string.IsNullOrWhiteSpace(assignment.SourceId)
+                    ? providerTag
+                    : $"{assignment.SourceId}: {providerTag}";
+                if (!providerNames.Contains(label, StringComparer.OrdinalIgnoreCase))
+                    providerNames.Add(label);
+            }
+        }
+
         var localAssignments = assignments
             .Where(assignment => assignment.Origin == TagOrigin.Local)
             .ToArray();
@@ -555,8 +580,13 @@ internal sealed class LocalLibraryController : IDisposable
 
         var recordIndex = FindImageRecordIndex(item.FullPath);
         if (recordIndex >= 0)
-            _imagesRecords[recordIndex] = _imagesRecords[recordIndex] with { LocalTags = names };
+            _imagesRecords[recordIndex] = _imagesRecords[recordIndex] with
+            {
+                LocalTags = names,
+                ProviderTags = providerNames
+            };
 
+        RenderProviderTags(providerNames);
         _view.LocalTagsPanel.Children.Clear();
         if (renderItems.Count == 0)
         {
@@ -590,6 +620,40 @@ internal sealed class LocalLibraryController : IDisposable
         }
 
         SetLocalTagEditorEnabled(true);
+    }
+
+    private void RenderProviderTags(IReadOnlyList<string> providerTags)
+    {
+        _view.ProviderTagsPanel.Children.Clear();
+        if (providerTags.Count == 0)
+        {
+            _view.ProviderTagsPanel.Children.Add(new TextBlock
+            {
+                Text = "No imported source tags.",
+                FontSize = 9,
+                Foreground = new SolidColorBrush(Color.Parse("#AAB0BC"))
+            });
+            return;
+        }
+
+        foreach (var tag in providerTags)
+        {
+            var chip = new Border
+            {
+                Background = new SolidColorBrush(Color.Parse("#28394D")),
+                CornerRadius = new CornerRadius(5),
+                Padding = new Thickness(7, 3),
+                Margin = new Thickness(2),
+                Child = new TextBlock
+                {
+                    Text = tag,
+                    FontSize = 9,
+                    Foreground = new SolidColorBrush(Color.Parse("#B7D4F5"))
+                }
+            };
+            ToolTip.SetTip(chip, "Imported from a gallery source · read-only");
+            _view.ProviderTagsPanel.Children.Add(chip);
+        }
     }
 
     private async Task AddLocalTagAsync(string? rawTag)
