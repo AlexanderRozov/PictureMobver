@@ -261,7 +261,7 @@ public sealed class GalleryImageViewerWindow : Window
             _loadCancellation?.Cancel();
             _prefetchCancellation?.Cancel();
             if (_sequentialSession is not null)
-                await _sequentialSession.StopAsync();
+                await _sequentialSession.DisposeAsync();
             try { await _activeLoadTask; }
             catch (OperationCanceledException) { }
             catch (Exception ex) { _logger.LogDebug(ex, "Viewer load ended during window shutdown."); }
