@@ -152,7 +152,7 @@ internal sealed partial class GalleryController : IDisposable
             await ShowGalleryPostAsync();
         };
         _view.GalleryResultsList.DoubleTapped += async (_, _) => await OpenGalleryImageViewerAsync();
-        _view.GallerySearchButton.Click += async (_, _) => await SearchGalleryAsync(true);
+        _view.GallerySearchButton.Click += async (_, _) => await HandleGallerySearchActionAsync();
         _view.GalleryLoadingPauseButton.Click += (_, _) => ToggleGalleryLoadingPause();
         _view.GalleryLargeResultThumbnailsCheckBox.IsChecked = _galleryBrowserState.AllowLargeResultThumbnails;
         _view.GalleryBackgroundThumbnailsCheckBox.IsChecked = _galleryBrowserState.BackgroundThumbnailLoading;
@@ -234,12 +234,40 @@ internal sealed partial class GalleryController : IDisposable
                 _view.GalleryNegativeTagInput.Focus();
             }
         };
+        _view.GalleryLocalTagInput.TextChanged += async (_, _) =>
+            await RefreshGalleryLocalTagSuggestionsAsync();
+        _view.GalleryAddLocalTagButton.Click += async (_, _) =>
+            await AddLocalGalleryTagAsync(_view.GalleryLocalTagInput.Text);
+        _view.GalleryLocalTagInput.KeyDown += async (_, e) =>
+        {
+            if (e.Key == Key.Enter)
+            {
+                e.Handled = true;
+                await AddLocalGalleryTagAsync(_view.GalleryLocalTagInput.Text);
+            }
+        };
+        _view.GalleryLocalTagSuggestions.PointerReleased += async (_, e) =>
+        {
+            if (e.GetCurrentPoint(_view.GalleryLocalTagSuggestions).Properties.PointerUpdateKind ==
+                    PointerUpdateKind.LeftButtonReleased &&
+                _view.GalleryLocalTagSuggestions.SelectedItem is string tag)
+                await AddLocalGalleryTagAsync(tag);
+        };
+        _view.GalleryLocalTagSuggestions.KeyDown += async (_, e) =>
+        {
+            if (e.Key == Key.Enter && _view.GalleryLocalTagSuggestions.SelectedItem is string tag)
+            {
+                e.Handled = true;
+                await AddLocalGalleryTagAsync(tag);
+                _view.GalleryLocalTagInput.Focus();
+            }
+        };
         _view.GallerySearchBox.KeyDown += async (_, e) =>
         {
             if (e.Key == Key.Enter)
             {
                 e.Handled = true;
-                await SearchGalleryAsync(true);
+                await HandleGallerySearchActionAsync();
             }
         };
         _view.GalleryDestinationButton.Click += async (_, _) =>
