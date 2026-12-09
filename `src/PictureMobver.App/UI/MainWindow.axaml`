@@ -1,0 +1,21 @@
+<!-- Добавьте в Window.Resources -->
+<Window.Resources>
+  <Style Selector="ProgressBar">
+	<Setter Property="Height" Value="6"/>
+	<Setter Property="MinHeight" Value="0"/>
+	<Setter Property="Margin" Value="0,4"/>
+	<Setter Property="VerticalAlignment" Value="Center"/>
+  </Style>
+</Window.Resources>
+
+<!-- Разместите Series Select и ProgressBar в разных строках -->
+<Grid RowDefinitions="Auto,Auto" RowSpacing="4">
+  <ComboBox Grid.Row="0"
+			x:Name="SeriesSelect"
+			HorizontalAlignment="Stretch"/>
+
+  <ProgressBar Grid.Row="1"
+			   x:Name="ProgressBar"
+			   Height="6"
+			   HorizontalAlignment="Stretch"/>
+</Grid>
