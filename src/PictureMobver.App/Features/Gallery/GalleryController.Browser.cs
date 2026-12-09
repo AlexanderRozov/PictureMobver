@@ -627,6 +627,13 @@ internal sealed partial class GalleryController
             _view.GalleryPreviewDetailsLabel.Text = string.Empty;
             _view.GalleryPreviewTagsPanel.Children.Clear();
             _view.GalleryLocalTagsPanel.Children.Clear();
+            _galleryLocalTagsCancellation?.Cancel();
+            _galleryLocalTagsCancellation?.Dispose();
+            _galleryLocalTagsCancellation = null;
+            _galleryLocalTagSuggestionsCancellation?.Cancel();
+            _selectedGalleryTagAssetId = null;
+            _selectedGalleryTagsPreview = null;
+            SetGalleryLocalTagEditorEnabled(false);
         }
 
         UpdateGalleryThumbnailCounters();
