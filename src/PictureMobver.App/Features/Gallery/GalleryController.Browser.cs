@@ -25,7 +25,7 @@ internal sealed partial class GalleryController
     private sealed class LiveGallerySourceProgress(TextBlock details)
     {
         public TextBlock Details { get; } = details;
-        public HashSet<int> CompletedPages { get; } = [];
+        public int PagesReceived { get; set; }
         public int ReturnedPosts { get; set; }
         public int LoadedPosts { get; set; }
         public int? TotalPages { get; set; }
@@ -85,7 +85,7 @@ internal sealed partial class GalleryController
         if (!_liveGallerySourceProgress.TryGetValue(progress.SourceId, out var state))
             return;
 
-        state.CompletedPages.Add(progress.Page);
+        state.PagesReceived++;
         state.ReturnedPosts += progress.ReturnedPostCount;
         if (progress.TotalCount.HasValue &&
             (!state.TotalCount.HasValue || progress.IsTotalCountExact || !state.IsTotalCountExact))
@@ -113,7 +113,7 @@ internal sealed partial class GalleryController
             : "total unknown";
         var pagesText = state.TotalPages.HasValue ? $"{state.TotalPages.Value:N0} pages" : "page count unknown";
         _view.GalleryStatusLabel.Text =
-            $"{progress.DisplayName} · pages received {state.CompletedPages.Count:N0} · {state.LoadedPosts:N0} posts added · {totalText} · {pagesText}" +
+            $"{progress.DisplayName} · pages received {state.PagesReceived:N0} · {state.LoadedPosts:N0} posts added · {totalText} · {pagesText}" +
             (progress.Error is null ? string.Empty : $" · {state.LastError}");
     }
 
@@ -124,7 +124,7 @@ internal sealed partial class GalleryController
             : "total unknown";
         var pagesText = state.TotalPages.HasValue ? $"{state.TotalPages.Value:N0} pages" : "page count unknown";
         var errorText = state.LastError is null ? string.Empty : $" · {state.LastError}";
-        return $"{state.RequestStatus} · received pages {state.CompletedPages.Count:N0} · " +
+        return $"{state.RequestStatus} · received pages {state.PagesReceived:N0} · " +
                $"{state.LoadedPosts:N0} added / {state.ReturnedPosts:N0} returned · {totalText} · {pagesText}{errorText}";
     }
 
