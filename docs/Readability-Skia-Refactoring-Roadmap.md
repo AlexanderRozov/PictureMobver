@@ -194,3 +194,5 @@ SkiaSharp remains an Infrastructure implementation detail. Never expose native S
 - The change reduces responsibility or duplication in a measurable way and does not add abstraction without a consumer.
 
 - Added rotated-JPEG preview and compression-output tests, including a non-square preview-bound case. These tests are authored but have not been run.
+
+- Made Skia resampling explicit across preview normalization, gallery cover/contain rendering and perceptual-hash normalization. The shared decoder policy uses linear sampling rather than relying on the default nearest-neighbour mode. This is a quality-policy change; visual/performance comparison remains part of the deferred validation run.
