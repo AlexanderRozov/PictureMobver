@@ -1,4 +1,4 @@
-using PictureMobver.Infrastructure.Duplicates;
+using PictureMobver.Infrastructure.Imaging;
 using SkiaSharp;
 
 namespace PictureMobver.Infrastructure.Compression;
@@ -101,7 +101,7 @@ public sealed class SkiaImageCompressor
 
             using var oriented = codec.EncodedOrigin == SKEncodedOrigin.TopLeft
                 ? null
-                : ImageFileHasher.ApplyOrientation(decoded, codec.EncodedOrigin);
+                : SkiaImageOrientation.Apply(decoded, codec.EncodedOrigin);
             var bitmapToEncode = oriented ?? decoded;
             using var image = SKImage.FromBitmap(bitmapToEncode);
             var format = outputExtension.ToLowerInvariant() switch
