@@ -178,6 +178,9 @@ internal sealed class GalleryViewerSequentialSession : IAsyncDisposable
                     _mediaIndex = mediaIndex + 1;
                 }
 
+                // A pause requested while the final media item was running must also hold the post cursor.
+                await WaitUntilResumedAsync(cancellationToken);
+                cancellationToken.ThrowIfCancellationRequested();
                 AdvanceToNextPost();
             }
 
