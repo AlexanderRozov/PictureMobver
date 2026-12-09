@@ -1,0 +1,303 @@
+using PictureMobver.Core.Abstractions;
+using PictureMobver.Core.Models;
+
+namespace PictureMobver.Application.Gallery;
+
+/// <summary>
+/// Executes the complete multi-provider gallery aggregation policy: page walking,
+/// E-Hentai sequential pagination, Gelbooru ID-window continuation, safety limits,
+/// totals, excluded-tag filtering and streaming discovery callbacks.
+/// The host supplies only UI progress and lifecycle hooks, never search rules.
+/// </summary>
+public sealed class GallerySearchService
+{
+    private const int GelbooruSearchWindowLimit = 8_400; // 42 HTML posts × 200 pages
+    private const int MaxGelbooruCursorWindows = 100;
+
+    private readonly SearchGalleryPageUseCase _searchPage;
+
+    public GallerySearchService(SearchGalleryPageUseCase searchPage) =>
+        _searchPage = searchPage ?? throw new ArgumentNullException(nameof(searchPage));
+
+    public async Task<GallerySearchOutcome> SearchAsync(
+        IReadOnlyList<IGallerySourceProvider> providers,
+        GallerySearchCriteria criteria,
+        GallerySearchOptions options,
+        GallerySearchCallbacks? callbacks = null,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(providers);
+        ArgumentNullException.ThrowIfNull(criteria);
+        ArgumentNullException.ThrowIfNull(options);
+        callbacks ??= new GallerySearchCallbacks();
+
+        var query = criteria.BuildQuery();
+        var results = new List<GallerySourceSearchResult>(providers.Count);
+        var livePostKeys = new HashSet<(string SourceId, long Id)>();
+
+        foreach (var provider in providers)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var result = options.NavigateOnly
+                ? await SearchSinglePageAsync(provider, criteria, query, options, cancellationToken)
+                : await SearchProviderAsync(
+                    provider, criteria, query, options, callbacks, livePostKeys, cancellationToken);
+            results.Add(result);
+        }
+
+        return new GallerySearchOutcome(results, options.NormalizedPage, query);
+    }
+
+    private async Task<GallerySourceSearchResult> SearchSinglePageAsync(
+        IGallerySourceProvider provider,
+        GallerySearchCriteria criteria,
+        string query,
+        GallerySearchOptions options,
+        CancellationToken cancellationToken)
+    {
+        var page = await _searchPage.ExecuteAsync(
+            provider.SourceId,
+            new GallerySearchRequest(query, options.NormalizedPage, options.NormalizedPageSize),
+            cancellationToken);
+
+        return new GallerySourceSearchResult(
+            provider.SourceId,
+            provider.DisplayName,
+            page.Posts,
+            page.TotalCount,
+            page.IsTotalCountExact,
+            page.TotalPages,
+            page.HasMore,
+            []);
+    }
+
+    private async Task<GallerySourceSearchResult> SearchProviderAsync(
+        IGallerySourceProvider provider,
+        GallerySearchCriteria criteria,
+        string query,
+        GallerySearchOptions options,
+        GallerySearchCallbacks callbacks,
+        HashSet<(string SourceId, long Id)> livePostKeys,
+        CancellationToken cancellationToken)
+    {
+        // Gelbooru limits a single search window on some deployments even when the site
+        // contains more matching posts. Walk the result set in stable ID ranges instead
+        // of silently truncating it.
+        var canUseGelbooruCursor = provider.SourceId.Equals("gelbooru", StringComparison.OrdinalIgnoreCase) &&
+            !query.Split(' ', StringSplitOptions.RemoveEmptyEntries)
+                .Any(term => term.StartsWith("id:", StringComparison.OrdinalIgnoreCase));
+        var activeQuery = canUseGelbooruCursor ? BuildGelbooruCursorQuery(query) : query;
+
+        var allProviderPosts = new List<GalleryPost>();
+        var seenPostIds = new HashSet<long>();
+        var cursorWindows = 0;
+        GallerySearchPage? summaryMetadataPage = null;
+        long estimatedCountAcrossWindows = 0;
+        var allWindowsHaveEstimatedCount = true;
+        var incompleteReasons = new List<string>();
+        var reachedGelbooruWindowBoundary = false;
+        var earlyTerminationReason = (string?)null;
+        GallerySearchPage? finalPage = null;
+
+        while (true)
+        {
+            var chunkPosts = new List<GalleryPost>();
+            GallerySearchPage? lastPage = null;
+            GallerySearchPage? windowFirstPage = null;
+            var stopLoading = false;
+            var reachedSafetyLimit = false;
+            earlyTerminationReason = null;
+
+            var providerPageLimit = options.PageLimit is > 0
+                ? Math.Min(options.NormalizedSafetyPageLimit, options.PageLimit.Value)
+                : options.NormalizedSafetyPageLimit;
+
+            // E-Hentai pagination is cursor-based: page N depends on the next link returned
+            // by page N-1. Never schedule its pages concurrently.
+            var pageConcurrency = provider.SourceId.Equals("e-hentai", StringComparison.OrdinalIgnoreCase)
+                ? 1
+                : options.NormalizedPageConcurrency;
+
+            for (var firstPageNumber = 1;
+                 firstPageNumber <= providerPageLimit && !stopLoading;
+                 firstPageNumber += pageConcurrency)
+            {
+                await WaitWhilePausedAsync(callbacks, cancellationToken);
+                cancellationToken.ThrowIfCancellationRequested();
+
+                var pageNumbers = Enumerable.Range(firstPageNumber, pageConcurrency)
+                    .Where(pageNumber => pageNumber <= providerPageLimit)
+                    .ToArray();
+
+                callbacks.OnProgress?.Invoke(new GallerySearchProgress(
+                    provider.SourceId,
+                    provider.DisplayName,
+                    pageNumbers[0],
+                    pageNumbers[^1],
+                    allProviderPosts.Count));
+
+                var pageBatch = await Task.WhenAll(pageNumbers.Select(pageNumber =>
+                    _searchPage.ExecuteAsync(
+                        provider.SourceId,
+                        new GallerySearchRequest(activeQuery, pageNumber, options.NormalizedPageSize),
+                        cancellationToken)));
+
+                await WaitWhilePausedAsync(callbacks, cancellationToken);
+                cancellationToken.ThrowIfCancellationRequested();
+
+                for (var pageIndex = 0; pageIndex < pageBatch.Length; pageIndex++)
+                {
+                    var page = pageBatch[pageIndex];
+                    summaryMetadataPage ??= page;
+                    windowFirstPage ??= page;
+                    lastPage = page;
+
+                    if (callbacks.OnPageMerged is { } onPageMerged)
+                        await onPageMerged(page, allProviderPosts.Count, cancellationToken);
+
+                    foreach (var post in page.Posts)
+                    {
+                        if (!seenPostIds.Add(post.Id))
+                            continue;
+
+                        chunkPosts.Add(post);
+                        allProviderPosts.Add(post);
+
+                        if (!GalleryPostTagFilter.IsExcludedByTags(post, criteria.ExcludedTags) &&
+                            livePostKeys.Add((post.SourceId, post.Id)))
+                        {
+                            if (callbacks.OnPostDiscovered is { } onPostDiscovered)
+                                await onPostDiscovered(post, page.Page, cancellationToken);
+                        }
+                    }
+
+                    var providerStillHasPages = page.TotalPages.HasValue && page.Page < page.TotalPages.Value;
+                    if (page.Posts.Count == 0)
+                    {
+                        if (providerStillHasPages)
+                            earlyTerminationReason =
+                                $"page {page.Page} was empty although the source reports {page.TotalPages:N0} pages";
+                        stopLoading = true;
+                        break;
+                    }
+
+                    if (!page.HasMore && !providerStillHasPages)
+                    {
+                        stopLoading = true;
+                        break;
+                    }
+
+                    if (page.TotalPages.HasValue && page.Page >= page.TotalPages.Value)
+                    {
+                        stopLoading = true;
+                        break;
+                    }
+                }
+
+                if (options.PageLimit is > 0 &&
+                    firstPageNumber + pageNumbers.Length > options.PageLimit.Value)
+                {
+                    stopLoading = true;
+                }
+                else if (options.ImageLimit is > 0 &&
+                         callbacks.HasReachedImageLimit?.Invoke() == true)
+                {
+                    stopLoading = true;
+                }
+                else if (!stopLoading &&
+                         firstPageNumber + pageNumbers.Length > options.NormalizedSafetyPageLimit)
+                {
+                    reachedSafetyLimit = true;
+                }
+            }
+
+            if (!stopLoading && lastPage is not null &&
+                (lastPage.HasMore ||
+                 (lastPage.TotalPages.HasValue && lastPage.Page < lastPage.TotalPages.Value)))
+                reachedSafetyLimit = true;
+
+            finalPage = lastPage;
+
+            if (windowFirstPage?.TotalCount is long windowEstimate)
+                estimatedCountAcrossWindows += windowEstimate;
+            else
+                allWindowsHaveEstimatedCount = false;
+
+            if (reachedSafetyLimit)
+            {
+                incompleteReasons.Add(
+                    $"{provider.DisplayName}: safety limit reached ({options.NormalizedSafetyPageLimit:N0} pages in one ID range)");
+                break;
+            }
+
+            var minPostId = chunkPosts.Count > 0 ? chunkPosts.Min(post => post.Id) : 0;
+            reachedGelbooruWindowBoundary =
+                chunkPosts.Count >= GelbooruSearchWindowLimit ||
+                (lastPage?.Page >= 200 && chunkPosts.Count > 0);
+            var imageLimitReached = options.ImageLimit is > 0 &&
+                callbacks.HasReachedImageLimit?.Invoke() == true;
+            var shouldContinueById = canUseGelbooruCursor &&
+                options.PageLimit is not > 0 &&
+                !imageLimitReached &&
+                reachedGelbooruWindowBoundary &&
+                minPostId > 0 &&
+                cursorWindows < MaxGelbooruCursorWindows;
+
+            if (shouldContinueById)
+            {
+                activeQuery = $"{BuildStableGelbooruQuery(query)} id:<{minPostId} sort:id:desc";
+                cursorWindows++;
+                continue;
+            }
+
+            if (cursorWindows > 0 && chunkPosts.Count == 0 &&
+                !(summaryMetadataPage is { IsTotalCountExact: true, TotalCount: long exactTotal } &&
+                  exactTotal <= allProviderPosts.Count))
+            {
+                incompleteReasons.Add(
+                    $"{provider.DisplayName}: the ID continuation returned no new posts; results beyond the server search window could not be verified");
+            }
+
+            if (earlyTerminationReason is not null)
+                incompleteReasons.Add($"{provider.DisplayName}: {earlyTerminationReason}");
+
+            if (canUseGelbooruCursor && reachedGelbooruWindowBoundary &&
+                cursorWindows >= MaxGelbooruCursorWindows)
+                incompleteReasons.Add(
+                    $"{provider.DisplayName}: reached {MaxGelbooruCursorWindows} ID-range windows");
+
+            break;
+        }
+
+        var hasExactTotal = summaryMetadataPage?.IsTotalCountExact == true;
+        var aggregateTotal = hasExactTotal
+            ? summaryMetadataPage?.TotalCount
+            : allWindowsHaveEstimatedCount ? estimatedCountAcrossWindows : null;
+
+        return new GallerySourceSearchResult(
+            provider.SourceId,
+            provider.DisplayName,
+            allProviderPosts.ToArray(),
+            aggregateTotal,
+            hasExactTotal,
+            summaryMetadataPage?.TotalPages,
+            finalPage?.HasMore == true,
+            incompleteReasons);
+    }
+
+    private static async ValueTask WaitWhilePausedAsync(
+        GallerySearchCallbacks callbacks,
+        CancellationToken cancellationToken)
+    {
+        if (callbacks.WaitWhilePaused is { } wait)
+            await wait(cancellationToken);
+    }
+
+    private static string BuildGelbooruCursorQuery(string query) =>
+        $"{BuildStableGelbooruQuery(query)} sort:id:desc";
+
+    private static string BuildStableGelbooruQuery(string query) =>
+        string.Join(' ', query.Split(' ', StringSplitOptions.RemoveEmptyEntries)
+            .Where(term => !term.StartsWith("sort:", StringComparison.OrdinalIgnoreCase) &&
+                           !term.StartsWith("order:", StringComparison.OrdinalIgnoreCase)));
+}

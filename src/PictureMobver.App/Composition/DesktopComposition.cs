@@ -56,6 +56,7 @@ public sealed class DesktopComposition : IDisposable
         FileSortService = fileSortService;
         ProviderSettingsStore = providerSettingsStore;
         SearchGalleryPage = new SearchGalleryPageUseCase(galleryProviders);
+        GallerySearch = new GallerySearchService(SearchGalleryPage);
         _ownedProviders = ownedProviders;
         SourceProvider = sourceProvider;
         Catalog = catalog;
@@ -79,6 +80,7 @@ public sealed class DesktopComposition : IDisposable
     public IFileSortService FileSortService { get; }
     public GalleryProviderSettingsStore ProviderSettingsStore { get; }
     public SearchGalleryPageUseCase SearchGalleryPage { get; }
+    public GallerySearchService GallerySearch { get; }
 
     public ILogger<T> CreateLogger<T>() => PictureMobverLogging.CreateLogger<T>();
     public LocalFolderImageSourceProvider SourceProvider { get; }
