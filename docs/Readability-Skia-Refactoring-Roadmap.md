@@ -373,3 +373,13 @@ No build, tests or CI were run, as requested.
 - Sources larger than the global pixel budget are not decoded at native size as a fallback; the decoder returns the failure rather than allocating an unbounded full-resolution bitmap.
 - Added a regression test for an 886×2048 PNG requested at 2560×1600, covering a codec that rejects arbitrary scaling.
 - Build and tests were not run.
+
+## Gallery Viewer decode performance follow-up
+
+- Reduced the still-image and first-animation-frame decode width from 4096 to 3072 pixels.
+- Changed Avalonia decode interpolation from HighQuality (the default) to MediumQuality to reduce resampling CPU cost while retaining smoother output than LowQuality.
+- Added a process-wide single decode slot. Avalonia's synchronous native decode cannot be interrupted once started; rapid navigation previously allowed cancelled decode work to continue while a newer decode began. New requests now wait cancellably, preventing multiple native decoders and their temporary buffers from accumulating.
+- Added `[GalleryViewer.Decode]` trace output with elapsed decode time, resulting dimensions and estimated BGRA bitmap memory.
+- Cancellation is still checked after native decode; a bitmap produced for a stale request is disposed before it can be published.
+- This is a conservative first optimization, not a replacement of Avalonia's decoder with Skia. It preserves Avalonia's format support and avoids introducing a second pixel-buffer conversion path.
+- Build and tests were not run.
