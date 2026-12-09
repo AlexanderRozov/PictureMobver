@@ -46,11 +46,18 @@ internal static class SkiaBitmapDecoder
         try
         {
             result = codec.GetPixels(targetInfo, bitmap.GetPixels());
-            if (result is SKCodecResult.Success or SKCodecResult.IncompleteInput)
+            if (result is not (SKCodecResult.Success or SKCodecResult.IncompleteInput))
+            {
+                bitmap.Dispose();
+                return null;
+            }
+
+            if (codec.EncodedOrigin == SKEncodedOrigin.TopLeft)
                 return bitmap;
 
+            var oriented = SkiaImageOrientation.Apply(bitmap, codec.EncodedOrigin);
             bitmap.Dispose();
-            return null;
+            return oriented;
         }
         catch
         {
