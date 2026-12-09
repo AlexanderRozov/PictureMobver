@@ -1,7 +1,6 @@
 using PictureMobver.Core.Abstractions;
 using PictureMobver.Core.Models;
 using SkiaSharp;
-using System.Runtime.InteropServices;
 
 namespace PictureMobver.Infrastructure.Imaging;
 
@@ -32,18 +31,12 @@ public sealed class SkiaImagePreviewProvider : IImagePreviewProvider
             using var codec = SKCodec.Create(stream)
                 ?? throw new InvalidDataException($"Unsupported image: {asset.DisplayName}");
 
-            var sourceInfo = codec.Info;
-            if (sourceInfo.Width <= 0 || sourceInfo.Height <= 0)
-                throw new InvalidDataException($"Invalid image dimensions: {asset.DisplayName}");
-
-            var targetInfo = CreateTargetInfo(sourceInfo.Width, sourceInfo.Height, maxWidth, maxHeight);
-            using var bitmap = new SKBitmap(targetInfo);
-
             // Never pass codec.Info through to the UI. Indexed, grayscale, 16-bit and
-            // opaque sources are all converted by Skia into this canonical format.
-            var result = codec.GetPixels(targetInfo, bitmap.GetPixels());
-            if (result is SKCodecResult.Success or SKCodecResult.IncompleteInput)
-                return ToPreview(bitmap);
+            // opaque sources are converted by the shared decoder into canonical BGRA.
+            using var bitmap = SkiaBitmapDecoder.TryDecodeBounded(
+                stream, maxWidth, maxHeight, out var result, asset.DisplayName);
+            if (bitmap is not null)
+                return SkiaBitmapDecoder.ToPreview(bitmap);
 
             // A few codec/source combinations reject direct conversion to the requested
             // output buffer. Retry through Skia's bitmap decoder and an explicit canvas
@@ -54,15 +47,8 @@ public sealed class SkiaImagePreviewProvider : IImagePreviewProvider
             if (decoded is null)
                 throw new InvalidDataException($"Image decode failed ({result}) and fallback decoding failed: {asset.DisplayName}");
 
-            using var normalized = new SKBitmap(targetInfo);
-            using (var canvas = new SKCanvas(normalized))
-            {
-                canvas.Clear(SKColors.Transparent);
-                canvas.DrawBitmap(decoded, new SKRect(0, 0, targetInfo.Width, targetInfo.Height));
-                canvas.Flush();
-            }
-
-            return ToPreview(normalized);
+            using var normalized = SkiaBitmapDecoder.ResizeAndNormalize(decoded, maxWidth, maxHeight);
+            return SkiaBitmapDecoder.ToPreview(normalized);
         }
         finally
         {
@@ -70,19 +56,5 @@ public sealed class SkiaImagePreviewProvider : IImagePreviewProvider
         }
     }
 
-    private static SKImageInfo CreateTargetInfo(int sourceWidth, int sourceHeight, int maxWidth, int maxHeight)
-    {
-        var scale = Math.Min(1d, Math.Min((double)maxWidth / sourceWidth, (double)maxHeight / sourceHeight));
-        var width = Math.Max(1, (int)Math.Round(sourceWidth * scale));
-        var height = Math.Max(1, (int)Math.Round(sourceHeight * scale));
-        return new SKImageInfo(width, height, SKColorType.Bgra8888, SKAlphaType.Premul);
-    }
 
-    private static ImagePreview ToPreview(SKBitmap bitmap)
-    {
-        var byteCount = checked(bitmap.RowBytes * bitmap.Height);
-        var pixels = new byte[byteCount];
-        Marshal.Copy(bitmap.GetPixels(), pixels, 0, byteCount);
-        return new ImagePreview(bitmap.Width, bitmap.Height, bitmap.RowBytes, pixels);
-    }
 }
