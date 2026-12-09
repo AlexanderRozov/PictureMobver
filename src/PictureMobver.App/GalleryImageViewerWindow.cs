@@ -267,6 +267,8 @@ public sealed class GalleryImageViewerWindow : Window
         _prefetchCancellation?.Dispose();
         _prefetchCancellation = null;
         _prefetchTask = Task.CompletedTask;
+        if (!_sequentialMode)
+            await _viewerMediaCache.SetActiveAsync(null);
         StopAnimation();
         _loadCancellation?.Cancel();
         _loadCancellation?.Dispose();
@@ -396,7 +398,10 @@ public sealed class GalleryImageViewerWindow : Window
             _loadedMedia = new LoadedMedia(post, _currentMediaIndex, _currentMediaCount,
                 stagedMedia.Path, stagedMedia.ByteLength, stagedMedia.Sha256, extension.TrimStart('.'), isSample);
             if (!_sequentialMode)
+            {
                 await _viewerMediaCache.StoreAsync(cacheKey, new CachedViewerMedia(stagedMedia, loadedFromLocal, isSample));
+                await _viewerMediaCache.SetActiveAsync(cacheKey);
+            }
             var isGifOrWebp = extension.Equals(".gif", StringComparison.OrdinalIgnoreCase) ||
                               extension.Equals(".webp", StringComparison.OrdinalIgnoreCase);
             byte[]? animationBytes = null;
