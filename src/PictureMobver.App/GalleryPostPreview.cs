@@ -10,7 +10,7 @@ namespace PictureMobver.App;
 // UI-only wrapper keeps Avalonia Bitmap types out of the Core and Infrastructure layers.
 public sealed class GalleryPostPreview : INotifyPropertyChanged, IDisposable
 {
-    private Bitmap? _thumbnail;
+    private WriteableBitmap? _thumbnail;
     private bool _thumbnailFailed;
     private bool _thumbnailLoaded;
     private bool _isSelected;
@@ -41,7 +41,7 @@ public sealed class GalleryPostPreview : INotifyPropertyChanged, IDisposable
             ? Post.SourceText[..140] + "…"
             : Post.SourceText;
 
-    public Bitmap? Thumbnail
+    public WriteableBitmap? Thumbnail
     {
         get => _thumbnail;
         set
