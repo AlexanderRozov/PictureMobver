@@ -364,3 +364,12 @@ No build, tests or CI were run, as requested.
 - Logging uses `System.Diagnostics.Trace`; the app already configures Avalonia `.LogToTrace()`, so inspect the Visual Studio Output window (Debug) or the process trace output.
 - This is diagnostic instrumentation only. No pixel format, alpha format, decoder, or rendering behavior was intentionally changed.
 - Build and tests were not run.
+
+## Bounded preview fallback for codecs without arbitrary scaling
+
+- The Local Browser diagnostic exposed `SKCodecResult.InvalidScale` for the supplied `.png` file. This occurs before Avalonia bitmap creation: the codec rejected the arbitrary output dimensions requested by `SKCodec.GetPixels`.
+- Updated `SkiaBitmapDecoder.TryDecodeBounded`: when scaled decode returns `InvalidScale`, it retries native-size decode only if source dimensions fit within the existing global 4,194,304-pixel budget.
+- The native bitmap is then orientation-corrected and resized in memory to the same requested/global preview bounds. The output remains canonical in the requested color/alpha format.
+- Sources larger than the global pixel budget are not decoded at native size as a fallback; the decoder returns the failure rather than allocating an unbounded full-resolution bitmap.
+- Added a regression test for an 886×2048 PNG requested at 2560×1600, covering a codec that rejects arbitrary scaling.
+- Build and tests were not run.
