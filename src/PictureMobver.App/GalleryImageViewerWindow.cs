@@ -12,6 +12,7 @@ using PictureMobver.Core.Models;
 using PictureMobver.Infrastructure.Caching;
 using Microsoft.Extensions.Logging;
 using PictureMobver.Infrastructure.Gallery;
+using PictureMobver.Infrastructure.Imaging;
 
 namespace PictureMobver.App;
 
@@ -51,6 +52,7 @@ public sealed class GalleryImageViewerWindow : Window
     private readonly GalleryViewerMediaSession _mediaSession;
     private readonly GalleryViewerImagePresenter _imagePresenter = new();
     private readonly GalleryViewerAnimationPlayer _animationPlayer;
+    private readonly SkiaImageConverter _imageConverter;
     private readonly ILogger<GalleryImageViewerWindow> _logger;
     private readonly GalleryDownloadOutcomeJournal? _outcomeJournal;
     private string? _lastSavedPath;
@@ -77,7 +79,8 @@ public sealed class GalleryImageViewerWindow : Window
         IMediaFileStore? mediaFileStore = null,
         ViewerMediaDiskCache? viewerMediaCache = null,
         ILogger<GalleryImageViewerWindow>? logger = null,
-        GalleryDownloadOutcomeJournal? outcomeJournal = null)
+        GalleryDownloadOutcomeJournal? outcomeJournal = null,
+        SkiaImageConverter? imageConverter = null)
     {
         _providers = providers;
         _mediaFileStore = mediaFileStore ?? throw new ArgumentNullException(nameof(mediaFileStore));
@@ -89,6 +92,7 @@ public sealed class GalleryImageViewerWindow : Window
         _animationPlayer.PlaybackFailed += ex => SetStatus($"Animation playback stopped: {ex.Message}");
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         _outcomeJournal = outcomeJournal;
+        _imageConverter = imageConverter ?? new SkiaImageConverter();
         _posts = posts;
         _viewModel = new GalleryViewerViewModel(posts, selectedIndex, LoadMediaForViewModelAsync);
         _sequentialPostIndex = _viewModel.PostIndex;
@@ -571,28 +575,17 @@ public sealed class GalleryImageViewerWindow : Window
             string? convertedHash = null;
             if (format != "Original")
             {
-                // Skia decoding/encoding and hashing can take noticeable time for large
-                // originals. Keep all of it off the Avalonia UI thread.
-                var converted = await Task.Run(() =>
+                var conversionFormat = format switch
                 {
-                    using var bitmap = SKBitmap.Decode(loadedMedia.StagedFilePath)
-                        ?? throw new InvalidDataException("The loaded image cannot be decoded for conversion.");
-                    using var image = SKImage.FromBitmap(bitmap);
-                    var encodedFormat = format switch
-                    {
-                        "PNG" => SKEncodedImageFormat.Png,
-                        "JPEG" => SKEncodedImageFormat.Jpeg,
-                        "WebP" => SKEncodedImageFormat.Webp,
-                        _ => throw new InvalidOperationException("Unsupported output format.")
-                    };
-                    using var data = image.Encode(encodedFormat, format == "JPEG" ? 95 : 100)
-                        ?? throw new InvalidDataException($"Could not encode image as {format}.");
-                    var bytes = data.ToArray();
-                    var hash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes));
-                    return (Bytes: bytes, Hash: hash);
-                });
+                    "PNG" => ImageConversionFormat.Png,
+                    "JPEG" => ImageConversionFormat.Jpeg,
+                    "WebP" => ImageConversionFormat.WebP,
+                    _ => throw new InvalidOperationException("Unsupported output format.")
+                };
+                var converted = await _imageConverter.ConvertAsync(
+                    loadedMedia.StagedFilePath, conversionFormat);
                 convertedBytes = converted.Bytes;
-                convertedHash = converted.Hash;
+                convertedHash = converted.Sha256;
             }
 
             var outputHash = format == "Original" ? loadedMedia.Sha256 : convertedHash!;
