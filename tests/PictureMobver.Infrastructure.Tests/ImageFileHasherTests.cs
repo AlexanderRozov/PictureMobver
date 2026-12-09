@@ -135,10 +135,10 @@ public sealed class ImageFileHasherTests
     [InlineData(SKEncodedOrigin.TopRight, "BA", "DC", "FE")]
     [InlineData(SKEncodedOrigin.BottomRight, "FE", "DC", "BA")]
     [InlineData(SKEncodedOrigin.BottomLeft, "EF", "CD", "AB")]
-    [InlineData(SKEncodedOrigin.LeftTop, "ACE", "BDF")]
-    [InlineData(SKEncodedOrigin.RightTop, "ECA", "FDB")]
-    [InlineData(SKEncodedOrigin.RightBottom, "FDB", "ECA")]
-    [InlineData(SKEncodedOrigin.LeftBottom, "BDF", "ACE")]
+    [InlineData(SKEncodedOrigin.LeftTop, "ACE", "BDF", null)]
+    [InlineData(SKEncodedOrigin.RightTop, "ECA", "FDB", null)]
+    [InlineData(SKEncodedOrigin.RightBottom, "FDB", "ECA", null)]
+    [InlineData(SKEncodedOrigin.LeftBottom, "BDF", "ACE", null)]
     public void ApplyOrientation_TransformsEveryPixelForAllExifValues(
         SKEncodedOrigin origin, string firstRow, string secondRow, string? thirdRow = null)
     {
