@@ -21,6 +21,8 @@ internal sealed class LocalLibraryTagEditorController : IDisposable
     private readonly SearchTagsUseCase _searchTags;
     private readonly ObservableCollection<ImageFileRecord> _allImages;
     private readonly ObservableCollection<ImageFileRecord> _visibleImages;
+    private readonly Func<Task> _applySearchFilter;
+    private readonly Func<bool> _shouldRefreshSearch;
 
     private CancellationTokenSource? _editorCancellation;
     private CancellationTokenSource? _localSuggestionsCancellation;
@@ -36,7 +38,9 @@ internal sealed class LocalLibraryTagEditorController : IDisposable
         RemoveTagsUseCase removeTags,
         SearchTagsUseCase searchTags,
         ObservableCollection<ImageFileRecord> allImages,
-        ObservableCollection<ImageFileRecord> visibleImages)
+        ObservableCollection<ImageFileRecord> visibleImages,
+        Func<Task> applySearchFilter,
+        Func<bool> shouldRefreshSearch)
     {
         _view = view ?? throw new ArgumentNullException(nameof(view));
         _mediaLibraryRepository = mediaLibraryRepository ?? throw new ArgumentNullException(nameof(mediaLibraryRepository));
@@ -47,6 +51,8 @@ internal sealed class LocalLibraryTagEditorController : IDisposable
         _searchTags = searchTags ?? throw new ArgumentNullException(nameof(searchTags));
         _allImages = allImages ?? throw new ArgumentNullException(nameof(allImages));
         _visibleImages = visibleImages ?? throw new ArgumentNullException(nameof(visibleImages));
+        _applySearchFilter = applySearchFilter ?? throw new ArgumentNullException(nameof(applySearchFilter));
+        _shouldRefreshSearch = shouldRefreshSearch ?? throw new ArgumentNullException(nameof(shouldRefreshSearch));
     }
 
     public void Attach()
@@ -222,7 +228,7 @@ internal sealed class LocalLibraryTagEditorController : IDisposable
         RenderProviderTags(providerNames);
         RenderLocalTags(item, assetId, renderItems);
         SetLocalTagEditorEnabled(true);
-        if (LocalLibrarySearch.RequiresTagMetadata(_view.SearchBox.Text?.Trim() ?? string.Empty, HasFilters))
+        if (_shouldRefreshSearch())
             await _applySearchFilter();
     }
 
