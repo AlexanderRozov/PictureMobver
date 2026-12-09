@@ -49,6 +49,7 @@ public sealed class GalleryImageViewerWindow : Window
     private Task<bool> _activeLoadTask = Task.FromResult(false);
     private Task _activeSaveTask = Task.CompletedTask;
     private bool _isSaving;
+    private bool _isClosing;
     private readonly GalleryViewerViewModel _viewModel;
     // The sequential workflow needs a terminal cursor equal to PostCount; the VM keeps only valid viewer positions.
     private int _sequentialPostIndex;
@@ -231,6 +232,7 @@ public sealed class GalleryImageViewerWindow : Window
         };
         Closed += async (_, _) =>
         {
+            _isClosing = true;
             StopAnimation();
             _loadCancellation?.Cancel();
             _prefetchCancellation?.Cancel();
@@ -461,7 +463,7 @@ public sealed class GalleryImageViewerWindow : Window
 
     private void StartPrefetchNextMedia()
     {
-        if (_sequentialMode) return;
+        if (_sequentialMode || _isClosing) return;
         _prefetchCancellation?.Cancel();
         _prefetchCancellation?.Dispose();
         _prefetchCancellation = new CancellationTokenSource();
