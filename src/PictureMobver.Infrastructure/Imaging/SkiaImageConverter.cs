@@ -69,7 +69,7 @@ public sealed class SkiaImageConverter
             throw new InvalidDataException("Skia could not allocate the export pixel buffer.");
 
         var decodeResult = codec.GetPixels(decoded.Info, pixels);
-        if (decodeResult != SKCodecResult.Success)
+        if (decodeResult is not (SKCodecResult.Success or SKCodecResult.IncompleteInput))
             throw new InvalidDataException($"Image decoding failed: {decodeResult}.");
 
         cancellationToken.ThrowIfCancellationRequested();
