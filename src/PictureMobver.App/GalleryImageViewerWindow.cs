@@ -47,6 +47,8 @@ public sealed class GalleryImageViewerWindow : Window
     private CancellationTokenSource? _prefetchCancellation;
     private Task _prefetchTask = Task.CompletedTask;
     private Task<bool> _activeLoadTask = Task.FromResult(false);
+    private Task _activeSaveTask = Task.CompletedTask;
+    private bool _isSaving;
     private readonly GalleryViewerViewModel _viewModel;
     // The sequential workflow needs a terminal cursor equal to PostCount; the VM keeps only valid viewer positions.
     private int _sequentialPostIndex;
@@ -205,12 +207,12 @@ public sealed class GalleryImageViewerWindow : Window
         };
         KeyDown += async (_, e) =>
         {
-            if (!_sequentialMode && e.Key == Key.Left)
+            if (!_sequentialMode && !_isSaving && e.Key == Key.Left)
             {
                 e.Handled = true;
                 await _viewModel.PreviousCommand.ExecuteAsync();
             }
-            else if (!_sequentialMode && e.Key == Key.Right)
+            else if (!_sequentialMode && !_isSaving && e.Key == Key.Right)
             {
                 e.Handled = true;
                 await _viewModel.NextCommand.ExecuteAsync();
@@ -220,7 +222,7 @@ public sealed class GalleryImageViewerWindow : Window
                 e.Handled = true;
                 Close();
             }
-            else if (!_sequentialMode && e.Key == Key.S && e.KeyModifiers.HasFlag(KeyModifiers.Control))
+            else if (!_sequentialMode && !_isSaving && e.Key == Key.S && e.KeyModifiers.HasFlag(KeyModifiers.Control))
             {
                 e.Handled = true;
                 await SaveCurrentAsync(useDestination: false);
@@ -239,6 +241,8 @@ public sealed class GalleryImageViewerWindow : Window
             try { await _prefetchTask; }
             catch (OperationCanceledException) { }
             catch (Exception ex) { _logger.LogDebug(ex, "Viewer prefetch ended during window shutdown."); }
+            try { await _activeSaveTask; }
+            catch (Exception ex) { _logger.LogDebug(ex, "Viewer save ended during window shutdown."); }
             _prefetchCancellation?.Dispose();
             _prefetchCancellation = null;
             if (_sequentialMode && _loadedMedia is { } loaded)
@@ -754,6 +758,29 @@ public sealed class GalleryImageViewerWindow : Window
 
     private async Task SaveCurrentAsync(bool useDestination)
     {
+        if (_isSaving) return;
+
+        _isSaving = true;
+        _saveToFolderButton.IsEnabled = false;
+        _saveAsButton.IsEnabled = false;
+        UpdateNavigationButtons();
+        _activeSaveTask = SaveCurrentCoreAsync(useDestination);
+        try
+        {
+            await _activeSaveTask;
+        }
+        finally
+        {
+            _isSaving = false;
+            var hasLoadedMedia = _loadedMedia is not null;
+            _saveToFolderButton.IsEnabled = hasLoadedMedia;
+            _saveAsButton.IsEnabled = hasLoadedMedia;
+            UpdateNavigationButtons();
+        }
+    }
+
+    private async Task SaveCurrentCoreAsync(bool useDestination)
+    {
         var loadedMedia = _loadedMedia;
         if (loadedMedia is null) return;
         _lastSaveSucceeded = false;
@@ -1044,7 +1071,7 @@ public sealed class GalleryImageViewerWindow : Window
 
     private void UpdateNavigationButtons()
     {
-        _previousButton.IsEnabled = !_sequentialMode && !_viewModel.IsLoading && _viewModel.CanGoPrevious;
-        _nextButton.IsEnabled = !_sequentialMode && !_viewModel.IsLoading && _viewModel.CanGoNext;
+        _previousButton.IsEnabled = !_sequentialMode && !_isSaving && !_viewModel.IsLoading && _viewModel.CanGoPrevious;
+        _nextButton.IsEnabled = !_sequentialMode && !_isSaving && !_viewModel.IsLoading && _viewModel.CanGoNext;
     }
 }
