@@ -84,7 +84,7 @@ internal sealed class LocalLibraryController : IDisposable
         _tags = new LocalLibraryTagController(
             _view, mediaLibraryRepository, mediaAssetRegistrar, _tagRepository,
             assignTags, removeTags, searchTags, getOrCreateTag,
-            _allImagesRecords, _imagesRecords, ApplyLocalLibrarySearchFilterAsync);
+            _allImagesRecords, _imagesRecords, ApplyLocalLibrarySearchFilterAsync, LocalSearchCanMatchTags);
         _duplicates = new LocalLibraryDuplicateController(
             _owner, _view.StatusLabel,
             duplicateRepository ?? throw new ArgumentNullException(nameof(duplicateRepository)),
