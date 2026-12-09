@@ -281,7 +281,7 @@ internal sealed partial class GalleryController : IDisposable
         _view.GalleryDownloadAllButton.Click += async (_, _) => await EnqueueGalleryResultsAsync();
         _view.GalleryDownloadAllPagesButton.Click += async (_, _) => await _downloadAllViewModel.ToggleCommand.ExecuteAsync();
         _view.GallerySequentialButton.Click += async (_, _) => await StartSequentialGalleryLoadingAsync();
-        _view.GallerySequentialStopButton.Click += (_, _) => StopSequentialGalleryLoadingFromPanel();
+        _view.GallerySequentialStopButton.Click += async (_, _) => await StopSequentialGalleryLoadingFromPanelAsync();
         _view.GalleryDownloadAllStopButton.Click += async (_, _) => await _downloadAllViewModel.StopCommand.ExecuteAsync();
         _view.GalleryQueuePauseButton.Click += (_, _) => PauseGalleryDownloads();
         _view.GalleryQueueResumeButton.Click += async (_, _) => await ResumeGalleryDownloadsAsync();
