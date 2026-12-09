@@ -2,6 +2,7 @@ using Avalonia.Controls;
 using Avalonia.Media;
 using PictureMobver.Core.Models;
 using PictureMobver.Core.Tags;
+using PictureMobver.App.Features.Shell;
 
 namespace PictureMobver.App.Features.Gallery;
 
