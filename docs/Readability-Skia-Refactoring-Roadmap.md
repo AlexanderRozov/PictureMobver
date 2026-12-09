@@ -94,7 +94,9 @@ Do not make a universal image-processing abstraction with dozens of options. Pre
 - Wired the existing Application `AssignTagsUseCase`, `RemoveTagsUseCase` and `SearchTagsUseCase` into the Local Library tag presenter, and added the matching `GetOrCreateTagUseCase` for filter chips. The existing `ITagRepository` remains the read/query port for asset-tag hydration and display.
 - Kept asset identity freshness checks and UI projection in App. Do not create a second tag workflow; any further Application extraction should reuse these use cases and add only a cohesive query/use case that has a real consumer.
 - Started the Skia phase by adding `SkiaBitmapDecoder` in Infrastructure. Preview and gallery-thumbnail decoding now share target-size calculation, BGRA8888/premultiplied allocation, decode-result handling and `ImagePreview` buffer conversion. The preview provider retains its source-reopen fallback; the thumbnail renderer retains strict decode behavior.
-- Added a focused test covering bounded gallery preview decoding and conversion back into a composed tile. No EXIF policy, compressor behavior or full-resolution hasher path was changed in this slice.
+- Added a shared `SkiaImageOrientation` implementation in Infrastructure.Imaging and routed duplicate hashing and compression through it, removing the compressor's dependency on the Duplicates namespace.
+- Applied the codec's EXIF origin during bounded preview/gallery decoding, so preview and thumbnail dimensions and pixels now follow the same orientation policy as perceptual hashing and compressed output.
+- Expanded orientation coverage to verify the complete pixel mapping for all eight EXIF values and added a rotated-JPEG preview dimension test. These tests are authored but have not been run.
 - Build, unit tests and CI have intentionally not been run, per the requested workflow. Source-level checks only were performed; the next validation run is deferred until explicitly requested.
 
 These are App-level presentation policies, not yet Application use cases. Keep them there until a second consumer justifies moving them inward.
