@@ -80,7 +80,7 @@ internal sealed class GalleryViewerMediaSession : IAsyncDisposable
             return null;
 
         var provider = _providers.GetRequired(post.SourceId);
-        var mediaCount = await provider.GetViewerMediaCountOrSingleAsync(post, cancellationToken);
+        var mediaCount = await provider.GetViewerMediaCountAsync(post, cancellationToken);
         // A known total bounds the prefetch; an unknown total means "try it".
         if (mediaCount.HasValue && mediaIndex >= Math.Max(1, mediaCount.Value))
             return null;
