@@ -60,6 +60,46 @@ public sealed class SqliteTagRepositoryTests
     }
 
     [Fact]
+    public async Task GetAssignmentsByLocationPathsAsync_ReturnsLocalAndProviderTagsForIndexedFiles()
+    {
+        var directory = CreateTemporaryDirectory();
+        try
+        {
+            var databasePath = Path.Combine(directory, "media.db");
+            var asset = await RegisterAssetAsync(databasePath);
+            var media = new SqliteMediaLibraryRepository(databasePath);
+            var location = Assert.Single(await media.GetLocationsAsync(asset.Id));
+            var tags = new SqliteTagRepository(databasePath);
+            var local = await tags.GetOrCreateAsync("character", "heroine");
+            var provider = await tags.GetOrCreateAsync("", "blue_hair");
+            var now = DateTimeOffset.UtcNow;
+
+            await tags.AssignAsync([
+                new MediaTagAssignment(asset.Id, local.Id, TagOrigin.Local, null, "character:heroine", null, now),
+                new MediaTagAssignment(asset.Id, provider.Id, TagOrigin.Provider, "danbooru", "blue_hair", 1, now)
+            ]);
+
+            var result = await tags.GetAssignmentsByLocationPathsAsync([
+                location.FullPath,
+                Path.Combine(directory, "missing.png"),
+                location.FullPath
+            ]);
+
+            var assignments = Assert.Single(result);
+            Assert.Equal(location.FullPath, assignments.Key);
+            Assert.Equal(2, assignments.Value.Count);
+            Assert.Contains(assignments.Value, value => value.Origin == TagOrigin.Local);
+            Assert.Contains(assignments.Value, value =>
+                value.Origin == TagOrigin.Provider && value.SourceId == "danbooru");
+        }
+        finally
+        {
+            Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [Fact]
     public async Task AddAliasAsync_RejectsAliasCycles()
     {
         var directory = CreateTemporaryDirectory();
