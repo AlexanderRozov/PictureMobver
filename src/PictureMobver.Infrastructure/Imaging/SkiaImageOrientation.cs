@@ -52,42 +52,42 @@ internal static class SkiaImageOrientation
         // y' = SkewY*x + ScaleY*y + TransY
         return origin switch
         {
-            SKEncodedOrigin.TopLeft => SKMatrix.CreateAll(
+            SKEncodedOrigin.TopLeft => new SKMatrix(
                 1, 0, 0,
                 0, 1, 0,
                 0, 0, 1),
 
-            SKEncodedOrigin.TopRight => SKMatrix.CreateAll(
+            SKEncodedOrigin.TopRight => new SKMatrix(
                 -1, 0, width,
                 0, 1, 0,
                 0, 0, 1),
 
-            SKEncodedOrigin.BottomRight => SKMatrix.CreateAll(
+            SKEncodedOrigin.BottomRight => new SKMatrix(
                 -1, 0, width,
                 0, -1, height,
                 0, 0, 1),
 
-            SKEncodedOrigin.BottomLeft => SKMatrix.CreateAll(
+            SKEncodedOrigin.BottomLeft => new SKMatrix(
                 1, 0, 0,
                 0, -1, height,
                 0, 0, 1),
 
-            SKEncodedOrigin.LeftTop => SKMatrix.CreateAll(
+            SKEncodedOrigin.LeftTop => new SKMatrix(
                 0, 1, 0,
                 1, 0, 0,
                 0, 0, 1),
 
-            SKEncodedOrigin.RightTop => SKMatrix.CreateAll(
+            SKEncodedOrigin.RightTop => new SKMatrix(
                 0, -1, height,
                 1, 0, 0,
                 0, 0, 1),
 
-            SKEncodedOrigin.RightBottom => SKMatrix.CreateAll(
+            SKEncodedOrigin.RightBottom => new SKMatrix(
                 0, -1, height,
                 -1, 0, width,
                 0, 0, 1),
 
-            SKEncodedOrigin.LeftBottom => SKMatrix.CreateAll(
+            SKEncodedOrigin.LeftBottom => new SKMatrix(
                 0, 1, 0,
                 -1, 0, width,
                 0, 0, 1),
