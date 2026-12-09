@@ -60,6 +60,7 @@ public sealed class GalleryImageViewerWindow : Window
     private readonly string? _destinationDirectory;
     private LoadedMedia? _loadedMedia;
     private readonly IMediaFileStore _mediaFileStore;
+    private readonly GalleryViewerMediaSession _mediaSession;
     private readonly ViewerMediaDiskCache _viewerMediaCache;
     private readonly ILogger<GalleryImageViewerWindow> _logger;
     private readonly GalleryDownloadOutcomeJournal? _outcomeJournal;
@@ -91,6 +92,7 @@ public sealed class GalleryImageViewerWindow : Window
     {
         _providers = providers;
         _mediaFileStore = mediaFileStore ?? throw new ArgumentNullException(nameof(mediaFileStore));
+        _mediaSession = new GalleryViewerMediaSession(_providers, _mediaFileStore);
         _viewerMediaCache = viewerMediaCache ?? throw new ArgumentNullException(nameof(viewerMediaCache));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         _outcomeJournal = outcomeJournal;
@@ -329,7 +331,6 @@ public sealed class GalleryImageViewerWindow : Window
                 (_currentMediaCount > 1 ? $" · image {_currentMediaIndex + 1}/{_currentMediaCount}" : string.Empty) +
                 $" · {post.DimensionsText} · {post.FileExtension}";
             UpdateNavigationButtons();
-            Exception? lastError = null;
             var cacheKey = new ViewerMediaCacheKey(post.SourceId, post.Id, _currentMediaIndex);
             var loadedFromLocal = false;
             var isSample = post.IsSample;
@@ -340,79 +341,15 @@ public sealed class GalleryImageViewerWindow : Window
                 isSample = cachedMedia.IsSample;
                 SetStatus($"Opening cached original · {_index + 1}/{_posts.Count}");
             }
-            else if (_currentMediaIndex == 0 &&
-                _localFiles.TryGetValue((post.SourceId, post.Id), out var localFile) &&
-                File.Exists(localFile.Path))
+            else
             {
-                try
-                {
-                    var localInfo = new FileInfo(localFile.Path);
-                    if (localInfo.Length > 512L * 1024 * 1024)
-                        throw new InvalidDataException("The local image exceeds the 512 MB viewer limit.");
-
-                    await using var localStream = new FileStream(localFile.Path, FileMode.Open, FileAccess.Read,
-                        FileShare.Read, 128 * 1024, FileOptions.Asynchronous | FileOptions.SequentialScan);
-                    stagedMedia = await _mediaFileStore.StageAsync(localStream, post.FileExtension,
-                        512L * 1024 * 1024, token);
-                    loadedFromLocal = true;
-                    isSample = localFile.IsSample;
-                    SetStatus($"Opening local {(localFile.IsSample ? "sample" : "original")} · {_index + 1}/{_posts.Count}");
-                }
-                catch (OperationCanceledException) { throw; }
-                catch (Exception ex)
-                {
-                    // If the indexed file was removed or damaged, fall back to the provider URL.
-                    lastError = ex;
-                }
+                var original = await _mediaSession.StageOriginalAsync(post, _currentMediaIndex, _localFiles, token);
+                stagedMedia = original.File;
+                loadedFromLocal = original.IsLocal;
+                isSample = original.IsSample;
+                if (loadedFromLocal)
+                    SetStatus($"Opening local {(isSample ? "sample" : "original")} · {_index + 1}/{_posts.Count}");
             }
-
-            if (stagedMedia is null)
-            {
-                var candidates = new List<Uri> { new(post.FileUrl, UriKind.Absolute) };
-                var resolvedAlternates = false;
-                for (var candidateIndex = 0; candidateIndex < candidates.Count; candidateIndex++)
-                {
-                    token.ThrowIfCancellationRequested();
-                    try
-                    {
-                        for (var attempt = 1; attempt <= 3; attempt++)
-                        {
-                            token.ThrowIfCancellationRequested();
-                            try
-                            {
-                                await using var source = candidateIndex == 0
-                                    ? await provider.OpenViewerMediaAsync(post, _currentMediaIndex, token)
-                                    : await provider.OpenReadAsync(candidates[candidateIndex], token);
-                                stagedMedia = await _mediaFileStore.StageAsync(source, post.FileExtension,
-                                    512L * 1024 * 1024, token);
-                                break;
-                            }
-                            catch (OperationCanceledException) when (token.IsCancellationRequested)
-                            {
-                                throw;
-                            }
-                            catch (Exception ex) when (IsRetryableViewerError(ex) && attempt < 3)
-                            {
-                                lastError = ex;
-                                await Task.Delay(TimeSpan.FromMilliseconds(350 * attempt), token);
-                            }
-                        }
-                        if (stagedMedia is not null) break;
-                    }
-                    catch (HttpRequestException ex) when (ex.StatusCode == System.Net.HttpStatusCode.NotFound)
-                    {
-                        lastError = ex;
-                        if (!resolvedAlternates)
-                        {
-                            resolvedAlternates = true;
-                            candidates.AddRange(await provider.ResolveOriginalMediaUrlsAsync(post, token));
-                        }
-                    }
-                }
-            }
-
-            if (stagedMedia is null)
-                throw lastError ?? new HttpRequestException("No usable original media URL was found.");
             var extension = await GetImageExtensionAsync(stagedMedia.Path, post.FileExtension, token);
             _loadedMedia = new LoadedMedia(post, _currentMediaIndex, _currentMediaCount,
                 stagedMedia.Path, stagedMedia.ByteLength, stagedMedia.Sha256, extension.TrimStart('.'), isSample);
@@ -609,19 +546,6 @@ public sealed class GalleryImageViewerWindow : Window
             if (stagedMedia is not null && !cached)
                 await _mediaFileStore.DeleteStagedAsync(stagedMedia.Path);
         }
-    }
-
-    private static bool IsRetryableViewerError(Exception error)
-    {
-        if (error is InvalidDataException dataError &&
-            dataError.Message.Contains("512 MB", StringComparison.OrdinalIgnoreCase))
-            return false;
-        if (error is HttpRequestException httpError)
-        {
-            var status = (int?)httpError.StatusCode;
-            return status is null or 408 or 429 or >= 500;
-        }
-        return error is IOException or TimeoutException;
     }
 
     private static bool IsViewerOutOfRange(Exception error) =>
