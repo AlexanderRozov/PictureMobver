@@ -15,7 +15,6 @@ using PictureMobver.Core.Models;
 using PictureMobver.Core.Media;
 using PictureMobver.Core.Tags;
 using PictureMobver.Infrastructure.Duplicates;
-using PictureMobver.Infrastructure.Media;
 using System.Collections.ObjectModel;
 using System.Runtime.InteropServices;
 
@@ -66,7 +65,7 @@ internal sealed class LocalLibraryController : IDisposable
         IFileSortService sorter,
         SqliteDuplicateIndexRepository duplicateRepository,
         IDuplicateScanner duplicateScanner,
-        MediaAssetRegistrar mediaAssetRegistrar,
+        IMediaAssetRegistrar mediaAssetRegistrar,
         IMediaLibraryRepository mediaLibraryRepository,
         ITagRepository tagRepository)
     {
