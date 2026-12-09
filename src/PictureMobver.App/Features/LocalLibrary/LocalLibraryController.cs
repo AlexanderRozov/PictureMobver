@@ -144,7 +144,10 @@ internal sealed class LocalLibraryController : IDisposable
     public async void HandleKeyDown(object? sender, KeyEventArgs e)
     {
         // Do not steal navigation/editing keys while the user is typing in a control.
-        if (_view.SearchBox.IsKeyboardFocusWithin || _view.ModeComboBox.IsKeyboardFocusWithin)
+        if (_view.SearchBox.IsKeyboardFocusWithin ||
+            _view.ModeComboBox.IsKeyboardFocusWithin ||
+            _view.LocalTagInput.IsKeyboardFocusWithin ||
+            _view.LocalTagSuggestions.IsKeyboardFocusWithin)
             return;
 
         if (e.KeyModifiers.HasFlag(KeyModifiers.Control) && e.Key == Key.Z)
