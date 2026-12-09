@@ -77,7 +77,6 @@ internal static class SkiaBitmapDecoder
                 // global pixel budget and resize in memory. Never use this fallback for huge
                 // sources because that would defeat bounded decoding.
                 bitmap.Dispose();
-                bitmap = null!;
 
                 if ((long)sourceInfo.Width * sourceInfo.Height > MaximumPreviewPixels)
                     return null;
@@ -100,8 +99,7 @@ internal static class SkiaBitmapDecoder
                 var sourceForResize = orientedNative ?? nativeBitmap;
                 var finalInfo = CreateTargetInfo(
                     sourceForResize.Width, sourceForResize.Height,
-                    swapsDimensions ? maxHeight : maxWidth,
-                    swapsDimensions ? maxWidth : maxHeight,
+                    maxWidth, maxHeight,
                     colorType, alphaType);
 
                 var resized = new SKBitmap(finalInfo);
