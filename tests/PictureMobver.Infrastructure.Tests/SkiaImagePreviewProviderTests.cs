@@ -59,6 +59,26 @@ public sealed class SkiaImagePreviewProviderTests
 
 
     [Fact]
+    public async Task Preview_UsesCodecSupportedScaleForLargeJpeg()
+    {
+        using var source = new SKBitmap(new SKImageInfo(
+            4000, 2000, SKColorType.Bgra8888, SKAlphaType.Premul));
+        source.Erase(SKColors.CornflowerBlue);
+        using var image = SKImage.FromBitmap(source);
+        using var encoded = image.Encode(SKEncodedImageFormat.Jpeg, 90);
+        var provider = new SkiaImagePreviewProvider(
+            new SkiaPreviewMemoryImageSource(encoded.ToArray()));
+
+        var preview = await provider.LoadAsync(
+            CreateAsset("large-scaled.jpg"), 2560, 1600);
+
+        Assert.True(preview.Width <= 2560);
+        Assert.True(preview.Height <= 1600);
+        Assert.True((long)preview.Width * preview.Height <= SkiaBitmapDecoder.MaximumPreviewPixels);
+        Assert.Equal(preview.Width * 4, preview.RowBytes);
+    }
+
+    [Fact]
     public async Task Preview_RespectsGlobalPixelBudgetWhenRequestedBoundsAreHuge()
     {
         var bytes = CreatePng(
