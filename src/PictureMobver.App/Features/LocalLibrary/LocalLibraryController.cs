@@ -42,6 +42,7 @@ internal sealed class LocalLibraryController : IDisposable
     private readonly MediaAssetRegistrar _mediaAssetRegistrar;
     private readonly IMediaLibraryRepository _mediaLibraryRepository;
     private readonly ITagRepository _tagRepository;
+    private readonly LocalLibraryDuplicateController _duplicates;
 
     // Master scan result and current filtered view are separate so search never loses files.
     private readonly ObservableCollection<ImageFileRecord> _allImagesRecords = [];
@@ -92,6 +93,9 @@ internal sealed class LocalLibraryController : IDisposable
         _mediaAssetRegistrar = mediaAssetRegistrar ?? throw new ArgumentNullException(nameof(mediaAssetRegistrar));
         _mediaLibraryRepository = mediaLibraryRepository ?? throw new ArgumentNullException(nameof(mediaLibraryRepository));
         _tagRepository = tagRepository ?? throw new ArgumentNullException(nameof(tagRepository));
+        _duplicates = new LocalLibraryDuplicateController(
+            _owner, _view.StatusLabel, _duplicateRepository, _duplicateScanner,
+            _allImagesRecords, _imagesRecords);
 
         _view.ImageList.ItemsSource = _imagesRecords;
     }
@@ -109,7 +113,7 @@ internal sealed class LocalLibraryController : IDisposable
         _view.UndoButton.Click += async (_, _) => await UndoAsync();
         _view.RetouchButton.Click += (_, _) => OpenRetouchWindow();
         _view.RetouchSelectedButton.Click += (_, _) => OpenRetouchWindow();
-        _view.DuplicateFinderButton.Click += (_, _) => OpenDuplicateFinderWindow();
+        _view.DuplicateFinderButton.Click += (_, _) => _duplicates.OpenFinder();
         SetLocalTagEditorEnabled(false);
         _view.LocalTagInput.TextChanged += async (_, _) => await RefreshLocalTagSuggestionsAsync();
         _view.AddLocalTagButton.Click += async (_, _) => await AddLocalTagAsync(_view.LocalTagInput.Text);
@@ -353,7 +357,7 @@ internal sealed class LocalLibraryController : IDisposable
             // The final tag filter runs after enumeration so it includes every file,
             // not only the batches that happened to arrive before the current query.
             await ApplyLocalLibrarySearchFilterAsync();
-            await RefreshDuplicateHighlightsAsync();
+            await _duplicates.RefreshHighlightsAsync();
         }
         catch (OperationCanceledException)
         {
@@ -1388,73 +1392,10 @@ internal sealed class LocalLibraryController : IDisposable
         }
     }
 
-    private void OpenDuplicateFinderWindow()
-    {
-        var window = new DuplicateFinderWindow(_duplicateRepository, _duplicateScanner);
-        window.Closed += async (_, _) => await RefreshDuplicateHighlightsAsync();
-        window.Show(_owner);
-    }
-
-    internal async Task ReviewDuplicateGroupAsync(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
-    {
-        if (sender is not Control control || control.DataContext is not ImageFileRecord image)
-            return;
-
-        try
-        {
-            var result = await _duplicateRepository.LoadLastCompletedScanAsync();
-            var fullPath = Path.GetFullPath(image.FullPath);
-            var group = result?.ExactGroups.Concat(result.VisualGroups).FirstOrDefault(candidate =>
-                candidate.Files.Any(file =>
-                    Path.GetFullPath(file.FullPath).Equals(fullPath, StringComparison.OrdinalIgnoreCase)));
-            if (group is null)
-            {
-                _view.StatusLabel.Text =
-                    "Duplicate group is no longer present in the last completed scan. Run Find duplicates again.";
-                await RefreshDuplicateHighlightsAsync();
-                return;
-            }
-
-            await new DuplicateReviewWindow(group, _duplicateRepository).ShowDialog(_owner);
-            await RefreshDuplicateHighlightsAsync();
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
-        {
-            _view.StatusLabel.Text = $"Could not open duplicate review: {ex.Message}";
-        }
-    }
-
-    private async Task RefreshDuplicateHighlightsAsync()
-    {
-        try
-        {
-            var result = await _duplicateRepository.LoadLastCompletedScanAsync();
-            var labels = DuplicateHighlightBuilder.Build(result);
-
-            for (var index = 0; index < _allImagesRecords.Count; index++)
-            {
-                var image = _allImagesRecords[index];
-                labels.TryGetValue(Path.GetFullPath(image.FullPath), out var label);
-                if (!string.Equals(image.DuplicateLabel, label, StringComparison.Ordinal))
-                    _allImagesRecords[index] = image with { DuplicateLabel = label };
-            }
-
-            for (var index = 0; index < _imagesRecords.Count; index++)
-            {
-                var masterIndex = FindImageRecordIndex(_imagesRecords[index].FullPath);
-                if (masterIndex >= 0)
-                    _imagesRecords[index] = _allImagesRecords[masterIndex];
-            }
-
-            if (labels.Count > 0)
-                _view.StatusLabel.Text =
-                    $"Duplicate highlights loaded · {labels.Count:N0} files · based on the last completed scan";
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
-        {
-            _view.StatusLabel.Text = $"Could not load duplicate highlights: {ex.Message}";
-        }
-    }
+    internal Task ReviewDuplicateGroupAsync(
+        object? sender,
+        Avalonia.Interactivity.RoutedEventArgs e) =>
+        _duplicates.ReviewGroupAsync(sender, e);
 
     public void Dispose()
     {
