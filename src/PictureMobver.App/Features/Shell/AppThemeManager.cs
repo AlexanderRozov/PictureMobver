@@ -25,6 +25,10 @@ internal static class AppThemeManager
             new SolidColorBrush(Color.Parse(GetAccent(settings.Accent, light)));
     }
 
+    public static IBrush GetBrush(string key, string fallback) =>
+        Application.Current?.Resources[key] as IBrush ??
+        new SolidColorBrush(Color.Parse(fallback));
+
     private static string GetAccent(string accent, bool light) =>
         (accent.ToLowerInvariant(), light) switch
         {
