@@ -4,6 +4,7 @@ using Avalonia.Media.Imaging;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using PictureMobver.Core.Models;
+using PictureMobver.Infrastructure.Imaging;
 using System.Threading.Channels;
 
 namespace PictureMobver.App.Features.Gallery;
@@ -403,7 +404,7 @@ internal sealed partial class GalleryController
                     return await Task.Run(() =>
                     {
                         using var localStream = File.OpenRead(localPath);
-                        return Bitmap.DecodeToWidth(localStream, 320);
+                        return SkiaPreviewBitmapFactory.Create(SkiaGalleryThumbnailRenderer.DecodeGalleryTile(localStream));
                     }, token);
                 }
                 catch (OperationCanceledException)
@@ -474,6 +475,7 @@ internal sealed partial class GalleryController
             throw lastThumbnailError ?? new InvalidDataException("No usable thumbnail URL.");
 
         using var bitmapStream = new MemoryStream(imageBytes, writable: false);
-        return new Bitmap(bitmapStream);
+        return await Task.Run(() =>
+            SkiaPreviewBitmapFactory.Create(SkiaGalleryThumbnailRenderer.DecodeGalleryTile(bitmapStream)), token);
     }
 }
