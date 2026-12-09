@@ -246,6 +246,7 @@ internal sealed class LocalLibraryController : IDisposable
         var token = _scanCancellation.Token;
 
         _previewCancellation?.Cancel();
+        _localSearchCancellation?.Cancel();
         _allImagesRecords.Clear();
         _imagesRecords.Clear();
         _index = 0;
@@ -283,7 +284,7 @@ internal sealed class LocalLibraryController : IDisposable
             }, token);
 
             _view.StatusLabel.Text = $"Scan complete · {total:N0} images";
-            _view.QueueLabel.Text = $"{total:N0} images";
+            _view.QueueLabel.Text = BuildLocalLibraryCountText();
             await RefreshDuplicateHighlightsAsync();
         }
         catch (OperationCanceledException)
@@ -412,13 +413,13 @@ internal sealed class LocalLibraryController : IDisposable
         if (string.IsNullOrWhiteSpace(query))
             return true;
 
-        var terms = Regex.Matches(query, @"\"(?:\\.|[^\"\\])*\"|\S+")
+        var terms = Regex.Matches(query, "\"(?:\\\\.|[^\"\\\\])*\"|\\S+")
             .Select(match => match.Value.Trim('"'))
             .Where(term => term.Length > 0)
             .ToArray();
         foreach (var rawTerm in terms)
         {
-            var negative = rawTerm.StartsWith('-', StringComparison.Ordinal) && rawTerm.Length > 1;
+            var negative = rawTerm.Length > 1 && rawTerm[0] == '-';
             var term = negative ? rawTerm[1..] : rawTerm;
             var matches = MatchesLocalLibraryTerm(image, term);
             if (negative ? matches : !matches)
@@ -758,11 +759,14 @@ internal sealed class LocalLibraryController : IDisposable
 
         var recordIndex = FindImageRecordIndex(item.FullPath);
         if (recordIndex >= 0)
-            _imagesRecords[recordIndex] = _imagesRecords[recordIndex] with
+            _allImagesRecords[recordIndex] = _allImagesRecords[recordIndex] with
             {
                 LocalTags = names,
                 ProviderTags = providerNames
             };
+        var visibleRecordIndex = FindVisibleImageRecordIndex(item.FullPath);
+        if (visibleRecordIndex >= 0 && recordIndex >= 0)
+            _imagesRecords[visibleRecordIndex] = _allImagesRecords[recordIndex];
 
         RenderProviderTags(providerNames);
         _view.LocalTagsPanel.Children.Clear();
@@ -798,6 +802,7 @@ internal sealed class LocalLibraryController : IDisposable
         }
 
         SetLocalTagEditorEnabled(true);
+        await ApplyLocalLibrarySearchFilterAsync();
     }
 
     private void RenderProviderTags(IReadOnlyList<string> providerTags)
@@ -870,6 +875,7 @@ internal sealed class LocalLibraryController : IDisposable
             _view.LocalTagInput.Text = string.Empty;
             _view.LocalTagSuggestions.IsVisible = false;
             await RefreshLocalTagsForImageAsync(item, assetId);
+            await ApplyLocalLibrarySearchFilterAsync();
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
@@ -883,6 +889,7 @@ internal sealed class LocalLibraryController : IDisposable
         {
             await _tagRepository.RemoveAsync(assetId, tagId, TagOrigin.Local);
             await RefreshLocalTagsForImageAsync(item, assetId);
+            await ApplyLocalLibrarySearchFilterAsync();
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
@@ -946,9 +953,9 @@ internal sealed class LocalLibraryController : IDisposable
 
     private int FindImageRecordIndex(string fullPath)
     {
-        for (var index = 0; index < _imagesRecords.Count; index++)
+        for (var index = 0; index < _allImagesRecords.Count; index++)
         {
-            if (string.Equals(_imagesRecords[index].FullPath, fullPath, StringComparison.OrdinalIgnoreCase))
+            if (string.Equals(_allImagesRecords[index].FullPath, fullPath, StringComparison.OrdinalIgnoreCase))
                 return index;
         }
         return -1;
