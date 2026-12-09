@@ -312,3 +312,34 @@ SkiaSharp remains an Infrastructure implementation detail. Never expose native S
 - The main-panel Stop action now awaits the session before re-enabling viewer navigation and save controls, preventing a newly started manual navigation from overlapping the final cancellation/cleanup of the sequential item.
 - Added App tests for pausing between media items, resuming from the next item, and cancelling/awaiting a blocked initial media-count request. Tests are authored but not run.
 - No build, tests or CI were run. Existing sequential output naming, original/converted format selection, SHA-256 verification, reduced/sample status and journal schema remain unchanged.
+
+### Gallery viewer UI coordination audit — analysis only
+
+No code was changed during this audit. The current responsibility split is:
+
+- `GalleryViewerViewModel` / `GalleryViewerNavigator` own UI-independent post/media navigation, command availability and navigation result handling. Keep navigation policy in Application.
+- `GalleryViewerMediaSession` owns original acquisition, local/provider fallback, retry, disk-cache residency and prefetch. This boundary is already appropriate.
+- `GalleryViewerImagePresenter` owns conversion of staged files / animation PNG frames into Avalonia `Bitmap` instances. The window remains the bitmap owner and disposes replaced/current images.
+- `GalleryViewerAnimationPlayer` owns GIF/WebP frame decoding and playback state.
+- `GalleryImageViewerWindow` should remain the Avalonia composition/presentation coordinator: image source, zoom, title/status display, button state, picker dialogs, output destination and the wiring between the ViewModel and media/animation components. It should not become another workflow/service layer.
+
+#### Findings
+
+1. **Navigation cancellation is not propagated.** `LoadMediaForViewModelAsync` accepts the ViewModel's `CancellationToken` but calls `LoadCurrentAsync()` without passing it. The linked token source in the window therefore does not observe cancellation requested by the navigation command. Pass the token through; keep the existing external-token-to-load-CTS linking.
+2. **Loading and navigation currently communicate through mutable side channels.** The callback checks `CurrentPost` / `MediaIndex`, then the window reads and writes the ViewModel cursor through `_index`, `_currentMediaIndex` and `_currentMediaCount`. `_lastLoadOutOfRange` is another mutable side channel used to reconstruct `GalleryViewerLoadResult`. Prefer a direct load result from the window's load operation, rather than a shared boolean flag.
+3. **Error handling is split across two owners.** The window classifies provider/media errors, recognizes out-of-range errors, decides whether a verified original is still saveable when preview decoding fails, and writes detailed UI status. The ViewModel separately catches exceptions and maps results to generic status strings. The window should own media-specific recovery decisions; the ViewModel should own navigation outcomes and generic navigation state. Avoid translating the same exception/status twice.
+4. **Status has two writers.** `SetStatus` writes both the Avalonia `TextBlock` and `GalleryViewerViewModel.Status`, while the ViewModel also writes its own status during navigation. Make the ViewModel status the single observable value and let the window's property-change handler render it; keep media-specific messages authored by the window through the ViewModel's status setter.
+5. **Sequential cursor is mirrored into the ViewModel.** `GalleryViewerSequentialSession` is the authoritative traversal cursor, but its callback writes that position into the ViewModel, and the window's load path then reads the mirrored values. Treat the session as the source of truth during sequential operation and the ViewModel cursor as presentation/navigation state. Do not introduce a second navigation abstraction to solve this.
+6. **LoadCurrentCoreAsync mixes coordination and presentation.** It cancels/awaits prefetch, clears the active cache pin, replaces the load CTS, releases the previous staged file, acquires the next original, probes animation, decodes the preview, updates controls/title/status, and starts prefetch. The UI updates belong in the window; cancellation, staged-file ownership and acquisition are already partly delegated to the media session. A future cleanup should make the phases and cleanup ownership explicit without moving Avalonia objects into Application.
+7. **The active-load task is only a shutdown handle.** `_activeLoadTask` is awaited on close, but it is not a request identity/generation guard. If load entry points become concurrent, an older completion could still update the UI after a newer request. Do not add a generation mechanism speculatively; first make cancellation propagation correct and confirm whether overlapping requests remain possible.
+8. **The ViewModel's responsibilities are otherwise coherent.** It owns navigation planning, command enablement, and the mapping of `Loaded / OutOfRange / Failed` into navigation behavior. It should not gain Avalonia `Bitmap`, file picker, cache, provider or logger dependencies.
+
+#### Recommended next implementation slice
+
+- First fix cancellation propagation from `LoadMediaForViewModelAsync` into `LoadCurrentAsync`.
+- Replace `_lastLoadOutOfRange` with a direct `GalleryViewerLoadResult` return from the load boundary, preserving the existing `Loaded / OutOfRange / Failed` behavior.
+- Make ViewModel status the sole status state and have the window render it.
+- Clarify sequential cursor mirroring and load-phase ownership only after the above changes are independently reviewed.
+- Do not extract another class yet. The current window is still the correct Avalonia coordinator; the immediate debt is duplicated state and split result/status handling, not a missing generic service.
+
+No build, tests or CI were run, as requested.
