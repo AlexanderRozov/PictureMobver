@@ -6,6 +6,7 @@ using Avalonia.Media.Imaging;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using PictureMobver.App.Configuration;
+using PictureMobver.App.Features.Shell;
 using PictureMobver.Application.Gallery;
 using PictureMobver.Core.Abstractions;
 using PictureMobver.Core.Models;
@@ -234,7 +235,7 @@ internal sealed partial class GalleryController
                         : $"page {_galleryPage:N0} · last page reached, total unknown";
             var row = new Border
             {
-                Background = new SolidColorBrush(Color.Parse("#202329")),
+                Background = AppThemeManager.GetBrush("ElevatedSurfaceBrush", "#202329"),
                 CornerRadius = new CornerRadius(4),
                 Padding = new Thickness(7, 5),
                 Child = new StackPanel
@@ -247,13 +248,21 @@ internal sealed partial class GalleryController
                             Text = provider.DisplayName,
                             FontWeight = FontWeight.SemiBold,
                             FontSize = 10,
-                            Foreground = new SolidColorBrush(Color.Parse("#E8EAF0"))
+                            Foreground = AppThemeManager.GetBrush("PrimaryTextBrush", "#E8EAF0")
                         },
                         new TextBlock
                         {
                             Text = $"{imageCount} · {pageCount}",
                             FontSize = 10,
-                            Foreground = new SolidColorBrush(Color.Parse("#AAB0BC")),
+                            Foreground = AppThemeManager.GetBrush("SecondaryTextBrush", "#AAB0BC"),
+                            TextWrapping = TextWrapping.Wrap
+                        },
+                        new TextBlock
+                        {
+                            Text = string.Join(Environment.NewLine, page.IncompleteReasons),
+                            IsVisible = page.IncompleteReasons.Count > 0,
+                            FontSize = 9,
+                            Foreground = AppThemeManager.GetBrush("WarningBrush", "#F0A35A"),
                             TextWrapping = TextWrapping.Wrap
                         }
                     }
@@ -273,7 +282,7 @@ internal sealed partial class GalleryController
         _view.GalleryPageLabel.Text = completeGalleryLoaded
             ? "All pages loaded"
             : outcome.IncompleteReasons.Count > 0
-                ? "Partial results · safety limit reached"
+                ? "Partial results · inspect source details"
                 : $"Page {_galleryPage}";
         _view.GalleryMetadataLabel.Text =
             $"{_galleryPosts.Count:N0} posts shown · {countSummary}\nQuery: {(string.IsNullOrWhiteSpace(outcome.Query) ? "(all)" : outcome.Query)}";
