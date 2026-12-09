@@ -49,7 +49,7 @@ internal sealed class GalleryViewerMediaSession
                     FileShare.Read, 128 * 1024, FileOptions.Asynchronous | FileOptions.SequentialScan);
                 var stagedLocal = await _mediaFileStore.StageAsync(
                     localStream, post.FileExtension, MaxOriginalBytes, cancellationToken);
-                return new GalleryViewerOriginal(stagedLocal, IsLocal: true, localFile.IsSample);
+                return new GalleryViewerOriginal(stagedLocal, true, localFile.IsSample);
             }
             catch (OperationCanceledException)
             {
@@ -80,7 +80,7 @@ internal sealed class GalleryViewerMediaSession
                             : await provider.OpenReadAsync(candidates[candidateIndex], cancellationToken);
                         var staged = await _mediaFileStore.StageAsync(
                             source, post.FileExtension, MaxOriginalBytes, cancellationToken);
-                        return new GalleryViewerOriginal(staged, IsLocal: false, post.IsSample);
+                        return new GalleryViewerOriginal(staged, false, post.IsSample);
                     }
                     catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
                     {
