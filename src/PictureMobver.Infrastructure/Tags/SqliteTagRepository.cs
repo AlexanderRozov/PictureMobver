@@ -252,13 +252,18 @@ public sealed class SqliteTagRepository : ITagRepository
         {
             cancellationToken.ThrowIfCancellationRequested();
             await using var insert = connection.CreateCommand();
-            insert.CommandText = "INSERT OR IGNORE INTO selected_media_paths(full_path) VALUES($path);";
-            var parameter = insert.Parameters.Add("$path", SqliteType.Text);
-            foreach (var path in pathChunk)
+            var valueRows = new string[pathChunk.Length];
+            for (var index = 0; index < pathChunk.Length; index++)
             {
-                parameter.Value = path;
-                await insert.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+                var parameterName = $"$path{index}";
+                valueRows[index] = $"({parameterName})";
+                insert.Parameters.AddWithValue(parameterName, pathChunk[index]);
             }
+
+            insert.CommandText =
+                "INSERT OR IGNORE INTO selected_media_paths(full_path) VALUES " +
+                string.Join(", ", valueRows) + ";";
+            await insert.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
         }
 
         await using (var select = connection.CreateCommand())
