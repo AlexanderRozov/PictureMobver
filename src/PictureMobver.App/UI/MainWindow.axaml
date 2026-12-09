@@ -41,7 +41,7 @@
 			<TextBlock Grid.Row="2" Text="Search: name · extension · regex" Foreground="#727B8A" FontSize="10" Margin="4,6,4,8"/>
 			<ListBox Grid.Row="3" x:Name="ImageList" Background="Transparent" BorderThickness="0" FontSize="12">
 			  <ListBox.ItemTemplate>
-				<DataTemplate DataType="core:ImageFile">
+				<DataTemplate DataType="core:ImageFileRecord">
 				  <Border Padding="5,7" ToolTip.Tip="{Binding FullPath}" Background="#202329" CornerRadius="4" Margin="0,1">
                     <StackPanel Spacing="2">
                       <TextBlock Text="{Binding FileName}" TextTrimming="CharacterEllipsis"
@@ -70,6 +70,8 @@
 			</StackPanel>
 		  </Grid>
 		</Border>
+         
+    
 
 		<!-- Center: image preview and navigation -->
 		<Grid Grid.Column="2" Grid.Row="1" RowDefinitions="*,Auto" Margin="14">

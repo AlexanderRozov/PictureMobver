@@ -70,8 +70,8 @@ public sealed class OpenCvInpaintingEngine : IInpaintingEngine
             }
 
             var method = request.Method == RetouchMethod.Telea
-                ? InpaintMethod.Telea
-                : InpaintMethod.NS;
+                ? InpaintTypes.Telea
+                : InpaintTypes.NS;
 
             Cv2.Inpaint(sourceColor, mask, resultColor, request.InpaintRadius, method);
 
