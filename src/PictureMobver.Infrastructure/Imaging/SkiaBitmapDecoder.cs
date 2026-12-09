@@ -112,16 +112,17 @@ internal static class SkiaBitmapDecoder
     public static ImagePreview ToPreview(SKBitmap bitmap)
     {
         ArgumentNullException.ThrowIfNull(bitmap);
+        var pixelAddress = bitmap.GetPixels();
         if (bitmap.Width <= 0 || bitmap.Height <= 0 ||
             bitmap.Info.ColorType != SKColorType.Bgra8888 ||
             bitmap.Info.AlphaType != SKAlphaType.Premul ||
             bitmap.RowBytes < checked(bitmap.Width * 4) ||
-            bitmap.GetPixels() == IntPtr.Zero)
+            pixelAddress == IntPtr.Zero)
             throw new InvalidDataException("The decoded bitmap is not canonical BGRA premultiplied data.");
 
         var byteCount = checked(bitmap.RowBytes * bitmap.Height);
         var pixels = new byte[byteCount];
-        Marshal.Copy(bitmap.GetPixels(), pixels, 0, byteCount);
+        Marshal.Copy(pixelAddress, pixels, 0, byteCount);
         return new ImagePreview(bitmap.Width, bitmap.Height, bitmap.RowBytes, pixels);
     }
 
@@ -137,13 +138,17 @@ internal static class SkiaBitmapDecoder
             preview.Width, preview.Height, SKColorType.Bgra8888, SKAlphaType.Premul));
         try
         {
+            var pixelAddress = bitmap.GetPixels();
+            if (pixelAddress == IntPtr.Zero)
+                throw new InvalidDataException("Skia could not allocate the preview bitmap pixel buffer.");
+
             var rowLength = checked(preview.Width * 4);
             for (var y = 0; y < preview.Height; y++)
             {
                 Marshal.Copy(
                     preview.Pixels,
                     y * preview.RowBytes,
-                    IntPtr.Add(bitmap.GetPixels(), y * bitmap.RowBytes),
+                    IntPtr.Add(pixelAddress, y * bitmap.RowBytes),
                     rowLength);
             }
             return bitmap;
