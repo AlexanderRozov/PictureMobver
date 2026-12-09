@@ -75,7 +75,7 @@ public static class SkiaGalleryThumbnailRenderer
 
                 using (var blur = SKImageFilter.CreateBlur(20, 20))
                 using (var backdropPaint = new SKPaint { IsAntialias = true, ImageFilter = blur })
-                    canvas.DrawBitmap(source, sourceRect, coverRect, backdropPaint);
+                    canvas.DrawBitmap(source, sourceRect, coverRect, SkiaBitmapDecoder.ResizeSampling, backdropPaint);
                 canvas.DrawColor(new SKColor(8, 11, 17, 158), SKBlendMode.SrcOver);
 
                 var inset = tileSize * 0.045f;
@@ -97,7 +97,7 @@ public static class SkiaGalleryThumbnailRenderer
                 {
                     canvas.Save();
                     canvas.ClipPath(clip, antialias: true);
-                    canvas.DrawBitmap(source, sourceRect, containRect, imagePaint);
+                    canvas.DrawBitmap(source, sourceRect, containRect, SkiaBitmapDecoder.ResizeSampling, imagePaint);
                     canvas.Restore();
                 }
 
