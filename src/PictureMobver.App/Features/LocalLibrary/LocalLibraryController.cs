@@ -422,7 +422,7 @@ internal sealed class LocalLibraryController : IDisposable
         var terms = Regex.Matches(query, "\"(?:\\\\.|[^\"\\\\])*\"|\\S+")
             .Select(match => match.Value.Trim('"'))
             .Where(term => term.Length > 0)
-            .Select(term => term.StartsWith('-', StringComparison.Ordinal) ? term[1..] : term);
+            .Select(term => term.Length > 1 && term[0] == '-' ? term[1..] : term);
 
         return terms.Any(term =>
             !term.StartsWith("name:", StringComparison.OrdinalIgnoreCase) &&
