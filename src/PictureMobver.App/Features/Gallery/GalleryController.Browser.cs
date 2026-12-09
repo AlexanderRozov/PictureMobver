@@ -11,6 +11,7 @@ using PictureMobver.Core.Abstractions;
 using PictureMobver.Core.Models;
 using PictureMobver.Infrastructure.Caching;
 using PictureMobver.Infrastructure.Gallery;
+using PictureMobver.Infrastructure.Imaging;
 
 namespace PictureMobver.App.Features.Gallery;
 
@@ -733,7 +734,7 @@ internal sealed partial class GalleryController
                     var localBitmap = await Task.Run(() =>
                     {
                         using var localStream = File.OpenRead(localPreviewPath);
-                        return Bitmap.DecodeToWidth(localStream, 1400);
+                        return SkiaPreviewBitmapFactory.Create(SkiaGalleryThumbnailRenderer.DecodePreview(localStream, 1400, 1400));
                     }, token);
                     if (token.IsCancellationRequested)
                     {
@@ -795,7 +796,8 @@ internal sealed partial class GalleryController
                 }
 
                 using var memory = new MemoryStream(bytes, writable: false);
-                var bitmap = new Bitmap(memory);
+                var bitmap = await Task.Run(() =>
+                    SkiaPreviewBitmapFactory.Create(SkiaGalleryThumbnailRenderer.DecodePreview(memory, 1600, 1600)), token);
                 if (token.IsCancellationRequested)
                 {
                     bitmap.Dispose();
