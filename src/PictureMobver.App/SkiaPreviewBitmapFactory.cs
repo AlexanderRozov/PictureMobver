@@ -2,6 +2,7 @@ using Avalonia;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform;
 using PictureMobver.Core.Models;
+using SkiaSharp;
 using System.Runtime.InteropServices;
 
 namespace PictureMobver.App;
@@ -9,6 +10,46 @@ namespace PictureMobver.App;
 /// <summary>Copies a Skia BGRA preview buffer into an Avalonia-owned writable surface.</summary>
 internal static class SkiaPreviewBitmapFactory
 {
+    public static unsafe WriteableBitmap Create(SKBitmap preview)
+    {
+        ArgumentNullException.ThrowIfNull(preview);
+        var info = preview.Info;
+        if (info.Width <= 0 || info.Height <= 0 ||
+            info.ColorType != SKColorType.Bgra8888 ||
+            info.AlphaType != SKAlphaType.Premul ||
+            preview.RowBytes < checked(info.Width * 4) ||
+            preview.GetPixels() == IntPtr.Zero)
+            throw new InvalidDataException("The Skia bitmap has invalid dimensions or pixel format.");
+
+        var bitmap = new WriteableBitmap(
+            new PixelSize(info.Width, info.Height),
+            new Vector(96, 96),
+            PixelFormat.Bgra8888,
+            AlphaFormat.Premul);
+        try
+        {
+            using var target = bitmap.Lock();
+            var rowLength = checked(info.Width * 4);
+            var sourceBase = (byte*)preview.GetPixels().ToPointer();
+            var targetBase = (byte*)target.Address.ToPointer();
+            for (var y = 0; y < info.Height; y++)
+            {
+                Buffer.MemoryCopy(
+                    sourceBase + (nint)y * preview.RowBytes,
+                    targetBase + (nint)y * target.RowBytes,
+                    target.RowBytes,
+                    rowLength);
+            }
+
+            return bitmap;
+        }
+        catch
+        {
+            bitmap.Dispose();
+            throw;
+        }
+    }
+
     public static WriteableBitmap Create(ImagePreview preview)
     {
         ArgumentNullException.ThrowIfNull(preview);
