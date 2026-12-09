@@ -46,6 +46,9 @@
                     <StackPanel Spacing="2">
                       <TextBlock Text="{Binding FileName}" TextTrimming="CharacterEllipsis"
                                  TextWrapping="NoWrap" MaxWidth="1000"/>
+                      <TextBlock Text="{Binding LocalTagText}" IsVisible="{Binding HasLocalTags}"
+                                 Foreground="{DynamicResource SuccessTextBrush}" FontSize="9"
+                                 TextWrapping="Wrap" MaxHeight="30"/>
                       <TextBlock Text="{Binding DuplicateLabel}" IsVisible="{Binding IsExactDuplicate}"
                                  Foreground="{DynamicResource ErrorBrush}" FontSize="9" FontWeight="Bold" TextWrapping="Wrap"/>
                       <TextBlock Text="{Binding DuplicateLabel}" IsVisible="{Binding IsVisualMatch}"
@@ -74,7 +77,7 @@
     
 
 		<!-- Center: image preview and navigation -->
-		<Grid Grid.Column="2" Grid.Row="1" RowDefinitions="*,Auto" Margin="14">
+		<Grid Grid.Column="2" Grid.Row="1" RowDefinitions="*,Auto,Auto" Margin="14">
 		  <Border Background="{DynamicResource PreviewSurfaceBrush}" CornerRadius="8" Padding="10">
 			<Image x:Name="PreviewImage" Stretch="Uniform"/>
 		  </Border>
@@ -84,6 +87,21 @@
 			<Button x:Name="UndoButton" Content="↶ Undo"/>
 			<Button x:Name="RetouchButton" Content="Retouch" ToolTip.Tip="Open the selected image in the retouch mask editor"/>
 		  </StackPanel>
+          <StackPanel Grid.Row="2" Spacing="5" Margin="4,0,4,0">
+            <TextBlock Text="LOCAL TAGS · MANAGE" FontSize="9" FontWeight="Bold"
+                       Foreground="{DynamicResource MutedTextBrush}"/>
+            <ScrollViewer MaxHeight="54" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+              <WrapPanel x:Name="LocalTagsPanel" Orientation="Horizontal"/>
+            </ScrollViewer>
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
+              <TextBox x:Name="LocalTagInput" Watermark="Add local tag or namespace:tag" MinHeight="30"/>
+              <Button Grid.Column="1" x:Name="AddLocalTagButton" Content="Add" MinWidth="54"/>
+            </Grid>
+            <ListBox x:Name="LocalTagSuggestions" MaxHeight="72" IsVisible="False"
+                     Background="{DynamicResource AppBackgroundBrush}"
+                     BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1"
+                     ScrollViewer.VerticalScrollBarVisibility="Auto"/>
+          </StackPanel>
 		</Grid>
 
 		<!-- Right: destination manager -->
