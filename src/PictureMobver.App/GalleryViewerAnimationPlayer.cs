@@ -21,6 +21,7 @@ internal sealed class GalleryViewerAnimationPlayer : IDisposable
     private int _completedLoops;
     private bool _frameLoading;
     private bool _finished;
+    private int _playbackGeneration;
     private bool _disposed;
 
     public event Action<Bitmap>? FrameReady;
@@ -60,12 +61,13 @@ internal sealed class GalleryViewerAnimationPlayer : IDisposable
         var encodedBytes = await File.ReadAllBytesAsync(path, cancellationToken);
         cancellationToken.ThrowIfCancellationRequested();
         var playbackCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        Bitmap? firstFrame = null;
         try
         {
             var firstFramePng = await Task.Run(
                 () => AnimatedImageDecoder.DecodeFrameToPng(encodedBytes, encodedBytes.Length, 0),
                 playbackCancellation.Token);
-            var firstFrame = await _imagePresenter.DecodePngAsync(
+            firstFrame = await _imagePresenter.DecodePngAsync(
                 firstFramePng, limitWidth: true, playbackCancellation.Token);
             playbackCancellation.Token.ThrowIfCancellationRequested();
 
@@ -80,10 +82,13 @@ internal sealed class GalleryViewerAnimationPlayer : IDisposable
             _finished = false;
             Format = metadata.Format;
             StateChanged?.Invoke("Play animation", CanPlay);
-            return new GalleryViewerAnimationLoadResult(firstFrame, Format, FrameCount);
+            var result = new GalleryViewerAnimationLoadResult(firstFrame, Format, FrameCount);
+            firstFrame = null;
+            return result;
         }
         catch
         {
+            firstFrame?.Dispose();
             playbackCancellation.Dispose();
             throw;
         }
@@ -135,6 +140,7 @@ internal sealed class GalleryViewerAnimationPlayer : IDisposable
 
     public void Stop()
     {
+        _playbackGeneration++;
         _timer?.Stop();
         if (_timer is not null)
         {
@@ -151,7 +157,6 @@ internal sealed class GalleryViewerAnimationPlayer : IDisposable
         _frameIndex = 0;
         _repeatCount = 0;
         _completedLoops = 0;
-        _frameLoading = false;
         _finished = false;
         Format = string.Empty;
         StateChanged?.Invoke("Play animation", false);
@@ -178,11 +183,12 @@ internal sealed class GalleryViewerAnimationPlayer : IDisposable
         }
 
         _frameLoading = true;
+        var generation = _playbackGeneration;
         try
         {
             await DisplayFrameAsync(nextFrame);
         }
-        catch (OperationCanceledException) when (_playbackCancellation?.IsCancellationRequested != false)
+        catch (OperationCanceledException)
         {
             // Playback was stopped or replaced while a frame was decoding.
         }
@@ -194,7 +200,8 @@ internal sealed class GalleryViewerAnimationPlayer : IDisposable
         }
         finally
         {
-            _frameLoading = false;
+            if (generation == _playbackGeneration)
+                _frameLoading = false;
         }
     }
 
@@ -221,7 +228,11 @@ internal sealed class GalleryViewerAnimationPlayer : IDisposable
         }
 
         _frameIndex = frameIndex;
-        FrameReady?.Invoke(frameBitmap);
+        var frameReady = FrameReady;
+        if (frameReady is null)
+            frameBitmap.Dispose();
+        else
+            frameReady.Invoke(frameBitmap);
         if (_timer is not null)
             _timer.Interval = TimeSpan.FromMilliseconds(_frameDurations[frameIndex]);
     }
