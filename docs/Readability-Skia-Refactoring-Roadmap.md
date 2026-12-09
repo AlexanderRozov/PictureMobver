@@ -95,6 +95,7 @@ Do not make a universal image-processing abstraction with dozens of options. Pre
 - Kept asset identity freshness checks and UI projection in App. Do not create a second tag workflow; any further Application extraction should reuse these use cases and add only a cohesive query/use case that has a real consumer.
 - Started the Skia phase by adding `SkiaBitmapDecoder` in Infrastructure. Preview and gallery-thumbnail decoding now share target-size calculation, BGRA8888/premultiplied allocation, decode-result handling and `ImagePreview` buffer conversion. The preview provider retains its source-reopen fallback; the thumbnail renderer retains strict decode behavior.
 - Added a focused test covering bounded gallery preview decoding and conversion back into a composed tile. No EXIF policy, compressor behavior or full-resolution hasher path was changed in this slice.
+- Build, unit tests and CI have intentionally not been run, per the requested workflow. Source-level checks only were performed; the next validation run is deferred until explicitly requested.
 
 These are App-level presentation policies, not yet Application use cases. Keep them there until a second consumer justifies moving them inward.
 
