@@ -120,6 +120,7 @@ public sealed partial class MainWindow : Window
         var localLibraryView = new LocalLibraryView(
             ImageList,
             PreviewImage,
+            ProviderTagsPanel,
             LocalTagsPanel,
             LocalTagInput,
             AddLocalTagButton,
