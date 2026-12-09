@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
+using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform;
 using Avalonia.Threading;
@@ -102,6 +103,7 @@ internal sealed class LocalLibraryController : IDisposable
         _view.RetouchButton.Click += (_, _) => OpenRetouchWindow();
         _view.RetouchSelectedButton.Click += (_, _) => OpenRetouchWindow();
         _view.DuplicateFinderButton.Click += (_, _) => OpenDuplicateFinderWindow();
+        SetLocalTagEditorEnabled(false);
         _view.LocalTagInput.TextChanged += async (_, _) => await RefreshLocalTagSuggestionsAsync();
         _view.AddLocalTagButton.Click += async (_, _) => await AddLocalTagAsync(_view.LocalTagInput.Text);
         _view.LocalTagInput.KeyDown += async (_, e) =>
