@@ -302,11 +302,12 @@ internal sealed partial class GalleryController
         Interlocked.Exchange(ref _galleryThumbnailSettledCount, 0);
         _galleryThumbnailViewportPrioritySeen.Clear();
         _galleryThumbnailBitmapCache.Clear();
-        foreach (var oldItem in _galleryPosts)
+        foreach (var oldItem in _galleryDiscoveredPosts)
         {
             oldItem.PropertyChanged -= OnGalleryPostPreviewPropertyChanged;
             oldItem.Dispose();
         }
+        _galleryDiscoveredPosts.Clear();
         _galleryPosts.Clear();
     }
 
@@ -338,37 +339,43 @@ internal sealed partial class GalleryController
         GalleryPost post, int page, CancellationToken cancellationToken)
     {
         var preview = new GalleryPostPreview(post, page);
-        if (_liveGallerySourceProgress.TryGetValue(post.SourceId, out var sourceProgress))
-        {
-            sourceProgress.LoadedPosts++;
-            sourceProgress.Details.Text = BuildLiveGallerySourceDetails(sourceProgress);
-        }
         ApplyLocalGalleryFile(preview);
         preview.PropertyChanged += OnGalleryPostPreviewPropertyChanged;
-        _galleryPosts.Add(preview);
-        _galleryThumbnailItems.Add(preview);
+        _galleryDiscoveredPosts.Add(preview);
 
-        // OnPageMerged runs before individual posts are added. Start thumbnail work
-        // here, after the first real item enters the collection, instead of relying
-        // on the next page callback (which may never happen for a one-page result).
-        if (_view.GalleryBackgroundThumbnailsCheckBox.IsChecked == true &&
-            !_galleryThumbnailsSuppressedForLargeResult &&
-            !_galleryThumbnailBatchLoading &&
-            !_galleryThumbnailRestoreLoading)
+        // The filter is read for every post, not captured when the network search starts.
+        // This lets tags added mid-search affect both already loaded and future results.
+        if (GalleryPostTagFilter.Matches(post, _criteria.IncludedTags, _criteria.ExcludedTags))
         {
-            _ = LoadNextGalleryThumbnailBatchAsync();
-        }
-        else if (!_galleryThumbnailsSuppressedForLargeResult &&
-                 _view.GalleryBackgroundThumbnailsCheckBox.IsChecked != true)
-        {
-            _ = RestoreVisibleGalleryThumbnailWindowAsync();
+            _galleryPosts.Add(preview);
+            _galleryThumbnailItems.Add(preview);
+            if (_liveGallerySourceProgress.TryGetValue(post.SourceId, out var sourceProgress))
+            {
+                sourceProgress.LoadedPosts++;
+                sourceProgress.Details.Text = BuildLiveGallerySourceDetails(sourceProgress);
+            }
+
+            // OnPageMerged runs before individual posts are added. Start thumbnail work
+            // after the first visible item enters the collection.
+            if (_view.GalleryBackgroundThumbnailsCheckBox.IsChecked == true &&
+                !_galleryThumbnailsSuppressedForLargeResult &&
+                !_galleryThumbnailBatchLoading &&
+                !_galleryThumbnailRestoreLoading)
+            {
+                _ = LoadNextGalleryThumbnailBatchAsync();
+            }
+            else if (!_galleryThumbnailsSuppressedForLargeResult &&
+                     _view.GalleryBackgroundThumbnailsCheckBox.IsChecked != true)
+            {
+                _ = RestoreVisibleGalleryThumbnailWindowAsync();
+            }
+
+            if (_downloadAllDiscoveryChannel is not null)
+                await QueueDiscoveredDownloadAsync(preview, page);
         }
 
         if (!_downloadAllRunning)
             _view.GalleryDownloadAllPagesButton.IsEnabled = true;
-
-        if (_downloadAllDiscoveryChannel is not null)
-            await QueueDiscoveredDownloadAsync(preview, page);
     }
 
     private void ApplyGallerySearchOutcome(
@@ -520,7 +527,8 @@ internal sealed partial class GalleryController
     {
         _view.GallerySearchProgressBar.IsVisible = isLoading;
         _view.GallerySearchProgressBar.IsIndeterminate = isLoading;
-        _view.GallerySearchButton.IsEnabled = !isLoading && !_downloadAllRunning;
+        _view.GallerySearchButton.IsEnabled = !_downloadAllRunning;
+        _view.GallerySearchButton.Content = isLoading ? "Apply filters" : "Search";
         _view.GalleryDownloadCurrentButton.IsEnabled = !isLoading && !_downloadAllRunning;
         _view.GalleryDownloadAllButton.IsEnabled = !isLoading && !_downloadAllRunning;
         // Keep the button active during Download all's internal page transition so it can be paused.
@@ -559,6 +567,7 @@ internal sealed partial class GalleryController
             _view.GalleryTagSuggestions.IsVisible = false;
         }
         RenderGallerySelectedTags();
+        ApplyGalleryFiltersToCurrentResults();
         if (_view.GalleryResultsList.SelectedItem is GalleryPostPreview selected)
             RenderGalleryPostTags(selected.Post);
     }
@@ -567,6 +576,59 @@ internal sealed partial class GalleryController
     {
         _criteria = _criteria.WithoutTag(tag, negative);
         RenderGallerySelectedTags();
+        ApplyGalleryFiltersToCurrentResults();
+    }
+
+    private void ApplyGalleryFiltersToCurrentResults()
+    {
+        if (_galleryDiscoveredPosts.Count == 0)
+        {
+            if (_gallerySearchInProgress)
+                _view.GalleryStatusLabel.Text = "Filter updated · it will be applied as the first posts arrive";
+            return;
+        }
+
+        var previouslySelected = _view.GalleryResultsList.SelectedItem as GalleryPostPreview;
+        var visible = _galleryDiscoveredPosts
+            .Where(item => GalleryPostTagFilter.Matches(
+                item.Post, _criteria.IncludedTags, _criteria.ExcludedTags))
+            .ToArray();
+
+        _galleryPosts.Clear();
+        _galleryThumbnailItems = visible.ToList();
+        foreach (var item in visible)
+            _galleryPosts.Add(item);
+
+        // Remove decoded bitmaps for the previous visible window, then rehydrate only
+        // the newly visible result set using the same bounded thumbnail workers.
+        RestartGalleryThumbnailPipeline();
+
+        if (previouslySelected is not null && visible.Contains(previouslySelected))
+        {
+            _view.GalleryResultsList.SelectedItem = previouslySelected;
+        }
+        else if (previouslySelected is not null)
+        {
+            _view.GalleryResultsList.SelectedItem = null;
+            _view.GalleryPreviewImage.Source = null;
+            _galleryPreviewCancellation?.Cancel();
+            _galleryPreviewBitmap?.Dispose();
+            _galleryPreviewBitmap = null;
+            _view.GallerySelectedPostLabel.Text = "Select an image to preview";
+            _view.GalleryPreviewDetailsLabel.Text = string.Empty;
+            _view.GalleryPreviewTagsPanel.Children.Clear();
+            _view.GalleryLocalTagsPanel.Children.Clear();
+        }
+
+        UpdateGalleryThumbnailCounters();
+        _view.GalleryMetadataLabel.Text =
+            $"{visible.Length:N0} visible · {_galleryDiscoveredPosts.Count:N0} received · " +
+            $"include: {(_criteria.IncludedTags.Count == 0 ? "(any)" : string.Join(", ", _criteria.IncludedTags))} · " +
+            $"exclude: {(_criteria.ExcludedTags.Count == 0 ? "(none)" : string.Join(", ", _criteria.ExcludedTags))}";
+        _view.GalleryStatusLabel.Text = _gallerySearchInProgress
+            ? $"Filters applied to {visible.Length:N0}/{_galleryDiscoveredPosts.Count:N0} received posts · incoming posts will use the same filter"
+            : $"Showing {visible.Length:N0} of {_galleryDiscoveredPosts.Count:N0} loaded posts";
+        SaveGalleryBrowserState();
     }
 
     private void SaveGalleryBrowserState()
