@@ -9,6 +9,10 @@ namespace PictureMobver.App.Features.LocalLibrary;
 internal sealed record LocalLibraryView(
     ListBox ImageList,
     Image PreviewImage,
+    WrapPanel LocalTagsPanel,
+    TextBox LocalTagInput,
+    Button AddLocalTagButton,
+    ListBox LocalTagSuggestions,
     TextBlock SourceLabel,
     TextBlock QueueLabel,
     TextBlock StatusLabel,
