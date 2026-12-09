@@ -6,7 +6,6 @@ using Avalonia.Media.Imaging;
 using Avalonia.Platform;
 using Avalonia.Threading;
 using PictureMobver.App.Composition;
-using PictureMobver.App.Features.Duplicates;
 using PictureMobver.App.Features.Retouch.Views;
 using PictureMobver.Application.Catalog;
 using PictureMobver.Core;
@@ -37,8 +36,6 @@ internal sealed class LocalLibraryController : IDisposable
     private readonly StreamImageCatalog _catalog;
     private readonly IImagePreviewProvider _previewProvider;
     private readonly IFileSortService _sorter;
-    private readonly SqliteDuplicateIndexRepository _duplicateRepository;
-    private readonly IDuplicateScanner _duplicateScanner;
     private readonly MediaAssetRegistrar _mediaAssetRegistrar;
     private readonly IMediaLibraryRepository _mediaLibraryRepository;
     private readonly ITagRepository _tagRepository;
@@ -88,13 +85,13 @@ internal sealed class LocalLibraryController : IDisposable
         _catalog = catalog ?? throw new ArgumentNullException(nameof(catalog));
         _previewProvider = previewProvider ?? throw new ArgumentNullException(nameof(previewProvider));
         _sorter = sorter ?? throw new ArgumentNullException(nameof(sorter));
-        _duplicateRepository = duplicateRepository ?? throw new ArgumentNullException(nameof(duplicateRepository));
-        _duplicateScanner = duplicateScanner ?? throw new ArgumentNullException(nameof(duplicateScanner));
         _mediaAssetRegistrar = mediaAssetRegistrar ?? throw new ArgumentNullException(nameof(mediaAssetRegistrar));
         _mediaLibraryRepository = mediaLibraryRepository ?? throw new ArgumentNullException(nameof(mediaLibraryRepository));
         _tagRepository = tagRepository ?? throw new ArgumentNullException(nameof(tagRepository));
         _duplicates = new LocalLibraryDuplicateController(
-            _owner, _view.StatusLabel, _duplicateRepository, _duplicateScanner,
+            _owner, _view.StatusLabel,
+            duplicateRepository ?? throw new ArgumentNullException(nameof(duplicateRepository)),
+            duplicateScanner ?? throw new ArgumentNullException(nameof(duplicateScanner)),
             _allImagesRecords, _imagesRecords);
 
         _view.ImageList.ItemsSource = _imagesRecords;
