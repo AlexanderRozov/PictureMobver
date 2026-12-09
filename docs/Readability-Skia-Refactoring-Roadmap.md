@@ -1,0 +1,170 @@
+# Readability and Architecture Refactoring Roadmap
+
+## Baseline
+
+- Base branch: `main`
+- Baseline commit: `2a85a141a8da79ea07f3631da1d03590de210845`
+- Working branch: `feature/readable-architecture-skia`
+- Target runtime: .NET 10, Avalonia 12, SkiaSharp 4.159
+- This is an incremental refactoring plan. Existing user-visible behavior and persisted data formats must remain compatible unless a migration is explicitly designed and tested.
+
+## Goals
+
+1. Make the code easy to read before making it more abstract.
+2. Keep dependencies flowing inward and keep the composition root as the only place that knows concrete adapters.
+3. Make each feature understandable in a small number of focused files.
+4. Make adding a gallery provider, image operation, or local-library capability a local change rather than a cross-cutting edit.
+5. Use SkiaSharp for bounded decoding, transforms, drawing, compositing and encoding without leaking Skia types into Core or Application.
+6. Preserve streaming, cancellation, memory bounds, Native AOT compatibility and current file/database behavior.
+
+## Current structure
+
+The solution already has the right four-project starting point:
+
+- **Core** — domain models and ports.
+- **Application** — use cases and orchestration.
+- **Infrastructure** — SQLite, HTTP/provider adapters, file operations and image processing.
+- **App** — Avalonia views, feature presenters and composition.
+
+Do not add more projects just to create layers. Keep the four existing projects until a real deployment or dependency boundary requires another host.
+
+## Findings from the main baseline
+
+### 1. Presentation owns too much workflow logic
+
+The most obvious hotspots are:
+
+- `Features/LocalLibrary/LocalLibraryController.cs` — about 63 KB; combines scanning, filtering, preview navigation, sorting/undo, duplicate workflows and tag editing.
+- `Features/Gallery/GalleryController.*.cs` — partial files total well over 200 KB. Splitting one class into partial files improves navigation, but does not separate responsibilities: all parts still share one large mutable state and lifecycle.
+- `GalleryImageViewerWindow.cs` — about 48 KB; viewer UI and workflow state need a gradual separation.
+- `Features/Compression/Views/CompressorView.axaml.cs` — UI and compression orchestration should be checked for leakage into the view.
+
+**Direction:** extract one cohesive use case at a time into Application. Keep Avalonia controls, dispatcher calls, dialogs and view rendering in App. Do not replace the controllers with a framework-heavy MVVM layer or introduce a mediator/DI framework solely for this cleanup.
+
+### 2. Composition root is not yet a clean boundary
+
+`DesktopComposition` is a useful start, but feature controllers still receive or reach into concrete infrastructure and UI-specific stores. For example, the gallery controller takes the whole composition object and directly references concrete queue, provider and settings implementations.
+
+**Direction:** register concrete adapters in `DesktopComposition`, expose only the narrow application services required by a feature, and avoid passing the entire composition container into controllers. A feature should not resolve unrelated services.
+
+### 3. Similar concepts have accumulated parallel contracts
+
+The tree contains both `GallerySourceProviderRegistry` and `ImageSourceProviderRegistry`, multiple result wrappers, and several stream-owning response wrappers. Some are legitimate because gallery search, image sources and HTTP response lifetimes are different concepts; do not merge them by name alone.
+
+**Direction:** before consolidating any pair, document the distinct responsibility and compare call sites. Remove only demonstrably duplicate behavior. Prefer one clear policy implementation over generic helper frameworks.
+
+### 4. Core boundary needs to stay strict
+
+Core should remain free of Avalonia, SkiaSharp, SQLite, HttpClient and platform-specific types. Application should depend on Core contracts only. Infrastructure implements those contracts. App is the composition root and presentation host.
+
+Skia-specific types should remain in Infrastructure (or App only for the final Avalonia bitmap handoff). Core contracts should expose provider-neutral pixel buffers/metadata or operation results, not `SKBitmap`, `SKImage`, `SKCodec` or `SKCanvas`.
+
+### 5. SkiaSharp is present but image pipelines are not yet unified
+
+Current implementations include:
+
+- `Imaging/SkiaImagePreviewProvider.cs` — bounded decode, canonical BGRA premultiplied output, decode concurrency and a fallback decode path.
+- `Imaging/SkiaGalleryThumbnailRenderer.cs` — a separate bounded decoder and a Skia composition pipeline (blurred cover, transparency grid, contained image and border).
+- `Compression/SkiaImageCompressor.cs` — still-image decode, orientation handling, encoding and temporary-file finalization.
+- `App/SkiaPreviewBitmapFactory.cs` — copies the provider-neutral preview buffer or an SKBitmap into an Avalonia WriteableBitmap.
+
+There is overlapping decode/target-size/pixel-normalization code. The gallery renderer also has both SKBitmap and ImagePreview entry points.
+
+**Direction:** introduce a small Infrastructure-level image pipeline only where it removes real duplication:
+- one bounded decode policy (dimensions, pixel format, alpha format, frame policy and decode limits);
+- explicit operations for preview decode, thumbnail composition and compression;
+- one well-defined ownership rule: returned SKBitmap/SKImage objects are caller-owned and disposable; provider-neutral ImagePreview owns its byte array;
+- keep UI bitmap conversion at the App boundary.
+
+Do not make a universal image-processing abstraction with dozens of options. Prefer small concrete services and focused options records.
+
+## Target dependency flow
+
+```
+Avalonia Views / Feature Presenters
+              |
+              v
+       Application use cases
+              |
+              v
+       Core models + ports
+              ^
+              |
+ Infrastructure adapters
+ (SQLite, filesystem, HTTP, Skia)
+```
+
+The composition root in App wires the concrete implementations. Dependencies must not point from Core/Application back to App or Infrastructure.
+
+## Refactoring sequence
+
+### Phase 0 — protect the baseline
+
+- Keep all work on this branch, created directly from `main`.
+- Run restore, Release build, all tests and Native AOT publish before/after risky slices.
+- Add CI coverage for `main` and this refactoring branch.
+- Record behavior-sensitive areas: SQLite schema and migrations, tag identity, local/source tag separation, queue recovery, file atomicity, provider pagination, cancellation and preview cache limits.
+
+### Phase 1 — make the code navigable
+
+- Keep one top-level type per file.
+- Rename partial controller files only when their responsibility is accurate; do not treat file splitting as architectural separation.
+- Extract repeated event wiring and view construction only when the resulting helper has one clear owner.
+- Replace magic numbers with named options/constants at the boundary where the policy is configured.
+- Remove unused fields/usings and stale compatibility wrappers after call-site and test verification.
+- Keep public APIs small; prefer internal implementation types where possible.
+
+### Phase 2 — move feature workflows out of presentation
+
+Suggested order:
+
+1. **Local library search/filter** — move tag/query matching and result projection into Application; App retains collection updates and selection rendering.
+2. **Local library tagging** — keep tag persistence behind Core ports; extract assign/search/remove orchestration; preserve existing SHA-256 asset identity and existing files' tag registration behavior.
+3. **Local scan and preview** — use a streaming catalog use case and a preview request coordinator with cancellation; UI should not own file enumeration or decode policy.
+4. **Gallery search/session** — keep provider pagination and aggregation in Application; move session state mapping out of the large controller.
+5. **Gallery thumbnail/preview loading** — use a single bounded request pipeline with generation-based stale-result rejection and explicit cache ownership.
+6. **Queue and download workflows** — one application-level workflow for queue, sequential and bulk downloads; preserve SQLite durability and current recovery semantics.
+7. **Duplicate review and compression** — move orchestration into Application; keep Skia/OpenCV implementations in Infrastructure.
+
+Each slice should be independently buildable and testable. Avoid a single large rewrite.
+
+### Phase 3 — focused Skia improvements
+
+1. **One decode policy:** centralize safe bounds, pixel format, alpha normalization, decode-result handling and frame selection.
+2. **Correct orientation:** ensure EXIF orientation is applied consistently to previews, gallery thumbnails and compressed outputs. Add fixtures for all supported orientations.
+3. **Animation policy:** keep still preview and animated frame extraction explicit. Do not accidentally decode all frames for a thumbnail.
+4. **Resize quality:** use Skia's sampling options appropriate to downscaling; compare visual quality and decode cost on representative large images.
+5. **Thumbnail composition:** keep cover/contain/checkerboard/blur as a pure Skia drawing operation, configurable only for actual UI variants.
+6. **Memory limits:** validate dimensions before allocation, bound decode concurrency, avoid duplicate full-size buffers, and dispose every native Skia object deterministically.
+7. **Encoding:** preserve source files, metadata/orientation expectations and atomic output behavior; verify output format/quality and no-savings behavior.
+8. **Diagnostics:** measure decode time, encoded dimensions, bytes allocated and cache hits without logging private file contents.
+
+SkiaSharp remains an Infrastructure implementation detail. Never expose native Skia objects through Core or Application.
+
+### Phase 4 — simplify extension points
+
+- A new gallery provider should require one Infrastructure adapter plus registration, not edits to UI conditionals.
+- A new image operation should be one Application use case plus one Infrastructure implementation and a thin App entry point.
+- A new local-library filter should extend a query model and its tests, not add another parallel list of controller fields.
+- Capabilities should be explicit in provider contracts; avoid provider-name checks in presentation code.
+
+## Working rules
+
+- Prefer straightforward code over speculative abstractions.
+- No service locator and no passing the whole composition root into feature controllers.
+- No generic repository/unit-of-work layer over SQLite without a concrete need.
+- No duplicate models that only rename the same data.
+- No Skia/Avalonia types in Core or Application.
+- No sync-over-async, unbounded task fan-out, unbounded image caches or unbounded image allocations.
+- Every asynchronous operation accepts and propagates a CancellationToken where cancellation is meaningful.
+- Every extracted policy has focused tests; tests should assert behavior, not private implementation details.
+- Preserve database compatibility and existing user data. Schema changes require explicit migrations and migration tests.
+
+## Definition of done for each slice
+
+- Release build succeeds.
+- Relevant unit/integration tests pass.
+- Native AOT publish succeeds.
+- No dependency-direction violation is introduced.
+- No user-visible behavior regression in local browsing, tagging, gallery search, downloads or image output.
+- The change reduces responsibility or duplication in a measurable way and does not add abstraction without a consumer.
