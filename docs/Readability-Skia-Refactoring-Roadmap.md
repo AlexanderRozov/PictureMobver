@@ -127,6 +127,15 @@ These are App-level presentation policies, not yet Application use cases. Keep t
 - Added a focused disk-cache test proving that a prefetched item is evicted rather than the active original when the cache budget is exceeded. The test is authored but has not been run.
 - Memory note: still images are staged to disk; animated GIF/WebP additionally retain the complete encoded file in a managed byte array while playing. The decoder caps each animation frame at 256 MiB decoded, but the encoded animation buffer can still be as large as the viewer's 512 MiB staged-file limit. Keep this as a separate future memory-policy decision; do not silently lower accepted file sizes without a product decision.
 - Next extraction candidate: move media staging/retry/cache/prefetch coordination into one App-level `GalleryViewerMediaSession`, leaving the window to own Avalonia bitmap presentation, animation controls and save dialogs. Keep Skia native objects inside Infrastructure and do not expose them through Application/Core.
+
+### Gallery viewer media session — step 1
+
+- Added the App-level `GalleryViewerMediaSession` and moved on-demand original acquisition into it: local indexed-file staging, provider stream opening, the 512 MiB transfer limit, retry delays and alternate-URL fallback.
+- The session returns a small result containing the verified staged file and its local/sample origin flags. It does not expose Avalonia or Skia types.
+- `GalleryImageViewerWindow` still owns cache lookup/storage, active-key pinning, prefetch, preview decoding, animation and save operations. This is intentional: the first slice isolates only original acquisition and keeps the existing cache/prefetch lifecycle unchanged.
+- Sequential downloads use the same staging path as interactive viewing, preserving the existing original bytes and SHA-256 result.
+- The next slice will move cache coordination and prefetch into the same session, with explicit staged-file lifetime ownership. Before doing so, review save/load/prefetch overlap and retain the active-original protection and shutdown awaits.
+- No build, test or CI run was performed.
 - Build, tests and CI remain deferred until explicitly requested.
 
 ## Target dependency flow
