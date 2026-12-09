@@ -151,6 +151,18 @@ internal sealed partial class GalleryController
 
     private void ResetGalleryResultsPipeline()
     {
+        // A preview request belongs to the previous result selection. Prevent it from
+        // completing after a new search and replacing the next search's selected preview.
+        _galleryPreviewCancellation?.Cancel();
+        _galleryPreviewCancellation?.Dispose();
+        _galleryPreviewCancellation = null;
+        _galleryPreviewBitmap?.Dispose();
+        _galleryPreviewBitmap = null;
+        _view.GalleryPreviewImage.Source = null;
+        _view.GalleryPreviewErrorLabel.Text = string.Empty;
+        _view.GalleryPreviewDetailsLabel.Text = string.Empty;
+        _view.GallerySelectedPostLabel.Text = "Select an image to preview";
+
         _galleryThumbnailsCancellation?.Cancel();
         _galleryThumbnailsCancellation?.Dispose();
         _galleryThumbnailsCancellation = new CancellationTokenSource();
