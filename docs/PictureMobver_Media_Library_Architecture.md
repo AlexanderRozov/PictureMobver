@@ -6,6 +6,20 @@
 
 ---
 
+## Текущее состояние реализации в PictureMobver
+
+В рабочей ветке `feature/readable-architecture-skia`:
+
+- `IMediaAssetRegistrar` находится в Core; `Infrastructure.Media.MediaAssetRegistrar` реализует этот порт и выполняет потоковое SHA-256/metadata hashing.
+- `AssignTagsUseCase`, `RemoveTagsUseCase` и `SearchTagsUseCase` уже существуют в Application и используются Local Library; `GetOrCreateTagUseCase` добавлен как отдельная операция для сохранения существующего поведения фильтров.
+- UI-обработчики тегов вынесены в `LocalLibraryTagController`; чтение назначений и гидратация результатов пока используют `ITagRepository` напрямую, без дублирования SQL или хранения данных в UI.
+- Локальные и provider tags по-прежнему различаются через `TagOrigin`; импортированные теги отображаются только для чтения.
+- Схема SQLite и миграции в рамках этого рефакторинга не менялись.
+
+Этот раздел фиксирует текущее состояние кода, а не отменяет оставшиеся пункты целевой архитектуры.
+
+---
+
 ## 1. Цели и границы
 
 ### 1.1. Цели
@@ -184,6 +198,7 @@ src/
 │   ├── Media/
 │   │   ├── MediaAsset.cs
 │   │   ├── MediaLocation.cs
+│   │   ├── IMediaAssetRegistrar.cs
 │   │   ├── MediaMetadata.cs
 │   │   ├── MediaIdentity.cs
 │   │   └── IMediaAssetRepository.cs
