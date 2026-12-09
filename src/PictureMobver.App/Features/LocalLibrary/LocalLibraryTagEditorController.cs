@@ -57,8 +57,6 @@ internal sealed class LocalLibraryTagEditorController : IDisposable
 
     public void Attach()
     {
-    public void Attach()
-    {
         SetLocalTagEditorEnabled(false);
         _view.LocalTagInput.TextChanged += async (_, _) => await RefreshLocalTagSuggestionsAsync();
         _view.AddLocalTagButton.Click += async (_, _) => await AddLocalTagAsync(_view.LocalTagInput.Text);
