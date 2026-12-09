@@ -35,8 +35,8 @@ internal static class SkiaPreviewBitmapFactory
             for (var y = 0; y < info.Height; y++)
             {
                 Buffer.MemoryCopy(
-                    sourceBase + (nint)y * preview.RowBytes,
-                    targetBase + (nint)y * target.RowBytes,
+                    sourceBase + (long)y * preview.RowBytes,
+                    targetBase + (long)y * target.RowBytes,
                     target.RowBytes,
                     rowLength);
             }
