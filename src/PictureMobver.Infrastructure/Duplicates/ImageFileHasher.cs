@@ -133,7 +133,10 @@ public sealed class ImageFileHasher
         var height = (float)(source.Height * scale);
         var left = (DctInputSize - width) / 2f;
         var top = (DctInputSize - height) / 2f;
-        canvas.DrawBitmap(source, new SKRect(left, top, left + width, top + height));
+        canvas.DrawBitmap(
+            source,
+            new SKRect(left, top, left + width, top + height),
+            SkiaBitmapDecoder.ResizeSampling);
         canvas.Flush();
         return result;
     }
