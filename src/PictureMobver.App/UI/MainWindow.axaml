@@ -238,7 +238,7 @@
 
 		<!-- Right: preview and download -->
 		<Border Grid.Row="1" Grid.Column="4" Background="{DynamicResource SurfaceBrush}" Padding="12" Margin="0,10,0,10" CornerRadius="6">
-		  <Grid RowDefinitions="*,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto">
+		  <Grid RowDefinitions="*,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto">
 			<Border Background="{DynamicResource PreviewSurfaceBrush}" CornerRadius="6" Padding="8">
 			  <Image x:Name="GalleryPreviewImage" Stretch="Uniform"/>
 			</Border>
@@ -246,12 +246,26 @@
 					   Foreground="{DynamicResource PrimaryTextBrush}" FontSize="11" TextWrapping="Wrap" Margin="2,8,2,0"/>
             <TextBlock Grid.Row="2" x:Name="GalleryPreviewDetailsLabel" Text="Resolution · format · file size · source"
                        Foreground="{DynamicResource SecondaryTextBrush}" FontSize="10" TextWrapping="Wrap" Margin="2,4,2,0"/>
-            <ScrollViewer Grid.Row="3" MaxHeight="92" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Margin="0,4,0,0">
+            <ScrollViewer Grid.Row="3" MaxHeight="84" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Margin="0,4,0,0">
               <WrapPanel x:Name="GalleryPreviewTagsPanel" Orientation="Horizontal"/>
             </ScrollViewer>
-            <TextBlock Grid.Row="4" x:Name="GalleryPreviewErrorLabel" Text="" Foreground="{DynamicResource ErrorTextBrush}"
+            <StackPanel Grid.Row="4" Spacing="3" Margin="2,4,2,0">
+              <TextBlock Text="LOCAL TAGS · MANAGE" FontSize="9" FontWeight="Bold" Foreground="{DynamicResource MutedTextBrush}"/>
+              <ScrollViewer MaxHeight="58" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                <WrapPanel x:Name="GalleryLocalTagsPanel" Orientation="Horizontal"/>
+              </ScrollViewer>
+            </StackPanel>
+            <Grid Grid.Row="5" ColumnDefinitions="*,Auto" ColumnSpacing="5" Margin="0,4,0,0">
+              <TextBox x:Name="GalleryLocalTagInput" Watermark="Add local tag or namespace:tag" MinHeight="30"/>
+              <Button Grid.Column="1" x:Name="GalleryAddLocalTagButton" Content="Add" MinWidth="52"/>
+            </Grid>
+            <ListBox Grid.Row="6" x:Name="GalleryLocalTagSuggestions" MaxHeight="76"
+                     Background="{DynamicResource AppBackgroundBrush}" BorderThickness="1"
+                     BorderBrush="{DynamicResource BorderBrush}" IsVisible="False"
+                     ScrollViewer.VerticalScrollBarVisibility="Auto"/>
+            <TextBlock Grid.Row="7" x:Name="GalleryPreviewErrorLabel" Text="" Foreground="{DynamicResource ErrorTextBrush}"
                        FontSize="10" TextWrapping="Wrap" Margin="2,4,2,0"/>
-			<Grid Grid.Row="5" ColumnDefinitions="*,*,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto" ColumnSpacing="8" RowSpacing="4" Margin="0,10,0,0">
+			<Grid Grid.Row="8" ColumnDefinitions="*,*,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto" ColumnSpacing="8" RowSpacing="4" Margin="0,10,0,0">
               <StackPanel Spacing="3">
                 <TextBlock Text="Start page" FontSize="10" Foreground="{DynamicResource MutedTextBrush}"/>
                 <TextBox x:Name="GalleryDownloadStartPageInput" Text="1" MinHeight="32"/>
