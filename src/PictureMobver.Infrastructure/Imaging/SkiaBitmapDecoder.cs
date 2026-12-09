@@ -10,6 +10,9 @@ namespace PictureMobver.Infrastructure.Imaging;
 /// </summary>
 internal static class SkiaBitmapDecoder
 {
+    private const int MaximumPreviewDimension = 4096;
+    private const long MaximumPreviewPixels = 4_194_304;
+
     // Linear filtering avoids nearest-neighbour artifacts during thumbnail and preview downscaling.
     public static readonly SKSamplingOptions ResizeSampling = new(SKFilterMode.Linear);
 
@@ -19,7 +22,8 @@ internal static class SkiaBitmapDecoder
         int maxHeight,
         string? sourceName = null)
     {
-        var bitmap = TryDecodeBounded(stream, maxWidth, maxHeight, out var result, sourceName);
+        var bitmap = TryDecodeBounded(
+            stream, maxWidth, maxHeight, out var result, out _, sourceName);
         return bitmap ?? throw new InvalidDataException(
             $"Skia image decode failed ({result}){FormatSourceName(sourceName)}.");
     }
@@ -30,7 +34,9 @@ internal static class SkiaBitmapDecoder
         int maxHeight,
         out SKCodecResult result,
         out SKEncodedOrigin encodedOrigin,
-        string? sourceName = null)
+        string? sourceName = null,
+        SKColorType colorType = SKColorType.Bgra8888,
+        SKAlphaType alphaType = SKAlphaType.Premul)
     {
         ArgumentNullException.ThrowIfNull(stream);
         ValidateBounds(maxWidth, maxHeight);
@@ -52,11 +58,17 @@ internal static class SkiaBitmapDecoder
             sourceInfo.Width,
             sourceInfo.Height,
             swapsDimensions ? maxHeight : maxWidth,
-            swapsDimensions ? maxWidth : maxHeight);
+            swapsDimensions ? maxWidth : maxHeight,
+            colorType,
+            alphaType);
         var bitmap = new SKBitmap(targetInfo);
         try
         {
-            result = codec.GetPixels(targetInfo, bitmap.GetPixels());
+            var pixelAddress = bitmap.GetPixels();
+            if (pixelAddress == IntPtr.Zero)
+                throw new InvalidDataException("Skia could not allocate the bounded decode pixel buffer.");
+
+            result = codec.GetPixels(targetInfo, pixelAddress);
             if (result is not (SKCodecResult.Success or SKCodecResult.IncompleteInput))
             {
                 bitmap.Dispose();
@@ -89,7 +101,8 @@ internal static class SkiaBitmapDecoder
             throw new InvalidDataException("The source bitmap has invalid dimensions.");
 
         var targetInfo = CreateTargetInfo(
-            source.Width, source.Height, maxWidth, maxHeight);
+            source.Width, source.Height, maxWidth, maxHeight,
+            SKColorType.Bgra8888, SKAlphaType.Premul);
         var normalized = new SKBitmap(targetInfo);
         try
         {
@@ -164,15 +177,23 @@ internal static class SkiaBitmapDecoder
         int sourceWidth,
         int sourceHeight,
         int maxWidth,
-        int maxHeight)
+        int maxHeight,
+        SKColorType colorType,
+        SKAlphaType alphaType)
     {
+        var scaleForPixelBudget = Math.Sqrt(
+            MaximumPreviewPixels / ((double)sourceWidth * sourceHeight));
         var scale = Math.Min(
             1d,
-            Math.Min((double)maxWidth / sourceWidth, (double)maxHeight / sourceHeight));
-        var width = Math.Max(1, (int)Math.Round(sourceWidth * scale));
-        var height = Math.Max(1, (int)Math.Round(sourceHeight * scale));
-        return new SKImageInfo(
-            width, height, SKColorType.Bgra8888, SKAlphaType.Premul);
+            Math.Min(
+                Math.Min((double)maxWidth / sourceWidth, (double)maxHeight / sourceHeight),
+                Math.Min(
+                    Math.Min((double)MaximumPreviewDimension / sourceWidth,
+                        (double)MaximumPreviewDimension / sourceHeight),
+                    scaleForPixelBudget)));
+        var width = Math.Max(1, (int)Math.Floor(sourceWidth * scale));
+        var height = Math.Max(1, (int)Math.Floor(sourceHeight * scale));
+        return new SKImageInfo(width, height, colorType, alphaType);
     }
 
     private static void ValidateBounds(int maxWidth, int maxHeight)
