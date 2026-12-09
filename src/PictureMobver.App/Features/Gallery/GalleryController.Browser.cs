@@ -347,6 +347,23 @@ internal sealed partial class GalleryController
         preview.PropertyChanged += OnGalleryPostPreviewPropertyChanged;
         _galleryPosts.Add(preview);
         _galleryThumbnailItems.Add(preview);
+
+        // OnPageMerged runs before individual posts are added. Start thumbnail work
+        // here, after the first real item enters the collection, instead of relying
+        // on the next page callback (which may never happen for a one-page result).
+        if (_view.GalleryBackgroundThumbnailsCheckBox.IsChecked == true &&
+            !_galleryThumbnailsSuppressedForLargeResult &&
+            !_galleryThumbnailBatchLoading &&
+            !_galleryThumbnailRestoreLoading)
+        {
+            _ = LoadNextGalleryThumbnailBatchAsync();
+        }
+        else if (!_galleryThumbnailsSuppressedForLargeResult &&
+                 _view.GalleryBackgroundThumbnailsCheckBox.IsChecked != true)
+        {
+            _ = RestoreVisibleGalleryThumbnailWindowAsync();
+        }
+
         if (!_downloadAllRunning)
             _view.GalleryDownloadAllPagesButton.IsEnabled = true;
 
