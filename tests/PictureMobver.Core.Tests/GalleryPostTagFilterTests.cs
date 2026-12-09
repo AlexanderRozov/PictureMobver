@@ -62,6 +62,22 @@ public sealed class GalleryPostTagFilterTests
         Assert.False(GalleryPostTagFilter.Matches(post, ["art"], []));
     }
 
+    [Fact]
+    public void Matches_UsesLocalTagsAsAdditionalMetadata()
+    {
+        var post = CreatePost("danbooru", ["blue_hair", "smile"]);
+        var localTags = new[] { "character:heroine", "favorite" };
+
+        Assert.True(GalleryPostTagFilter.Matches(
+            post, localTags, ["character:heroine", "blue_hair"], []));
+        Assert.False(GalleryPostTagFilter.Matches(
+            post, localTags, ["character:heroine", "watermark"], []));
+        Assert.False(GalleryPostTagFilter.Matches(
+            post, localTags, [], ["favorite"]));
+        Assert.True(GalleryPostTagFilter.Matches(post, localTags, [], []));
+    }
+
+
     private static GalleryPost CreatePost(string sourceId, IReadOnlyList<string> tags) =>
         new(sourceId, 1, "https://example.test/preview.jpg", "https://example.test/image.jpg",
             tags, 100, 100, 1024, "s", ".jpg");
