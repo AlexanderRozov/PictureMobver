@@ -159,9 +159,9 @@ internal sealed partial class GalleryController
         {
             Title = "Gallery source settings",
             Width = 560,
-            Height = 820,
+            Height = 900,
             MinWidth = 540,
-            MinHeight = 650,
+            MinHeight = 700,
             CanResize = true,
             WindowStartupLocation = WindowStartupLocation.CenterOwner,
             Background = AppThemeManager.GetBrush("SurfaceBrush", "#1C1F25"),
