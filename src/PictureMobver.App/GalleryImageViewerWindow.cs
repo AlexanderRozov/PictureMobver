@@ -32,16 +32,7 @@ public sealed class GalleryImageViewerWindow : Window
     private readonly Button _nextButton;
     private readonly Button _animationButton;
     private Bitmap? _bitmap;
-    private DispatcherTimer? _animationTimer;
-    private byte[]? _animationEncodedBytes;
-    private int _animationEncodedLength;
-    private int[] _animationFrameDurations = [];
-    private int _animationFrameIndex;
-    private int _animationRepeatCount;
-    private int _animationCompletedLoops;
-    private bool _animationFrameLoading;
-    private bool _animationFinished;
-    private string _animationFormat = string.Empty;
+    private readonly GalleryViewerAnimationPlayer _animationPlayer;
     private CancellationTokenSource? _loadCancellation;
     private CancellationTokenSource? _prefetchCancellation;
     private Task _prefetchTask = Task.CompletedTask;
@@ -62,6 +53,7 @@ public sealed class GalleryImageViewerWindow : Window
     private readonly IMediaFileStore _mediaFileStore;
     private readonly GalleryViewerMediaSession _mediaSession;
     private readonly GalleryViewerImagePresenter _imagePresenter = new();
+    private readonly GalleryViewerAnimationPlayer _animationPlayer;
     private readonly ILogger<GalleryImageViewerWindow> _logger;
     private readonly GalleryDownloadOutcomeJournal? _outcomeJournal;
     private string? _lastSavedPath;
@@ -94,6 +86,10 @@ public sealed class GalleryImageViewerWindow : Window
         _mediaFileStore = mediaFileStore ?? throw new ArgumentNullException(nameof(mediaFileStore));
         var mediaCache = viewerMediaCache ?? throw new ArgumentNullException(nameof(viewerMediaCache));
         _mediaSession = new GalleryViewerMediaSession(_providers, _mediaFileStore, mediaCache);
+        _animationPlayer = new GalleryViewerAnimationPlayer(_imagePresenter);
+        _animationPlayer.FrameReady += OnAnimationFrameReady;
+        _animationPlayer.StateChanged += OnAnimationStateChanged;
+        _animationPlayer.PlaybackFailed += ex => SetStatus($"Animation playback stopped: {ex.Message}");
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         _outcomeJournal = outcomeJournal;
         _posts = posts;
@@ -253,6 +249,9 @@ public sealed class GalleryImageViewerWindow : Window
             _loadedMedia = null;
             _bitmap?.Dispose();
             _bitmap = null;
+            _animationPlayer.FrameReady -= OnAnimationFrameReady;
+            _animationPlayer.StateChanged -= OnAnimationStateChanged;
+            _animationPlayer.Dispose();
             await _mediaSession.DisposeAsync();
         };
         UpdateNavigationButtons();
@@ -350,50 +349,23 @@ public sealed class GalleryImageViewerWindow : Window
                               extension.Equals(".webp", StringComparison.OrdinalIgnoreCase);
             byte[]? animationBytes = null;
             var animationLength = 0;
-            AnimatedImageMetadata? animationMetadata = null;
+            GalleryViewerAnimationLoadResult? animation = null;
             if (isGifOrWebp)
             {
                 try
                 {
-                    await using var metadataStream = new FileStream(stagedMedia.Path, FileMode.Open, FileAccess.Read,
-                        FileShare.Read, 64 * 1024, FileOptions.Asynchronous | FileOptions.SequentialScan);
-                    animationMetadata = await Task.Run(
-                        () => AnimatedImageDecoder.TryGetMetadata(metadataStream), token);
-                    if (animationMetadata is not null)
-                    {
-                        // Only animated GIF/WebP retain encoded bytes for frame playback.
-                        animationBytes = await File.ReadAllBytesAsync(stagedMedia.Path, token);
-                        animationLength = animationBytes.Length;
-                    }
+                    animation = await _animationPlayer.TryLoadAsync(stagedMedia.Path, token);
                 }
                 catch (InvalidDataException)
                 {
                     // Keep the regular file-backed Avalonia path as a fallback for unsupported variants.
                 }
             }
-            var isSupportedAnimation = animationMetadata is not null &&
-                (animationMetadata.Format.Equals("Gif", StringComparison.OrdinalIgnoreCase) ||
-                 animationMetadata.Format.Equals("Webp", StringComparison.OrdinalIgnoreCase));
 
+            var isSupportedAnimation = animation is not null;
             _preserveOriginalOnly = isSupportedAnimation || extension.Equals("gif", StringComparison.OrdinalIgnoreCase);
-            Bitmap bitmap;
-            if (isSupportedAnimation)
-            {
-                _animationEncodedBytes = animationBytes;
-                _animationEncodedLength = animationLength;
-                _animationFrameDurations = animationMetadata!.Frames
-                    .Select(frame => frame.DurationMilliseconds)
-                    .ToArray();
-                _animationRepeatCount = animationMetadata.RepetitionCount;
-                _animationFormat = animationMetadata.Format;
-                var firstFramePng = await Task.Run(
-                    () => AnimatedImageDecoder.DecodeFrameToPng(animationBytes!, animationLength, 0), token);
-                bitmap = await _imagePresenter.DecodePngAsync(firstFramePng, limitWidth: true, token);
-            }
-            else
-            {
-                bitmap = await _imagePresenter.DecodeFileAsync(stagedMedia.Path, token);
-            }
+            var bitmap = animation?.FirstFrame ??
+                await _imagePresenter.DecodeFileAsync(stagedMedia.Path, token);
 
             if (token.IsCancellationRequested) { bitmap.Dispose(); return false; }
             _bitmap = bitmap;
@@ -410,13 +382,12 @@ public sealed class GalleryImageViewerWindow : Window
                     : " · local original"
                 : string.Empty;
             SetStatus(isSupportedAnimation
-                ? $"{bitmap.PixelSize.Width:N0} × {bitmap.PixelSize.Height:N0} · {_animationFormat} · {_animationFrameDurations.Length} frames · {stagedMedia.ByteLength / 1024d / 1024d:N1} MB · {_index + 1}/{_posts.Count}{localSuffix}"
+                ? $"{bitmap.PixelSize.Width:N0} × {bitmap.PixelSize.Height:N0} · {animation!.Format} · {animation.FrameCount} frames · {stagedMedia.ByteLength / 1024d / 1024d:N1} MB · {_index + 1}/{_posts.Count}{localSuffix}"
                 : $"{bitmap.PixelSize.Width:N0} × {bitmap.PixelSize.Height:N0} · {stagedMedia.ByteLength / 1024d / 1024d:N1} MB · {_index + 1}/{_posts.Count}{localSuffix}");
 
             if (isSupportedAnimation)
             {
-                _animationButton.IsEnabled = true;
-                StartAnimation();
+                _animationPlayer.Start();
             }
             _logger.LogDebug("Viewer media opened. Source={SourceId} PostId={PostId} MediaIndex={MediaIndex} Bytes={Bytes} CacheHit={CacheHit}",
                 post.SourceId, post.Id, _currentMediaIndex, stagedMedia.ByteLength, original.CacheHit);
@@ -496,122 +467,24 @@ public sealed class GalleryImageViewerWindow : Window
         (error is InvalidDataException &&
          error.Message.Contains("no image at index", StringComparison.OrdinalIgnoreCase));
 
-    private void StartAnimation()
+    private void OnAnimationFrameReady(Bitmap frameBitmap)
     {
-        if (_animationEncodedBytes is null || _animationFrameDurations.Length < 2)
-            return;
-
-        _animationTimer?.Stop();
-        _animationTimer = new DispatcherTimer
-        {
-            Interval = TimeSpan.FromMilliseconds(_animationFrameDurations[_animationFrameIndex])
-        };
-        _animationTimer.Tick += OnAnimationTimerTick;
-        _animationTimer.Start();
-        _animationButton.Content = "Pause animation";
-    }
-
-    private async Task ToggleAnimationAsync()
-    {
-        if (_animationTimer?.IsEnabled == true)
-        {
-            _animationTimer.Stop();
-            _animationButton.Content = "Play animation";
-            return;
-        }
-
-        if (_animationEncodedBytes is null) return;
-        if (_animationFinished)
-        {
-            _animationFinished = false;
-            _animationCompletedLoops = 0;
-            await DisplayAnimationFrameAsync(0);
-        }
-        StartAnimation();
-    }
-
-    private async void OnAnimationTimerTick(object? sender, EventArgs e)
-    {
-        if (_animationFrameLoading || _animationEncodedBytes is null)
-            return;
-
-        var nextFrame = _animationFrameIndex + 1;
-        if (nextFrame >= _animationFrameDurations.Length)
-        {
-            if (_animationRepeatCount >= 0 && _animationCompletedLoops >= _animationRepeatCount)
-            {
-                _animationTimer?.Stop();
-                _animationFinished = true;
-                _animationButton.Content = "Replay animation";
-                return;
-            }
-
-            _animationCompletedLoops++;
-            nextFrame = 0;
-        }
-
-        _animationFrameLoading = true;
-        try
-        {
-            await DisplayAnimationFrameAsync(nextFrame);
-        }
-        catch (OperationCanceledException) { }
-        catch (Exception ex)
-        {
-            _animationTimer?.Stop();
-            _animationButton.Content = "Play animation";
-            SetStatus($"Animation playback stopped: {ex.Message}");
-        }
-        finally
-        {
-            _animationFrameLoading = false;
-        }
-    }
-
-    private async Task DisplayAnimationFrameAsync(int frameIndex)
-    {
-        var encodedBytes = _animationEncodedBytes;
-        if (encodedBytes is null) return;
-        var encodedLength = _animationEncodedLength;
-        var token = _loadCancellation?.Token ?? CancellationToken.None;
-        var pngBytes = await Task.Run(
-            () => AnimatedImageDecoder.DecodeFrameToPng(encodedBytes, encodedLength, frameIndex), token);
-        token.ThrowIfCancellationRequested();
-        if (!ReferenceEquals(encodedBytes, _animationEncodedBytes)) return;
-
-        var frameBitmap = await _imagePresenter.DecodePngAsync(pngBytes, limitWidth: false, token);
         var previousBitmap = _bitmap;
         _bitmap = frameBitmap;
         _image.Source = frameBitmap;
         previousBitmap?.Dispose();
-        _animationFrameIndex = frameIndex;
         ApplyZoom();
-
-        if (_animationTimer is not null)
-            _animationTimer.Interval = TimeSpan.FromMilliseconds(_animationFrameDurations[frameIndex]);
     }
 
-    private void StopAnimation()
+    private void OnAnimationStateChanged(string label, bool canPlay)
     {
-        if (_animationTimer is not null)
-        {
-            _animationTimer.Stop();
-            _animationTimer.Tick -= OnAnimationTimerTick;
-            _animationTimer = null;
-        }
-
-        _animationEncodedBytes = null;
-        _animationEncodedLength = 0;
-        _animationFrameDurations = [];
-        _animationFrameIndex = 0;
-        _animationRepeatCount = 0;
-        _animationCompletedLoops = 0;
-        _animationFrameLoading = false;
-        _animationFinished = false;
-        _animationFormat = string.Empty;
-        _animationButton.IsEnabled = false;
-        _animationButton.Content = "Play animation";
+        _animationButton.Content = label;
+        _animationButton.IsEnabled = canPlay;
     }
+
+    private Task ToggleAnimationAsync() => _animationPlayer.ToggleAsync();
+
+    private void StopAnimation() => _animationPlayer.Stop();
 
     private void ApplyZoom()
     {
