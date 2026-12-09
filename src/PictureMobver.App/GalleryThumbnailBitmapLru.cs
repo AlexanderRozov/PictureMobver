@@ -1,8 +1,8 @@
 namespace PictureMobver.App;
 
 /// <summary>
-/// LRU residency manager for decoded Avalonia thumbnail bitmaps. Eviction releases the
-/// bitmap held by the gallery item; the compressed bytes may still be available in the
+/// LRU residency manager for decoded Skia-backed Avalonia thumbnail surfaces. Eviction releases the
+/// surface held by the gallery item; the compressed bytes may still be available in the
 /// separate byte-bounded cache and can be decoded again when the item becomes visible.
 /// </summary>
 public sealed class GalleryThumbnailBitmapLru
