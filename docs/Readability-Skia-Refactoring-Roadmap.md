@@ -383,3 +383,13 @@ No build, tests or CI were run, as requested.
 - Cancellation is still checked after native decode; a bitmap produced for a stale request is disposed before it can be published.
 - This is a conservative first optimization, not a replacement of Avalonia's decoder with Skia. It preserves Avalonia's format support and avoids introducing a second pixel-buffer conversion path.
 - Build and tests were not run.
+
+## EXIF orientation transform optimization
+
+- Replaced the per-pixel `SKBitmap.GetPixel` / `SetPixel` loop in `SkiaImageOrientation.Apply` with one affine `SKMatrix` and one `SKCanvas.DrawBitmap` call.
+- The old implementation created an `SKCanvas` indirectly through every `SetPixel` call. The new implementation creates one canvas per oriented image and performs a single draw.
+- Explicit transforms cover all eight EXIF orientation values, including dimension swaps for orientations 5–8.
+- The destination remains BGRA8888 with premultiplied alpha. The source bitmap is not modified, and the returned bitmap remains caller-owned.
+- Added pixel-coordinate regression tests for all eight orientations and a semi-transparent pixel preservation test.
+- This is a CPU-side Skia raster operation; it does not introduce a GPU context or change image decoding.
+- Build and tests were not run.
