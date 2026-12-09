@@ -1,5 +1,6 @@
 using Avalonia.Controls;
 using PictureMobver.Application.Gallery;
+using PictureMobver.App.Features.Shell;
 using PictureMobver.Core.Abstractions;
 using PictureMobver.Core.Models;
 using PictureMobver.Infrastructure.Downloads;
@@ -162,8 +163,8 @@ internal sealed partial class GalleryController
             MinHeight = 650,
             CanResize = true,
             WindowStartupLocation = WindowStartupLocation.CenterOwner,
-            Background = new Avalonia.Media.SolidColorBrush(Avalonia.Media.Color.Parse("#1C1F25")),
-            Foreground = new Avalonia.Media.SolidColorBrush(Avalonia.Media.Color.Parse("#E8EAF0"))
+            Background = AppThemeManager.GetBrush("SurfaceBrush", "#1C1F25"),
+            Foreground = AppThemeManager.GetBrush("PrimaryTextBrush", "#E8EAF0")
         };
 
         var content = new StackPanel { Margin = new Avalonia.Thickness(18), Spacing = 10 };
@@ -172,7 +173,7 @@ internal sealed partial class GalleryController
         {
             Text = "Rule34 made API credentials mandatory in August 2025. Create an account and generate the key in Account → Options → API Access Credentials.",
             TextWrapping = Avalonia.Media.TextWrapping.Wrap,
-            Foreground = new Avalonia.Media.SolidColorBrush(Avalonia.Media.Color.Parse("#AAB0BC")),
+            Foreground = AppThemeManager.GetBrush("SecondaryTextBrush", "#AAB0BC"),
             FontSize = 11
         });
         content.Children.Add(new TextBlock { Text = "API key", FontSize = 11 });
@@ -185,7 +186,7 @@ internal sealed partial class GalleryController
         {
             Text = "Credentials are stored locally in your PictureMobver application settings and sent only to Rule34.xxx API requests.",
             TextWrapping = Avalonia.Media.TextWrapping.Wrap,
-            Foreground = new Avalonia.Media.SolidColorBrush(Avalonia.Media.Color.Parse("#9299A6")),
+            Foreground = AppThemeManager.GetBrush("MutedTextBrush", "#9299A6"),
             FontSize = 10
         });
 
