@@ -95,8 +95,7 @@ public sealed class ImageFileHasher
             after.LastWriteTimeUtc != lastWriteBefore)
             throw new IOException("The file changed while it was being hashed. Run the scan again.");
 
-        // Width/height remain the encoded pixel dimensions in the index. Orientation
-        // affects only the pixel matrix used for perceptual hashes.
+        // Store display dimensions: EXIF orientations 5-8 swap width and height.
         return new DuplicateFileRecord(
             fullPath,
             lengthBefore,
