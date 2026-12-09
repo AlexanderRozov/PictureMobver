@@ -46,6 +46,7 @@ public sealed class GalleryImageViewerWindow : Window
     private CancellationTokenSource? _loadCancellation;
     private CancellationTokenSource? _prefetchCancellation;
     private Task _prefetchTask = Task.CompletedTask;
+    private Task<bool> _activeLoadTask = Task.FromResult(false);
     private readonly GalleryViewerViewModel _viewModel;
     // The sequential workflow needs a terminal cursor equal to PostCount; the VM keeps only valid viewer positions.
     private int _sequentialPostIndex;
@@ -229,10 +230,17 @@ public sealed class GalleryImageViewerWindow : Window
         {
             StopAnimation();
             _loadCancellation?.Cancel();
-            _loadCancellation?.Dispose();
             _prefetchCancellation?.Cancel();
-            try { await _prefetchTask; } catch (OperationCanceledException) { }
+            try { await _activeLoadTask; }
+            catch (OperationCanceledException) { }
+            catch (Exception ex) { _logger.LogDebug(ex, "Viewer load ended during window shutdown."); }
+            _loadCancellation?.Dispose();
+            _loadCancellation = null;
+            try { await _prefetchTask; }
+            catch (OperationCanceledException) { }
+            catch (Exception ex) { _logger.LogDebug(ex, "Viewer prefetch ended during window shutdown."); }
             _prefetchCancellation?.Dispose();
+            _prefetchCancellation = null;
             if (_sequentialMode && _loadedMedia is { } loaded)
                 await _mediaFileStore.DeleteStagedAsync(loaded.StagedFilePath);
             _loadedMedia = null;
@@ -256,7 +264,14 @@ public sealed class GalleryImageViewerWindow : Window
             : _lastLoadOutOfRange ? GalleryViewerLoadResult.OutOfRange : GalleryViewerLoadResult.Failed;
     }
 
-    private async Task<bool> LoadCurrentAsync()
+    private Task<bool> LoadCurrentAsync()
+    {
+        var task = LoadCurrentCoreAsync();
+        _activeLoadTask = task;
+        return task;
+    }
+
+    private async Task<bool> LoadCurrentCoreAsync()
     {
         if (_posts.Count == 0) return false;
         _lastLoadOutOfRange = false;
