@@ -156,7 +156,7 @@ public sealed class GallerySearchService
                     pageNumbers[^1],
                     allProviderPosts.Count));
 
-                var pageBatch = await Task.WhenAll(pageNumbers.Select(async pageNumber =>
+                var pendingPages = pageNumbers.Select(async pageNumber =>
                 {
                     try
                     {
@@ -164,7 +164,7 @@ public sealed class GallerySearchService
                             provider.SourceId,
                             new GallerySearchRequest(activeQuery, pageNumber, options.NormalizedPageSize),
                             cancellationToken);
-                        return (Page: page, Error: (Exception?)null);
+                        return (PageNumber: pageNumber, Page: page, Error: (Exception?)null);
                     }
                     catch (OperationCanceledException)
                     {
@@ -172,70 +172,104 @@ public sealed class GallerySearchService
                     }
                     catch (Exception exception)
                     {
-                        return (Page: (GallerySearchPage?)null, Error: exception);
+                        return (PageNumber: pageNumber, Page: (GallerySearchPage?)null, Error: exception);
                     }
-                }));
+                }).ToList();
+
+                // Surface each response immediately. Keep merging in page order so result
+                // order, early-stop rules and cursor pagination remain deterministic even
+                // when a later page responds before an earlier one.
+                var completedPages = new SortedDictionary<int, (int PageNumber, GallerySearchPage? Page, Exception? Error)>();
+                var nextPageToMerge = pageNumbers[0];
+                var completedRequests = 0;
+
+                while (pendingPages.Count > 0)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    var completedTask = await Task.WhenAny(pendingPages);
+                    pendingPages.Remove(completedTask);
+                    var batchItem = await completedTask;
+                    completedRequests++;
+
+                    callbacks.OnPageCompleted?.Invoke(new GallerySearchPageProgress(
+                        provider.SourceId,
+                        provider.DisplayName,
+                        batchItem.PageNumber,
+                        pageNumbers[0],
+                        pageNumbers[^1],
+                        completedRequests,
+                        pageNumbers.Length,
+                        batchItem.Page?.Posts.Count ?? 0,
+                        batchItem.Page?.TotalCount,
+                        batchItem.Page?.IsTotalCountExact ?? false,
+                        batchItem.Page?.TotalPages,
+                        batchItem.Page?.HasMore ?? false,
+                        batchItem.Error?.Message));
+
+                    completedPages.Add(batchItem.PageNumber, batchItem);
+
+                    while (!stopLoading && completedPages.Remove(nextPageToMerge, out var readyPage))
+                    {
+                        if (readyPage.Error is { } pageError)
+                        {
+                            earlyTerminationReason =
+                                $"page {readyPage.PageNumber} failed: {pageError.Message}";
+                            stopLoading = true;
+                            break;
+                        }
+
+                        var page = readyPage.Page!;
+                        summaryMetadataPage ??= page;
+                        windowFirstPage ??= page;
+                        lastPage = page;
+
+                        if (callbacks.OnPageMerged is { } onPageMerged)
+                            await onPageMerged(page, allProviderPosts.Count, cancellationToken);
+
+                        foreach (var post in page.Posts)
+                        {
+                            if (!seenPostIds.Add(post.Id))
+                                continue;
+
+                            chunkPosts.Add(post);
+                            allProviderPosts.Add(post);
+
+                            if (!GalleryPostTagFilter.IsExcludedByTags(post, criteria.ExcludedTags) &&
+                                livePostKeys.Add((post.SourceId, post.Id)))
+                            {
+                                if (callbacks.OnPostDiscovered is { } onPostDiscovered)
+                                    await onPostDiscovered(post, page.Page, cancellationToken);
+                            }
+                        }
+
+                        var providerStillHasPages = page.TotalPages.HasValue && page.Page < page.TotalPages.Value;
+                        if (page.Posts.Count == 0)
+                        {
+                            if (providerStillHasPages)
+                                earlyTerminationReason =
+                                    $"page {page.Page} was empty although the source reports {page.TotalPages:N0} pages";
+                            stopLoading = true;
+                            break;
+                        }
+
+                        if (!page.HasMore && !providerStillHasPages)
+                        {
+                            stopLoading = true;
+                            break;
+                        }
+
+                        if (page.TotalPages.HasValue && page.Page >= page.TotalPages.Value)
+                        {
+                            stopLoading = true;
+                            break;
+                        }
+
+                        nextPageToMerge++;
+                    }
+                }
 
                 await WaitWhilePausedAsync(callbacks, cancellationToken);
                 cancellationToken.ThrowIfCancellationRequested();
-
-                for (var pageIndex = 0; pageIndex < pageBatch.Length; pageIndex++)
-                {
-                    var batchItem = pageBatch[pageIndex];
-                    if (batchItem.Error is { } pageError)
-                    {
-                        earlyTerminationReason =
-                            $"page {pageNumbers[pageIndex]} failed: {pageError.Message}";
-                        stopLoading = true;
-                        break;
-                    }
-
-                    var page = batchItem.Page!;
-                    summaryMetadataPage ??= page;
-                    windowFirstPage ??= page;
-                    lastPage = page;
-
-                    if (callbacks.OnPageMerged is { } onPageMerged)
-                        await onPageMerged(page, allProviderPosts.Count, cancellationToken);
-
-                    foreach (var post in page.Posts)
-                    {
-                        if (!seenPostIds.Add(post.Id))
-                            continue;
-
-                        chunkPosts.Add(post);
-                        allProviderPosts.Add(post);
-
-                        if (!GalleryPostTagFilter.IsExcludedByTags(post, criteria.ExcludedTags) &&
-                            livePostKeys.Add((post.SourceId, post.Id)))
-                        {
-                            if (callbacks.OnPostDiscovered is { } onPostDiscovered)
-                                await onPostDiscovered(post, page.Page, cancellationToken);
-                        }
-                    }
-
-                    var providerStillHasPages = page.TotalPages.HasValue && page.Page < page.TotalPages.Value;
-                    if (page.Posts.Count == 0)
-                    {
-                        if (providerStillHasPages)
-                            earlyTerminationReason =
-                                $"page {page.Page} was empty although the source reports {page.TotalPages:N0} pages";
-                        stopLoading = true;
-                        break;
-                    }
-
-                    if (!page.HasMore && !providerStillHasPages)
-                    {
-                        stopLoading = true;
-                        break;
-                    }
-
-                    if (page.TotalPages.HasValue && page.Page >= page.TotalPages.Value)
-                    {
-                        stopLoading = true;
-                        break;
-                    }
-                }
 
                 if (options.PageLimit is > 0 &&
                     firstPageNumber + pageNumbers.Length > options.PageLimit.Value)

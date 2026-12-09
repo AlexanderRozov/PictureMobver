@@ -19,6 +19,127 @@ namespace PictureMobver.App.Features.Gallery;
 internal sealed partial class GalleryController
 {
     private CancellationTokenSource? _gallerySearchCancellation;
+    private readonly Dictionary<string, LiveGallerySourceProgress> _liveGallerySourceProgress =
+        new(StringComparer.OrdinalIgnoreCase);
+
+    private sealed class LiveGallerySourceProgress(TextBlock details)
+    {
+        public TextBlock Details { get; } = details;
+        public HashSet<int> CompletedPages { get; } = [];
+        public int ReturnedPosts { get; set; }
+        public int LoadedPosts { get; set; }
+        public int? TotalPages { get; set; }
+        public long? TotalCount { get; set; }
+        public bool IsTotalCountExact { get; set; }
+        public string RequestStatus { get; set; } = "Waiting for first page response";
+        public string? LastError { get; set; }
+    }
+
+    private void InitializeLiveGallerySourceProgress(IReadOnlyList<IGallerySourceProvider> providers)
+    {
+        _liveGallerySourceProgress.Clear();
+        _view.GallerySourceStatsPanel.Children.Clear();
+
+        foreach (var provider in providers)
+        {
+            var details = new TextBlock
+            {
+                Text = "Waiting for provider response · total unknown",
+                FontSize = 10,
+                Foreground = AppThemeManager.GetBrush("SecondaryTextBrush", "#AAB0BC"),
+                TextWrapping = TextWrapping.Wrap
+            };
+            var content = new StackPanel { Spacing = 3 };
+            content.Children.Add(new TextBlock
+            {
+                Text = provider.DisplayName,
+                FontSize = 11,
+                FontWeight = FontWeight.SemiBold,
+                Foreground = AppThemeManager.GetBrush("PrimaryTextBrush", "#E8EAF0")
+            });
+            content.Children.Add(details);
+            _view.GallerySourceStatsPanel.Children.Add(new Border
+            {
+                Background = AppThemeManager.GetBrush("ElevatedSurfaceBrush", "#202329"),
+                CornerRadius = new CornerRadius(4),
+                Padding = new Thickness(7, 5),
+                Child = content
+            });
+            _liveGallerySourceProgress[provider.SourceId] = new LiveGallerySourceProgress(details);
+        }
+    }
+
+    private void UpdateLiveGallerySourceProgress(GallerySearchProgress progress)
+    {
+        if (!_liveGallerySourceProgress.TryGetValue(progress.SourceId, out var state))
+            return;
+
+        state.RequestStatus = $"Requesting pages {progress.FirstPage:N0}–{progress.LastPage:N0}";
+        state.Details.Text = BuildLiveGallerySourceDetails(state);
+        _view.GalleryStatusLabel.Text =
+            $"Loading {progress.DisplayName} · pages {progress.FirstPage:N0}–{progress.LastPage:N0} · {progress.CollectedPosts:N0} posts merged";
+    }
+
+    private void UpdateLiveGalleryPageProgress(GallerySearchPageProgress progress)
+    {
+        if (!_liveGallerySourceProgress.TryGetValue(progress.SourceId, out var state))
+            return;
+
+        state.CompletedPages.Add(progress.Page);
+        state.ReturnedPosts += progress.ReturnedPostCount;
+        if (progress.TotalCount.HasValue &&
+            (!state.TotalCount.HasValue || progress.IsTotalCountExact || !state.IsTotalCountExact))
+        {
+            state.TotalCount = progress.TotalCount;
+            state.IsTotalCountExact = progress.IsTotalCountExact;
+        }
+        state.TotalPages ??= progress.TotalPages;
+        if (progress.Error is not null)
+        {
+            state.LastError = $"Page {progress.Page}: {progress.Error}";
+            state.RequestStatus = "Page request failed";
+        }
+        else
+        {
+            state.RequestStatus =
+                $"Batch responses {progress.PagesCompletedInBatch}/{progress.PagesInBatch} · last page {progress.Page}";
+            if (!progress.HasMore && progress.TotalPages is null)
+                state.TotalPages ??= progress.Page;
+        }
+
+        state.Details.Text = BuildLiveGallerySourceDetails(state);
+        var totalText = state.TotalCount.HasValue
+            ? $"{(state.IsTotalCountExact ? string.Empty : "≈")}{state.TotalCount.Value:N0} images"
+            : "total unknown";
+        var pagesText = state.TotalPages.HasValue ? $"{state.TotalPages.Value:N0} pages" : "page count unknown";
+        _view.GalleryStatusLabel.Text =
+            $"{progress.DisplayName} · pages received {state.CompletedPages.Count:N0} · {state.LoadedPosts:N0} posts added · {totalText} · {pagesText}" +
+            (progress.Error is null ? string.Empty : $" · {state.LastError}");
+    }
+
+    private static string BuildLiveGallerySourceDetails(LiveGallerySourceProgress state)
+    {
+        var totalText = state.TotalCount.HasValue
+            ? $"{(state.IsTotalCountExact ? string.Empty : "≈")}{state.TotalCount.Value:N0} images"
+            : "total unknown";
+        var pagesText = state.TotalPages.HasValue ? $"{state.TotalPages.Value:N0} pages" : "page count unknown";
+        var errorText = state.LastError is null ? string.Empty : $" · {state.LastError}";
+        return $"{state.RequestStatus} · received pages {state.CompletedPages.Count:N0} · " +
+               $"{state.LoadedPosts:N0} added / {state.ReturnedPosts:N0} returned · {totalText} · {pagesText}{errorText}";
+    }
+
+    private async Task EnsureLocalGalleryFileIndexForSearchAsync()
+    {
+        try
+        {
+            await EnsureLocalGalleryFileIndexAsync();
+        }
+        catch (Exception exception)
+        {
+            _view.GalleryFooterLabel.Text =
+                $"Local destination index unavailable: {exception.Message}";
+        }
+    }
 
     private async Task LoadGalleryQueueAsync()
     {
@@ -76,7 +197,8 @@ internal sealed partial class GalleryController
         _gallerySearchInProgress = true;
         UpdateGalleryLoadingPauseButton();
         SetGallerySearchUiState(isLoading: true);
-        _view.GalleryStatusLabel.Text = $"Loading all results from {selectedProviders.Count} source(s)…";
+        InitializeLiveGallerySourceProgress(selectedProviders);
+        _view.GalleryStatusLabel.Text = $"Preparing search across {selectedProviders.Count} source(s)…";
 
         _gallerySearchCancellation?.Cancel();
         _gallerySearchCancellation?.Dispose();
@@ -89,7 +211,9 @@ internal sealed partial class GalleryController
 
         try
         {
-            await EnsureLocalGalleryFileIndexAsync();
+            // Destination indexing can inspect thousands of image headers. It is useful
+            // for local-file badges, but must never delay the remote gallery search.
+            _ = EnsureLocalGalleryFileIndexForSearchAsync();
             var pageSize = (int)_view.GalleryPageSizeSlider.Value;
             var options = new GallerySearchOptions(
                 _galleryPage,
@@ -106,9 +230,8 @@ internal sealed partial class GalleryController
             {
                 WaitWhilePaused = cancellationToken =>
                     new ValueTask(_galleryLoadingPauseGate.WaitAsync(cancellationToken)),
-                OnProgress = progress =>
-                    _view.GalleryStatusLabel.Text =
-                        $"Loading gallery · {progress.DisplayName} · pages {progress.FirstPage}–{progress.LastPage} · {progress.CollectedPosts:N0} posts collected…",
+                OnProgress = UpdateLiveGallerySourceProgress,
+                OnPageCompleted = UpdateLiveGalleryPageProgress,
                 OnPageMerged = (page, _, _) =>
                 {
                     OnGalleryPageMerged(page, pageSize);
@@ -129,6 +252,8 @@ internal sealed partial class GalleryController
         catch (OperationCanceledException)
         {
             // Download all was paused/stopped, or a new search replaced this one.
+            if (!_downloadAllRunning)
+                _view.GalleryStatusLabel.Text = "Gallery search canceled.";
         }
         catch (Exception ex)
         {
@@ -213,6 +338,11 @@ internal sealed partial class GalleryController
         GalleryPost post, int page, CancellationToken cancellationToken)
     {
         var preview = new GalleryPostPreview(post, page);
+        if (_liveGallerySourceProgress.TryGetValue(post.SourceId, out var sourceProgress))
+        {
+            sourceProgress.LoadedPosts++;
+            sourceProgress.Details.Text = BuildLiveGallerySourceDetails(sourceProgress);
+        }
         ApplyLocalGalleryFile(preview);
         preview.PropertyChanged += OnGalleryPostPreviewPropertyChanged;
         _galleryPosts.Add(preview);
@@ -230,6 +360,7 @@ internal sealed partial class GalleryController
     {
         _galleryHasMore = outcome.HasMore;
         _view.GallerySourceStatsPanel.Children.Clear();
+        _liveGallerySourceProgress.Clear();
         foreach (var (page, index) in outcome.Sources.Select((value, index) => (value, index)))
         {
             var provider = index < selectedProviders.Count
