@@ -38,6 +38,7 @@ public sealed partial class MainWindow : Window
             GallerySearchProgressBar,
             GallerySourceSelectors,
             GalleryDestinationButton,
+            SettingsButton,
             SettingsButton2,
             GalleryLoadingPauseButton,
             GalleryTagInput,
