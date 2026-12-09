@@ -52,7 +52,9 @@ public sealed class SkiaImagePreviewProviderTests
 
         var preview = await provider.LoadAsync(CreateAsset("six-megapixel.png"), 20_000, 20_000);
 
-        Assert.True((long)preview.Width * preview.Height <= 4_194_304);
+        Assert.True((long)preview.Width * preview.Height <= SkiaBitmapDecoder.MaximumPreviewPixels);
+        Assert.True(preview.Width <= SkiaBitmapDecoder.MaximumPreviewDimension);
+        Assert.True(preview.Height <= SkiaBitmapDecoder.MaximumPreviewDimension);
         Assert.True(preview.Width < 3000);
         Assert.True(preview.Height < 2000);
         Assert.Equal(preview.Width * 4, preview.RowBytes);
