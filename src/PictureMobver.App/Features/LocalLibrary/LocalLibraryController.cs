@@ -348,15 +348,21 @@ internal sealed class LocalLibraryController : IDisposable
             // Hydrate tags for every indexed file in one SQLite batch when the query
             // can match tags. Files without a Media Library location are not hashed or
             // registered here; they simply have no persisted tags to match yet.
-            if (LocalSearchCanMatchTags() && snapshot.Length > 0)
+            if (LocalSearchCanMatchTags() && snapshot.Any(image => !image.TagMetadataLoaded))
             {
+                var unhydrated = snapshot.Where(image => !image.TagMetadataLoaded).ToArray();
                 var tagAssignments = await _tagRepository.GetAssignmentsByLocationPathsAsync(
-                    snapshot.Select(image => image.FullPath).ToArray(), token);
+                    unhydrated.Select(image => image.FullPath).ToArray(), token);
 
-                snapshot = snapshot.Select(image =>
+                var hydrated = unhydrated.Select(image =>
                 {
                     if (!tagAssignments.TryGetValue(image.FullPath, out var assignments))
-                        return image with { LocalTags = [], ProviderTags = [] };
+                        return image with
+                        {
+                            LocalTags = [],
+                            ProviderTags = [],
+                            TagMetadataLoaded = true
+                        };
 
                     var localTags = assignments
                         .Where(assignment => assignment.Origin == TagOrigin.Local)
@@ -378,8 +384,20 @@ internal sealed class LocalLibraryController : IDisposable
                         .Cast<string>()
                         .Distinct(StringComparer.OrdinalIgnoreCase)
                         .ToArray();
-                    return image with { LocalTags = localTags, ProviderTags = providerTags };
+                    return image with
+                    {
+                        LocalTags = localTags,
+                        ProviderTags = providerTags,
+                        TagMetadataLoaded = true
+                    };
                 }).ToArray();
+
+                var hydratedByPath = hydrated.ToDictionary(
+                    image => image.FullPath,
+                    StringComparer.OrdinalIgnoreCase);
+                snapshot = snapshot.Select(image =>
+                    hydratedByPath.TryGetValue(image.FullPath, out var updated) ? updated : image)
+                    .ToArray();
             }
 
             var results = await Task.Run(
@@ -460,7 +478,7 @@ internal sealed class LocalLibraryController : IDisposable
     private bool LocalSearchCanMatchTags()
     {
         var query = _view.SearchBox.Text?.Trim() ?? string.Empty;
-        if (query.Length == 0)
+        if (query.Length < 2)
             return false;
 
         var terms = Regex.Matches(query, "\"(?:\\\\.|[^\"\\\\])*\"|\\S+")
@@ -830,7 +848,8 @@ internal sealed class LocalLibraryController : IDisposable
             _allImagesRecords[recordIndex] = _allImagesRecords[recordIndex] with
             {
                 LocalTags = names,
-                ProviderTags = providerNames
+                ProviderTags = providerNames,
+                TagMetadataLoaded = true
             };
         var visibleRecordIndex = FindVisibleImageRecordIndex(item.FullPath);
         if (visibleRecordIndex >= 0 && recordIndex >= 0)
