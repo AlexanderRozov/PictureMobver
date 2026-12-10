@@ -114,3 +114,96 @@ Use one tested parser for gallery pages, image pages, pagination and full-image 
 5. Add file hash/length verification and atomic finalization to all download paths.
 6. Fix and test E-Hentai independently.
 7. Only after these are stable, consolidate provider capabilities and move all orchestration behind Application use cases.
+
+## Application ownership migration
+
+The detailed migration sequence is tracked in [Application Orchestration Refactoring Plan](Application-Orchestration-Refactoring-Plan.md).
+
+The target is deliberately **three workflow coordinators over a shared item-transfer path**, not one universal downloader:
+
+- Persistent queue: durable scheduling and recovery remain queue-specific.
+- Download All: discovery-driven bounded workers and resumable session remain Download-All-specific.
+- Sequential: viewer-selected traversal and pause/stop remain sequential-specific.
+
+Application owns workflow state transitions, scheduling policy, retry/backoff decisions, and progress contracts. Infrastructure owns SQLite, HTTP/provider transport, hashing, file writes, and image codecs. App owns Avalonia controls, dialogs, dispatching, bitmap lifetime, and view rendering. Existing persisted data and user-visible behavior are compatibility constraints.
+
+The migration is incremental. A workflow is not considered migrated merely because its code has been moved to another file or split into partial classes; its Application entry point must be usable without Avalonia types or concrete Infrastructure classes.
+
+## Sequential workflow extraction — first migration slice
+
+The sequential session has been moved from `PictureMobver.App` to `PictureMobver.Application`:
+
+- `GallerySequentialSession` owns traversal, pause/resume/stop, cursor progression, counters and per-item outcome recording.
+- `GallerySequentialProgress` is an immutable progress snapshot. The viewer marshals notifications to the Avalonia UI thread.
+- `IGallerySequentialOutcomeRecorder` is the Application port. The SQLite-backed `GalleryDownloadOutcomeJournal` implements it in Infrastructure.
+- `GallerySequentialMediaResult` is the Application contract returned by the host-supplied media-processing operation.
+
+The viewer still owns loading/saving and bitmap presentation because those operations currently use viewer-scoped media state and Avalonia UI behavior. The session no longer receives a UI status callback and no longer depends on Infrastructure.
+
+**Verification:** statically inspected the changed call sites and dependency direction. Build/tests/CI have not been run; runtime behavior remains pending user verification.
+
+The one-post retry executor used by Download All now lives in Application as `GalleryPostDownloadService`. It consumes the Core provider port and Application failure/result contracts; provider transport and file operations remain in Infrastructure. The persistent queue still has its own retry/transfer path, so the shared item-level pipeline is not yet complete.
+
+
+## Download All coordinator extraction
+
+The discovery-driven Download All worker pipeline is now owned by Application's `DownloadAllCoordinator` / `DownloadAllRun`:
+
+- bounded channel, worker lifecycle, cancellation, page/image limits and progress counters;
+- per-source concurrency gates and adaptive lane back-off;
+- extension allow/ignore policy and target duplicate tracking;
+- shared `GalleryPostDownloadService` retry path and normalized outcome recording;
+- immutable item, lane and progress events for the App presenter.
+
+App remains the adapter between live gallery discovery and the coordinator. It supplies the current local-file lookup result and updates Avalonia preview state/local index from coordinator events. Failure log file access is provided by Infrastructure through `IDownloadAllFailureLog`. Existing destination/session JSON persistence and the settings dialog remain in App pending the session-store-port migration.
+
+Focused coordinator tests were added for success, duplicate suppression and extension filtering. They have not been executed; no build or CI was run.
+
+
+Download All persisted settings and resumable-session contracts now live in Application. Infrastructure's `JsonDownloadAllSettingsStore` implements `IDownloadAllSettingsStore` with source-generated JSON metadata and retains the previous AppData file path and property shape. The App still owns the settings dialog and user interaction, while persistence is behind the Application port. A round-trip persistence test was added but not executed.
+
+
+## Persistent queue processor extraction
+
+Queue worker orchestration now lives in Application's `GalleryDownloadQueueProcessor`. It owns worker scheduling, retry/backoff, per-source adaptive gates, the application-wide three-download cap, and outcome/progress reporting. It uses Application ports for queue state, hashing and outcome recording.
+
+Queue item/status/order/snapshot contracts and queue persistence/state/hash ports now live in Application. Infrastructure's `GalleryDownloadQueue` implements the queue API/state ports and retains SQLite persistence, legacy JSON import, local-file inspection and hash-index storage. The App's `GalleryQueueViewModel` and `GalleryController` consume the Application `IGalleryDownloadQueue` contract instead of the concrete Infrastructure queue.
+
+The queue Infrastructure class has been reduced from approximately 1,041 to 771 lines. This extraction is not runtime-verified; existing integration tests were not run.
+
+
+## Browser session and local file index boundaries
+
+The browser session DTO and `IGalleryBrowserSessionStore` are Application contracts; Infrastructure's source-generated JSON store preserves the previous AppData path and schema. Local file metadata and `ILocalGalleryFileIndex` / factory ports also live in Application. Infrastructure owns file enumeration, image-header checks, sample/original selection and stale-path validation. The GalleryController and preview model now use those abstractions rather than an App-owned filesystem index.
+
+
+## Thumbnail batch coordinator
+
+Application's `GalleryThumbnailCoordinator` now owns the bounded thumbnail batch channel, worker concurrency and retry loop. App supplies a provider-neutral post loader and UI publication callbacks; Avalonia viewport measurement, priority selection, pause gate, bitmap creation and LRU caches remain in App. This removes the worker/channel/retry implementation from the GalleryController partial without moving UI types into Application.
+
+
+## Sequential viewer media workflow
+
+Sequential traversal, pause/stop and outcome aggregation are Application-owned by `GallerySequentialSession`. Per-item acquisition/retry/fallback/staging now lives in `GalleryViewerMediaAcquisitionService`; identity verification and load/save sequencing live in `GallerySequentialMediaProcessor`. Both use the shared download failure taxonomy, while staged file I/O remains behind `IMediaFileStore`. The App viewer retains cache residency/prefetch integration, decode, animation, bitmap lifetime and save-format presentation. Sequential tests were moved to the Application test project and processor tests were added; they were not run.
+
+
+## Gallery presenter dependencies and local tags
+
+Gallery local tag lookup/import/assignment/removal and suggestion policy are coordinated by Application's `GalleryLocalTagService` over Core media/tag ports and Application use cases. The Avalonia presenter renders the returned tag snapshot and handles input events only.
+
+`GalleryController` no longer receives `DesktopComposition`; the desktop root creates a feature-scoped `GalleryControllerServices` contract and passes it to the presenter. The Gallery partials no longer reach through a global composition object for infrastructure or application services.
+
+
+## Thumbnail scheduler and acquisition
+
+Application now owns viewport index planning/overscan, visible-item promotion, the resumable background cursor and bounded preview HTTP acquisition. `GalleryThumbnailScheduler` works with index/state DTOs; `GalleryThumbnailAcquisitionService` validates HTTPS URLs, enforces the 4 MiB response bound, rejects HTML/JSON bodies and reports provider gate outcomes. App supplies viewport geometry, owns bitmap/encoded-byte caches and decodes with Skia. The bounded worker/retry pool remains in `GalleryThumbnailCoordinator`.
+
+
+## Browser session coordinator
+
+Application's `GalleryBrowserSessionCoordinator` restores and captures the persisted browser session, rebuilds immutable search criteria and normalizes persisted page, scroll, thumbnail cursor, concurrency and counter values. The presenter supplies and applies UI values; Infrastructure retains the source-generated JSON store and existing file format.
+
+
+## Browser navigation state
+
+`GalleryBrowserNavigationState` owns the selected source IDs, current page and has-more transition. Source selection changes reset pagination; browser-session and Download All restores replace the selected source set; a new search can preserve or reset the current page; search outcomes update the page/has-more snapshot; page advancement is guarded by the previous outcome. The App presenter resolves source IDs to provider instances and renders controls/status only. This state is in-memory and does not change the persisted browser-session JSON shape.

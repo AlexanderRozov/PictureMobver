@@ -1,7 +1,6 @@
 using Avalonia.Controls;
 using Avalonia.Media;
 using PictureMobver.Core.Models;
-using PictureMobver.Core.Tags;
 using PictureMobver.App.Features.Shell;
 
 namespace PictureMobver.App.Features.Gallery;
@@ -74,46 +73,16 @@ internal sealed partial class GalleryController
                 return;
             }
 
-            var location = await _composition.MediaLibraryRepository.FindLocationByPathAsync(
-                localPath, token);
-            var assetId = location?.AssetId;
-            if (!assetId.HasValue)
-            {
-                // Register only when the user opens the tag editor for this local item.
-                // A gallery search must not hash an entire destination folder.
-                var asset = await _composition.MediaAssetRegistrar.RegisterFileAsync(localPath, token);
-                assetId = asset.Id;
-            }
-
+            var snapshot = await _galleryTags.LoadLocalTagsAsync(localPath, preview.Post, token);
             if (token.IsCancellationRequested ||
                 !ReferenceEquals(_selectedGalleryTagsPreview, preview))
                 return;
 
-            _selectedGalleryTagAssetId = assetId.Value;
-            await ImportProviderTagsAsync(assetId.Value, preview.Post, token);
-
-            var assignments = await _composition.TagRepository.GetAssetTagsAsync(assetId.Value, token);
-            if (token.IsCancellationRequested ||
-                !ReferenceEquals(_selectedGalleryTagsPreview, preview))
-                return;
-
-            var localAssignments = assignments
-                .Where(assignment => assignment.Origin == TagOrigin.Local)
+            _selectedGalleryTagAssetId = snapshot.AssetId;
+            var localNames = snapshot.Tags.Select(tag => tag.FullName).ToArray();
+            var renderItems = snapshot.Tags
+                .Select(tag => (tag.TagId, tag.FullName))
                 .ToArray();
-            var localNames = new List<string>(localAssignments.Length);
-            var renderItems = new List<(Guid TagId, string FullName)>(localAssignments.Length);
-            foreach (var assignment in localAssignments)
-            {
-                var fullName = assignment.OriginalTag;
-                if (string.IsNullOrWhiteSpace(fullName))
-                {
-                    var tag = await _composition.TagRepository.GetByIdAsync(assignment.TagId, token);
-                    fullName = tag?.FullName ?? assignment.TagId.ToString("N");
-                }
-
-                localNames.Add(fullName);
-                renderItems.Add((assignment.TagId, fullName));
-            }
 
             var previousLocalTags = preview.LocalTags;
             preview.SetLocalTags(localNames);
@@ -146,38 +115,6 @@ internal sealed partial class GalleryController
                 TextWrapping = TextWrapping.Wrap
             });
         }
-    }
-
-    private async Task ImportProviderTagsAsync(
-        Guid assetId,
-        GalleryPost post,
-        CancellationToken cancellationToken)
-    {
-        if (post.Tags.Count == 0)
-            return;
-
-        var assignments = new List<MediaTagAssignment>(post.Tags.Count);
-        foreach (var rawTag in post.Tags.Where(value => !string.IsNullOrWhiteSpace(value))
-                     .Distinct(StringComparer.OrdinalIgnoreCase))
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            var (tagNamespace, name) = SplitGalleryTag(rawTag);
-            if (name.Length == 0)
-                continue;
-
-            var tag = await _composition.TagRepository.GetOrCreateAsync(
-                tagNamespace, name, cancellationToken);
-            assignments.Add(new MediaTagAssignment(
-                assetId,
-                tag.Id,
-                TagOrigin.Provider,
-                post.SourceId,
-                rawTag.Trim(),
-                null,
-                DateTimeOffset.UtcNow));
-        }
-
-        await _composition.TagRepository.AssignAsync(assignments, cancellationToken);
     }
 
     private void RenderGalleryLocalTags(IReadOnlyList<(Guid TagId, string FullName)> tags)
@@ -245,12 +182,12 @@ internal sealed partial class GalleryController
         try
         {
             await Task.Delay(250, token);
-            var tags = await _composition.TagRepository.SearchAsync(prefix, 30, token);
+            var tags = await _galleryTags.SearchSuggestionsAsync(prefix, 30, token);
             if (token.IsCancellationRequested ||
                 !string.Equals(_view.GalleryLocalTagInput.Text?.Trim(), prefix, StringComparison.Ordinal))
                 return;
 
-            _view.GalleryLocalTagSuggestions.ItemsSource = tags.Select(tag => tag.FullName).ToArray();
+            _view.GalleryLocalTagSuggestions.ItemsSource = tags.ToArray();
             _view.GalleryLocalTagSuggestions.IsVisible = tags.Count > 0;
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested)
@@ -279,25 +216,9 @@ internal sealed partial class GalleryController
         }
 
         var assetId = _selectedGalleryTagAssetId.Value;
-        var (tagNamespace, name) = SplitGalleryTag(rawTag);
-        if (name.Length == 0)
-            return;
-
         try
         {
-            var tag = await _composition.TagRepository.GetOrCreateAsync(tagNamespace, name);
-            await _composition.TagRepository.AssignAsync(
-            [
-                new MediaTagAssignment(
-                    assetId,
-                    tag.Id,
-                    TagOrigin.Local,
-                    null,
-                    tag.FullName,
-                    null,
-                    DateTimeOffset.UtcNow)
-            ]);
-
+            await _galleryTags.AddLocalTagAsync(assetId, rawTag);
             _view.GalleryLocalTagInput.Text = string.Empty;
             _view.GalleryLocalTagSuggestions.IsVisible = false;
             if (ReferenceEquals(_selectedGalleryTagsPreview, preview))
@@ -318,8 +239,7 @@ internal sealed partial class GalleryController
         var assetId = _selectedGalleryTagAssetId.Value;
         try
         {
-            await _composition.TagRepository.RemoveAsync(
-                assetId, tagId, TagOrigin.Local);
+            await _galleryTags.RemoveLocalTagAsync(assetId, tagId);
             if (ReferenceEquals(_selectedGalleryTagsPreview, preview))
                 await LoadGalleryLocalTagsAsync(preview);
         }
@@ -329,23 +249,6 @@ internal sealed partial class GalleryController
         }
     }
 
-    private static (string Namespace, string Name) SplitGalleryTag(string? rawTag)
-    {
-        if (string.IsNullOrWhiteSpace(rawTag))
-            return (string.Empty, string.Empty);
-
-        var value = rawTag.Trim();
-        var separator = value.IndexOf(':');
-        if (separator > 0 && separator < value.Length - 1)
-        {
-            return (
-                value[..separator].Trim(),
-                value[(separator + 1)..].Trim().Replace(' ', '_'));
-        }
-
-        return (string.Empty, value.Replace(' ', '_'));
-    }
-
     private async Task LoadKnownLocalTagsForDiscoveredPostAsync(GalleryPostPreview preview)
     {
         if (string.IsNullOrWhiteSpace(preview.LocalFilePath))
@@ -353,21 +256,10 @@ internal sealed partial class GalleryController
 
         try
         {
-            var location = await _composition.MediaLibraryRepository.FindLocationByPathAsync(
-                preview.LocalFilePath);
-            if (location is null)
-                return;
-
-            var assignments = await _composition.TagRepository.GetAssetTagsAsync(location.AssetId);
+            var localTags = await _galleryTags.LoadKnownLocalTagsAsync(preview.LocalFilePath);
             if (!_galleryDiscoveredPosts.Contains(preview))
                 return;
 
-            var localTags = assignments
-                .Where(assignment => assignment.Origin == TagOrigin.Local)
-                .Select(assignment => assignment.OriginalTag)
-                .Where(tag => !string.IsNullOrWhiteSpace(tag))
-                .Cast<string>()
-                .ToArray();
 
             var previousTags = preview.LocalTags;
             preview.SetLocalTags(localTags);

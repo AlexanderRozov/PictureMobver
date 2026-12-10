@@ -6,34 +6,23 @@ namespace PictureMobver.Application.Tests.Gallery;
 public sealed class DownloadAllViewModelTests
 {
     [Fact]
-    public async Task Commands_delegate_start_pause_and_stop_to_host()
+    public void State_changes_raise_property_notifications()
     {
-        var toggles = 0;
-        var pauses = 0;
-        var stops = 0;
-        var viewModel = new DownloadAllViewModel(
-            () => { toggles++; return Task.CompletedTask; },
-            () => pauses++,
-            () => stops++);
-
-        Assert.False(viewModel.PauseCommand.CanExecute(null));
-        await viewModel.ToggleCommand.ExecuteAsync();
-        Assert.Equal(1, toggles);
+        var viewModel = new DownloadAllViewModel();
+        var changed = new List<string?>();
+        viewModel.PropertyChanged += (_, args) => changed.Add(args.PropertyName);
 
         viewModel.IsRunning = true;
-        Assert.True(viewModel.PauseCommand.CanExecute(null));
-        await viewModel.PauseCommand.ExecuteAsync();
-        await viewModel.StopCommand.ExecuteAsync();
+        viewModel.SetStatus("Discovering posts");
 
-        Assert.Equal(1, pauses);
-        Assert.Equal(1, stops);
+        Assert.Contains(nameof(viewModel.IsRunning), changed);
+        Assert.Equal("Discovering posts", viewModel.Status);
     }
 
     [Fact]
     public void Progress_updates_are_normalized_and_resettable()
     {
-        var viewModel = new DownloadAllViewModel(
-            () => Task.CompletedTask, () => { }, () => { });
+        var viewModel = new DownloadAllViewModel();
 
         viewModel.UpdateDiscovery(page: 4, totalPages: 10, discovered: 250, queued: 200);
         viewModel.UpdatePageProgress(page: 4, totalPages: 50, discovered: 250, completed: 32, skipped: 5, reduced: 2, failed: 1);

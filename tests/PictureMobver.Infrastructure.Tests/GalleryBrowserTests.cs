@@ -1,8 +1,15 @@
+using PictureMobver.Application.Gallery;
 using PictureMobver.Core.Models;
 using PictureMobver.Infrastructure.Gallery;
-using PictureMobver.Infrastructure.Sources;
+using PictureMobver.Infrastructure.Sources.EHentai;
+using PictureMobver.Infrastructure.Sources.Yandere;
+using PictureMobver.Infrastructure.Sources.Gelboru;
+using PictureMobver.Infrastructure.Sources.Rule34;
+
 using System.Net;
 using System.Text;
+using PictureMobver.Infrastructure.Sources.E621;
+using PictureMobver.Infrastructure.Sources.Danboru;
 
 namespace PictureMobver.Infrastructure.Tests;
 

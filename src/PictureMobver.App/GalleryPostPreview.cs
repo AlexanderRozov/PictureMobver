@@ -1,3 +1,4 @@
+using PictureMobver.Application.Gallery;
 using Avalonia;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;

@@ -11,7 +11,7 @@ using System.Text.Json;
 namespace PictureMobver.Infrastructure.Sources.ProvidersBase;
 
 /// <summary>Common HTTP and media handling for booru APIs with provider-specific JSON contracts.</summary>
-public abstract class BooruGalleryProviderBase : IGalleryProgressSourceProvider, IResumableGalleryDownloadProvider, IViewerMediaProvider, IDisposable
+public abstract class BooruGalleryProviderBase : IGalleryProgressSourceProvider, IViewerMediaProvider, IDisposable
 {
     private readonly HttpClient _client;
     private readonly ILogger<BooruGalleryProviderBase> _logger = PictureMobverLogging.CreateLogger<BooruGalleryProviderBase>();
@@ -79,7 +79,10 @@ public abstract class BooruGalleryProviderBase : IGalleryProgressSourceProvider,
 
     public string SourceId { get; }
     public string DisplayName { get; }
-    public virtual bool SupportsResumableTransfer => true;
+    public virtual ProviderCapabilities Capabilities => ProviderCapabilities.Legacy with
+    {
+        SupportsResumableDownloads = true
+    };
 
     public virtual string GetDownloadFileName(GalleryPost post)
     {

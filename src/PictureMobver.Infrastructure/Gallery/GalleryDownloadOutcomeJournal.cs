@@ -1,4 +1,5 @@
 using Microsoft.Data.Sqlite;
+using PictureMobver.Application.Gallery;
 using PictureMobver.Application.Results;
 using System.Security.Cryptography;
 using System.Text;
@@ -6,7 +7,7 @@ using System.Text;
 namespace PictureMobver.Infrastructure.Gallery;
 
 /// <summary>Durable per-media outcome and integrity journal shared by all gallery workflows.</summary>
-public sealed class GalleryDownloadOutcomeJournal
+public sealed class GalleryDownloadOutcomeJournal : IGalleryDownloadOutcomeRecorder
 {
     private readonly string _databasePath;
     private readonly string _connectionString;
@@ -21,8 +22,31 @@ public sealed class GalleryDownloadOutcomeJournal
         {
             DataSource = _databasePath,
             Mode = SqliteOpenMode.ReadWriteCreate,
-            Cache = SqliteCacheMode.Shared
+            Cache = SqliteCacheMode.Shared,
+            // Do not keep pooled handles alive after journal operations.
+            Pooling = false
         }.ToString();
+    }
+
+    async Task IGalleryDownloadOutcomeRecorder.RecordAsync(
+        string sourceId,
+        long postId,
+        int mediaIndex,
+        GalleryOutcomeStatus status,
+        string? filePath,
+        string? error,
+        CancellationToken cancellationToken)
+    {
+        var infrastructureStatus = status switch
+        {
+            GalleryOutcomeStatus.Success => GalleryDownloadOutcomeStatus.Success,
+            GalleryOutcomeStatus.Reduced => GalleryDownloadOutcomeStatus.Reduced,
+            _ => GalleryDownloadOutcomeStatus.Failed
+        };
+
+        await RecordAsync(
+            sourceId, postId, mediaIndex, infrastructureStatus,
+            filePath, error, cancellationToken);
     }
 
     public Task<GalleryDownloadOutcome> RecordAsync(

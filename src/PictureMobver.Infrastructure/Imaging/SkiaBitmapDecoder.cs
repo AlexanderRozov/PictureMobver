@@ -13,7 +13,10 @@ internal static class SkiaBitmapDecoder
 {
     internal const int MaximumPreviewDimension = 4096;
     internal const long MaximumPreviewPixels = 4_194_304;
-    private const long MaximumNativeDecodePixels = 16_777_216;
+    // A 4194x6000 source is about 25.2 MP. Some PNG codecs cannot scale during
+    // GetPixels, so allow a bounded native decode for this class of large artwork.
+    // The preview itself is still resized to MaximumPreviewPixels before publication.
+    private const long MaximumNativeDecodePixels = 32_000_000;
 
     // Linear filtering avoids nearest-neighbour artifacts during thumbnail and preview downscaling.
     public static readonly SKSamplingOptions ResizeSampling = new(SKFilterMode.Linear);

@@ -22,12 +22,17 @@ public sealed class ResumableMediaTransferService
 
 
     public async Task<string> DownloadAsync(
-        IResumableGalleryDownloadProvider provider,
+        IGallerySourceProvider provider,
         GalleryPost post,
         string destinationDirectory,
         IProgress<GalleryDownloadProgress>? progress,
         CancellationToken cancellationToken)
     {
+        ArgumentNullException.ThrowIfNull(provider);
+        ArgumentNullException.ThrowIfNull(post);
+        if (!provider.Capabilities.SupportsResumableDownloads)
+            throw new InvalidOperationException($"Provider '{provider.SourceId}' does not support resumable downloads.");
+
         Directory.CreateDirectory(destinationDirectory);
         var fileName = Path.GetFileName(provider.GetDownloadFileName(post));
         if (string.IsNullOrWhiteSpace(fileName))

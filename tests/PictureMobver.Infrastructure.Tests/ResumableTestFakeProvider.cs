@@ -6,13 +6,13 @@ using System.Net;
 namespace PictureMobver.Infrastructure.Tests;
 
 internal sealed class ResumableTestFakeProvider(byte[] payload, CancellationTokenSource cancellation, bool ignoreRange = false)
-        : IResumableGalleryDownloadProvider
+        : IGallerySourceProvider
     {
         private int _requestCount;
         public List<long> RequestOffsets { get; } = [];
         public string SourceId => "fake";
         public string DisplayName => "Fake";
-        public bool SupportsResumableTransfer => true;
+        public ProviderCapabilities Capabilities => ProviderCapabilities.Legacy with { SupportsResumableDownloads = true };
         public string GetDownloadFileName(GalleryPost post) => $"fake_{post.Id}.bin";
 
         public Task<GallerySearchPage> SearchAsync(GallerySearchRequest request, CancellationToken cancellationToken = default) =>

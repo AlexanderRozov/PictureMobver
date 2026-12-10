@@ -23,9 +23,9 @@ using System.Runtime.InteropServices;
 namespace PictureMobver.App.Features.LocalLibrary;
 
 /// <summary>
-/// Presenter for the local image library: scanning, preview navigation, sorting/undo,
-/// retouch launch and duplicate highlighting. Contains no Avalonia window lifecycle code;
-/// the window only forwards events and supplies view elements.
+/// Coordinates Local Browser UI events, selection and preview presentation.
+/// Catalog enumeration, filtering/tag hydration, sorting/undo and duplicate workflows
+/// are delegated to focused feature components.
 /// </summary>
 internal sealed class LocalLibraryController : IDisposable
 {
@@ -34,29 +34,50 @@ internal sealed class LocalLibraryController : IDisposable
     private readonly LocalLibraryView _view;
     private readonly Window _owner;
     private readonly Func<string, Task<string?>> _pickFolder;
-    private readonly StreamImageCatalog _catalog;
+    private readonly LocalLibraryLoader _loader;
+    private readonly LocalLibraryFilter _filter;
     private readonly IImagePreviewProvider _previewProvider;
-    private readonly IFileSortService _sorter;
-    private readonly ITagRepository _tagRepository;
+    private readonly LocalLibrarySortingService _sorting;
     private readonly LocalLibraryDuplicateController _duplicates;
     private readonly LocalLibraryTagController _tags;
-
-    // Master scan result and current filtered view are separate so search never loses files.
-    private readonly ObservableCollection<ImageFileRecord> _allImagesRecords = [];
-    private readonly ObservableCollection<ImageFileRecord> _imagesRecords = [];
-    private readonly List<SortDestination> _destinations = [];
+    private readonly LocalLibraryState _state = new();
     private readonly List<Button> _destinationButtons = [];
-    private readonly Stack<SortOperation> _undo = new(); 
 
-    private SortDestination? _activeDestination;
+    // Compatibility accessors keep the presenter focused on orchestration while the
+    // mutable browser state is owned by LocalLibraryState.
+    private ObservableCollection<ImageFileRecord> _allImagesRecords => _state.AllImagesRecords;
+    private ObservableCollection<ImageFileRecord> _imagesRecords => _state.ImagesRecords;
+    private List<SortDestination> _destinations => _state.Destinations;
+    private SortDestination? _activeDestination
+    {
+        get => _state.ActiveDestination;
+        set => _state.ActiveDestination = value;
+    }
+    private string? _source
+    {
+        get => _state.Source;
+        set => _state.Source = value;
+    }
+    private string? _activeSourceId
+    {
+        get => _state.ActiveSourceId;
+        set => _state.ActiveSourceId = value;
+    }
+    private int _index
+    {
+        get => _state.SelectedIndex;
+        set => _state.SelectedIndex = value;
+    }
+    private bool _sortInProgress
+    {
+        get => _state.SortInProgress;
+        set => _state.SortInProgress = value;
+    }
+
     private WriteableBitmap? _bitmap;
     private CancellationTokenSource? _scanCancellation;
     private CancellationTokenSource? _previewCancellation;
     private CancellationTokenSource? _localSearchCancellation;
-    private string? _source;
-    private string? _activeSourceId;
-    private int _index;
-    private bool _sortInProgress;
 
     public LocalLibraryController(
         LocalLibraryView view,
@@ -78,14 +99,14 @@ internal sealed class LocalLibraryController : IDisposable
         _view = view ?? throw new ArgumentNullException(nameof(view));
         _owner = owner ?? throw new ArgumentNullException(nameof(owner));
         _pickFolder = pickFolder ?? throw new ArgumentNullException(nameof(pickFolder));
-        _catalog = catalog ?? throw new ArgumentNullException(nameof(catalog));
+        _loader = new LocalLibraryLoader(catalog ?? throw new ArgumentNullException(nameof(catalog)));
         _previewProvider = previewProvider ?? throw new ArgumentNullException(nameof(previewProvider));
-        _sorter = sorter ?? throw new ArgumentNullException(nameof(sorter));
-        _tagRepository = tagRepository ?? throw new ArgumentNullException(nameof(tagRepository));
+        _sorting = new LocalLibrarySortingService(sorter ?? throw new ArgumentNullException(nameof(sorter)));
+        _filter = new LocalLibraryFilter(tagRepository ?? throw new ArgumentNullException(nameof(tagRepository)));
         _tags = new LocalLibraryTagController(
-            _view, mediaLibraryRepository, mediaAssetRegistrar, _tagRepository,
+            _view, mediaLibraryRepository, mediaAssetRegistrar, tagRepository,
             assignTags, removeTags, searchTags, getOrCreateTag,
-            _allImagesRecords, _imagesRecords, ApplyLocalLibrarySearchFilterAsync, LocalSearchCanMatchTags);
+            _allImagesRecords, _imagesRecords, ApplyLocalLibrarySearchFilterAsync, ShouldHydrateTagMetadata);
         _duplicates = new LocalLibraryDuplicateController(
             _owner, _view.StatusLabel,
             duplicateRepository ?? throw new ArgumentNullException(nameof(duplicateRepository)),
@@ -216,7 +237,8 @@ internal sealed class LocalLibraryController : IDisposable
 
     private async Task ScanAsync()
     {
-        if (_source is null)
+        var sourcePath = _source;
+        if (string.IsNullOrWhiteSpace(sourcePath))
             return;
 
         _scanCancellation?.Cancel();
@@ -233,34 +255,21 @@ internal sealed class LocalLibraryController : IDisposable
         _view.QueueLabel.Text = "Scanning…";
         _view.StatusLabel.Text = "Enumerating images…";
         _view.OpenSourceButton.IsEnabled = _view.RescanButton.IsEnabled = false;
-        _activeSourceId = $"local-folder:{Path.GetFullPath(_source)}";
-        var request = new ImageSourceRequest(_activeSourceId, _source, Recursive: true);
-        var pending = new List<ImageFileRecord>(ScanBatchSize);
+        var sourceId = $"local-folder:{Path.GetFullPath(sourcePath)}";
+        _activeSourceId = sourceId;
         var total = 0;
 
         try
         {
-            await Task.Run(async () =>
+            await foreach (var batch in _loader.ReadBatchesAsync(
+                sourceId,
+                sourcePath,
+                ScanBatchSize,
+                token))
             {
-                await foreach (var asset in _catalog.ExecuteAsync(request, token).ConfigureAwait(false))
-                {
-                    pending.Add(new ImageFileRecord(
-                        asset.LocalPath!, asset.SizeBytes ?? 0, asset.LastModified?.UtcDateTime ?? DateTime.MinValue));
-                    if (pending.Count < ScanBatchSize)
-                        continue;
-                    var batch = pending.ToArray();
-                    pending.Clear();
-                    total += batch.Length;
-                    await Dispatcher.UIThread.InvokeAsync(() => AppendBatch(batch, token));
-                }
-
-                if (pending.Count > 0)
-                {
-                    var batch = pending.ToArray();
-                    total += batch.Length;
-                    await Dispatcher.UIThread.InvokeAsync(() => AppendBatch(batch, token));
-                }
-            }, token);
+                total += batch.Count;
+                await Dispatcher.UIThread.InvokeAsync(() => AppendBatch(batch, token));
+            }
 
             _view.StatusLabel.Text = $"Scan complete · {total:N0} images";
             _view.QueueLabel.Text = BuildLocalLibraryCountText();
@@ -290,26 +299,10 @@ internal sealed class LocalLibraryController : IDisposable
         foreach (var image in batch)
             _allImagesRecords.Add(image);
 
-        if (LocalSearchCanMatchTags())
-        {
-            _ = HydrateAndAppendBatchAsync(batch, query, cancellationToken);
-        }
-        else
-        {
-            var wasEmpty = _imagesRecords.Count == 0;
-            foreach (var image in batch)
-            {
-                if (MatchesLocalLibrarySearch(image, query))
-                    _imagesRecords.Add(image);
-            }
-
-            if (wasEmpty && _imagesRecords.Count > 0)
-            {
-                _index = 0;
-                _view.ImageList.SelectedIndex = 0;
-                _ = ShowImageAsync();
-            }
-        }
+        // Provider and local tags are part of each image's library metadata, not only
+        // a search optimization. Hydrate every scanned batch so the list is complete on
+        // first display; tag filters still use the same hydrated records.
+        _ = HydrateAndAppendBatchAsync(batch, query, cancellationToken);
 
         _view.QueueLabel.Text = BuildLocalLibraryCountText();
     }
@@ -321,7 +314,7 @@ internal sealed class LocalLibraryController : IDisposable
     {
         try
         {
-            var hydrated = await HydrateLocalTagMetadataAsync(batch, cancellationToken);
+            var hydrated = await _filter.HydrateTagMetadataAsync(batch, cancellationToken);
             await Dispatcher.UIThread.InvokeAsync(() =>
             {
                 if (cancellationToken.IsCancellationRequested)
@@ -337,7 +330,7 @@ internal sealed class LocalLibraryController : IDisposable
 
                     _allImagesRecords[masterIndex] = image;
                     var visibleIndex = FindVisibleImageRecordIndex(image.FullPath);
-                    var matches = MatchesLocalLibrarySearch(image, query);
+                    var matches = _filter.Matches(image, query, _tags.IncludedFilters, _tags.ExcludedFilters);
                     if (matches)
                     {
                         if (visibleIndex < 0)
@@ -422,11 +415,11 @@ internal sealed class LocalLibraryController : IDisposable
             // Hydrate tags for every indexed file in one SQLite batch when the query
             // can match tags. Files without a Media Library location are not hashed or
             // registered here; they simply have no persisted tags to match yet.
-            if (LocalSearchCanMatchTags())
-                snapshot = (await HydrateLocalTagMetadataAsync(snapshot, token)).ToArray();
+            if (_filter.RequiresTagMetadata(_view.SearchBox.Text?.Trim() ?? string.Empty, _tags.HasFilters))
+                snapshot = (await _filter.HydrateTagMetadataAsync(snapshot, token)).ToArray();
 
             var results = await Task.Run(
-                () => snapshot.Where(image => MatchesLocalLibrarySearch(image, query)).ToArray(),
+                () => snapshot.Where(image => _filter.Matches(image, query, _tags.IncludedFilters, _tags.ExcludedFilters)).ToArray(),
                 token);
             if (token.IsCancellationRequested)
                 return;
@@ -500,77 +493,10 @@ internal sealed class LocalLibraryController : IDisposable
         }
     }
 
-    private async Task<IReadOnlyList<ImageFileRecord>> HydrateLocalTagMetadataAsync(
-        IReadOnlyList<ImageFileRecord> images,
-        CancellationToken cancellationToken)
-    {
-        var unhydrated = images.Where(image => !image.TagMetadataLoaded).ToArray();
-        if (unhydrated.Length == 0)
-            return images;
-
-        var tagAssignments = await _tagRepository.GetAssignmentsByLocationPathsAsync(
-            unhydrated.Select(image => image.FullPath).ToArray(),
-            cancellationToken);
-
-        var hydratedByPath = new Dictionary<string, ImageFileRecord>(StringComparer.OrdinalIgnoreCase);
-        foreach (var image in unhydrated)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            if (!tagAssignments.TryGetValue(image.FullPath, out var assignments))
-            {
-                hydratedByPath[image.FullPath] = image with
-                {
-                    LocalTags = [],
-                    ProviderTags = [],
-                    TagMetadataLoaded = true
-                };
-                continue;
-            }
-
-            var localTags = assignments
-                .Where(assignment => assignment.Origin == TagOrigin.Local)
-                .Select(assignment => assignment.OriginalTag)
-                .Where(tag => !string.IsNullOrWhiteSpace(tag))
-                .Cast<string>()
-                .Distinct(StringComparer.OrdinalIgnoreCase)
-                .ToArray();
-            var providerTags = assignments
-                .Where(assignment => assignment.Origin == TagOrigin.Provider)
-                .Select(assignment =>
-                {
-                    var tag = assignment.OriginalTag;
-                    return string.IsNullOrWhiteSpace(assignment.SourceId)
-                        ? tag
-                        : string.IsNullOrWhiteSpace(tag) ? null : $"{assignment.SourceId}: {tag}";
-                })
-                .Where(tag => !string.IsNullOrWhiteSpace(tag))
-                .Cast<string>()
-                .Distinct(StringComparer.OrdinalIgnoreCase)
-                .ToArray();
-
-            hydratedByPath[image.FullPath] = image with
-            {
-                LocalTags = localTags,
-                ProviderTags = providerTags,
-                TagMetadataLoaded = true
-            };
-        }
-
-        return images.Select(image =>
-            hydratedByPath.TryGetValue(image.FullPath, out var updated) ? updated : image).ToArray();
-    }
-
-    private bool LocalSearchCanMatchTags() =>
-        LocalLibrarySearch.RequiresTagMetadata(
+    private bool ShouldHydrateTagMetadata() =>
+        _filter.RequiresTagMetadata(
             _view.SearchBox.Text?.Trim() ?? string.Empty,
             _tags.HasFilters);
-
-    private bool MatchesLocalLibrarySearch(ImageFileRecord image, string query) =>
-        LocalLibrarySearch.Matches(
-            image,
-            query,
-            _tags.IncludedFilters,
-            _tags.ExcludedFilters);
 
     private int FindVisibleImageRecordIndex(string fullPath)
     {
@@ -595,8 +521,7 @@ internal sealed class LocalLibraryController : IDisposable
         try
         {
             var mode = modeOverride ?? (_view.ModeComboBox.SelectedIndex == 1 ? SortMode.Copy : SortMode.Move);
-            var operation = await Task.Run(() => _sorter.Sort(item.FullPath, destination.DirectoryPath, mode));
-            _undo.Push(operation);
+            await Task.Run(() => _sorting.Sort(item.FullPath, destination.DirectoryPath, mode));
             _previewCancellation?.Cancel();
             if (mode == SortMode.Move)
             {
@@ -654,15 +579,14 @@ internal sealed class LocalLibraryController : IDisposable
 
     private async Task UndoAsync()
     {
-        if (!_undo.TryPeek(out var operation) || _sortInProgress)
+        if (!_sorting.TryGetUndo(out var operation) || operation is null || _sortInProgress)
             return;
 
         _sortInProgress = true;
         UpdateControls();
         try
         {
-            await Task.Run(() => _sorter.Undo(operation));
-            _undo.Pop();
+            await Task.Run(() => _sorting.UndoLast());
             if (operation.Mode == SortMode.Move)
             {
                 var info = new FileInfo(operation.SourcePath);
@@ -752,18 +676,6 @@ internal sealed class LocalLibraryController : IDisposable
         {
         }
     }
-
-
-
-
-
-
-
-
-
-
-
-
 
     private int FindImageRecordIndex(string fullPath)
     {
@@ -894,7 +806,7 @@ internal sealed class LocalLibraryController : IDisposable
     {
         _view.PreviousButton.IsEnabled = _imagesRecords.Count > 0 && _index > 0;
         _view.SkipButton.IsEnabled = _imagesRecords.Count > 0 && _index < _imagesRecords.Count - 1;
-        _view.UndoButton.IsEnabled = _undo.Count > 0 && !_sortInProgress;
+        _view.UndoButton.IsEnabled = _sorting.CanUndo && !_sortInProgress;
         _view.RetouchButton.IsEnabled = _imagesRecords.Count > 0 && !_sortInProgress;
         _view.RetouchSelectedButton.IsEnabled = _imagesRecords.Count > 0 && !_sortInProgress;
         _view.DestinationButtons.IsEnabled = !_sortInProgress;

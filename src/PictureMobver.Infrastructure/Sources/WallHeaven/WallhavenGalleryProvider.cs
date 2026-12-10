@@ -14,7 +14,7 @@ using PictureMobver.Infrastructure.Diagnostics;
 namespace PictureMobver.Infrastructure.Sources.WallHeaven;
 
 /// <summary>Wallhaven REST API adapter. It deliberately does not inherit Booru parsing behavior.</summary>
-public sealed class WallhavenGalleryProvider : IResumableGalleryDownloadProvider, IViewerMediaProvider, IDisposable
+public sealed class WallhavenGalleryProvider : IGallerySourceProvider, IViewerMediaProvider, IDisposable
 {
     private static readonly HashSet<string> AllowedSorts =
         new(StringComparer.OrdinalIgnoreCase) { "date_added", "relevance", "random", "views", "favorites", "toplist" };
@@ -73,7 +73,6 @@ public sealed class WallhavenGalleryProvider : IResumableGalleryDownloadProvider
         SupportsResumableDownloads: true,
         SupportsOriginalMedia: true,
         SupportedFilters: ["category", "rating", "purity", "sort", "sorting", "order", "toprange", "toplist_range", "atleast", "resolution", "resolutions", "ratio", "ratios", "color", "colors", "seed"]);
-    public bool SupportsResumableTransfer => true;
 
     public async Task<GallerySearchPage> SearchAsync(
         GallerySearchRequest request,

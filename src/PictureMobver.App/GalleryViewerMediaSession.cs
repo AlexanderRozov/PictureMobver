@@ -3,31 +3,39 @@ using PictureMobver.Application.Sources;
 using PictureMobver.Core.Abstractions;
 using PictureMobver.Core.Models;
 using PictureMobver.Infrastructure.Caching;
+using Microsoft.Extensions.Logging;
 
 namespace PictureMobver.App;
 
 /// <summary>
-/// Owns viewer-original acquisition, disk-cache residency and next-item prefetch.
-/// It deliberately does not own decoded Avalonia bitmaps or animation state.
+/// Coordinates viewer original acquisition, provider media counts, disk-cache residency,
+/// and next-item prefetch. It never owns decoded Avalonia bitmaps or animation state.
 /// </summary>
 internal sealed class GalleryViewerMediaSession : IAsyncDisposable
 {
-    private const long MaxOriginalBytes = 512L * 1024 * 1024;
     private readonly GallerySourceProviderRegistry _providers;
     private readonly IMediaFileStore _mediaFileStore;
     private readonly ViewerMediaDiskCache _cache;
+    private readonly GalleryViewerMediaAcquisitionService _acquisition;
+    private readonly ILogger? _logger;
+    private CancellationTokenSource? _prefetchCancellation;
+    private Task<StagedMediaFile?> _prefetchTask = Task.FromResult<StagedMediaFile?>(null);
+    private bool _disposed;
 
     public GalleryViewerMediaSession(
         GallerySourceProviderRegistry providers,
         IMediaFileStore mediaFileStore,
-        ViewerMediaDiskCache cache)
+        ViewerMediaDiskCache cache,
+        ILogger? logger = null)
     {
         _providers = providers ?? throw new ArgumentNullException(nameof(providers));
         _mediaFileStore = mediaFileStore ?? throw new ArgumentNullException(nameof(mediaFileStore));
         _cache = cache ?? throw new ArgumentNullException(nameof(cache));
+        _logger = logger;
+        _acquisition = new GalleryViewerMediaAcquisitionService(_providers, _mediaFileStore);
     }
 
-    public async Task<GalleryViewerOriginal> LoadOriginalAsync(
+    public async Task<GalleryViewerMediaLoadResult> LoadOriginalAsync(
         GalleryPost post,
         int mediaIndex,
         IReadOnlyDictionary<(string SourceId, long Id), LocalGalleryFile> localFiles,
@@ -38,62 +46,95 @@ internal sealed class GalleryViewerMediaSession : IAsyncDisposable
         ArgumentNullException.ThrowIfNull(localFiles);
         cancellationToken.ThrowIfCancellationRequested();
 
+        int? mediaCount = null;
+        try
+        {
+            await PrepareForLoadAsync(useCache);
+            var provider = _providers.GetRequired(post.SourceId);
+            mediaCount = await provider.GetViewerMediaCountOrSingleAsync(post, cancellationToken);
+            var original = await LoadOriginalCoreAsync(post, mediaIndex, localFiles, useCache, cancellationToken);
+            return new GalleryViewerMediaLoadResult(mediaCount, original, IsOutOfRange: false, Error: null);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception exception)
+        {
+            _logger?.LogDebug(exception,
+                "Viewer original acquisition failed. Source={SourceId} PostId={PostId} MediaIndex={MediaIndex}",
+                post.SourceId, post.Id, mediaIndex);
+            return new GalleryViewerMediaLoadResult(
+                mediaCount,
+                Original: null,
+                IsOutOfRange: IsViewerOutOfRange(exception),
+                Error: exception.Message);
+        }
+    }
+
+    public Task<StagedMediaFile?> StartPrefetchNextAsync(
+        GalleryPost post,
+        int mediaIndex,
+        IReadOnlyDictionary<(string SourceId, long Id), LocalGalleryFile> localFiles)
+    {
+        ArgumentNullException.ThrowIfNull(post);
+        ArgumentNullException.ThrowIfNull(localFiles);
+        if (_disposed) return Task.FromResult<StagedMediaFile?>(null);
+
+        _prefetchCancellation?.Cancel();
+        var previousTask = _prefetchTask;
+        _prefetchCancellation?.Dispose();
+        _prefetchCancellation = new CancellationTokenSource();
+        var token = _prefetchCancellation.Token;
+        _prefetchTask = RunPrefetchAfterAsync(previousTask, post, mediaIndex, localFiles, token);
+        return _prefetchTask;
+    }
+
+    private async Task PrepareForLoadAsync(bool useCache)
+    {
+        _prefetchCancellation?.Cancel();
+        try { await _prefetchTask; }
+        catch (OperationCanceledException) { }
+        catch (Exception exception)
+        {
+            _logger?.LogDebug(exception, "Previous viewer prefetch ended with an error.");
+        }
+        _prefetchCancellation?.Dispose();
+        _prefetchCancellation = null;
+        _prefetchTask = Task.FromResult<StagedMediaFile?>(null);
+
+        if (useCache)
+            await _cache.SetActiveAsync(null);
+    }
+
+    private async Task<GalleryViewerOriginal> LoadOriginalCoreAsync(
+        GalleryPost post,
+        int mediaIndex,
+        IReadOnlyDictionary<(string SourceId, long Id), LocalGalleryFile> localFiles,
+        bool useCache,
+        CancellationToken cancellationToken)
+    {
         var cacheKey = new ViewerMediaCacheKey(post.SourceId, post.Id, mediaIndex);
         if (useCache && _cache.TryGet(cacheKey, out var cached))
         {
             await _cache.SetActiveAsync(cacheKey);
             cancellationToken.ThrowIfCancellationRequested();
-            return new GalleryViewerOriginal(cached.File, cached.IsLocal, cached.IsSample, IsCached: true, CacheHit: true);
+            return new GalleryViewerOriginal(cached.File, cached.IsLocal, cached.IsSample,
+                IsCached: true, CacheHit: true);
         }
 
-        var original = await StageOriginalAsync(post, mediaIndex, localFiles, cancellationToken);
+        var original = await _acquisition.StageOriginalAsync(post, mediaIndex, localFiles, cancellationToken);
         if (!useCache)
-            return new GalleryViewerOriginal(original.File, original.IsLocal, original.IsSample, IsCached: false, CacheHit: false);
+            return new GalleryViewerOriginal(original.File, original.IsLocal, original.IsSample,
+                IsCached: false, CacheHit: false);
 
         try
         {
-            await _cache.StoreAsync(cacheKey, new CachedViewerMedia(original.File, original.IsLocal, original.IsSample));
-            await _cache.SetActiveAsync(cacheKey);
-            return new GalleryViewerOriginal(original.File, original.IsLocal, original.IsSample, IsCached: true, CacheHit: false);
-        }
-        catch
-        {
-            // StoreAsync may have committed the entry before a later cleanup operation failed.
-            if (!_cache.Contains(cacheKey))
-                await _mediaFileStore.DeleteStagedAsync(original.File.Path);
-            throw;
-        }
-    }
-
-    public async Task<StagedMediaFile?> PrefetchNextAsync(
-        GalleryPost post,
-        int mediaIndex,
-        IReadOnlyDictionary<(string SourceId, long Id), LocalGalleryFile> localFiles,
-        CancellationToken cancellationToken)
-    {
-        ArgumentNullException.ThrowIfNull(post);
-        ArgumentNullException.ThrowIfNull(localFiles);
-        cancellationToken.ThrowIfCancellationRequested();
-
-        var cacheKey = new ViewerMediaCacheKey(post.SourceId, post.Id, mediaIndex);
-        if (_cache.TryGet(cacheKey, out _))
-            return null;
-
-        var provider = _providers.GetRequired(post.SourceId);
-        var mediaCount = await provider.GetViewerMediaCountAsync(post, cancellationToken);
-        // A known total bounds the prefetch; an unknown total means "try it".
-        if (mediaCount.HasValue && mediaIndex >= Math.Max(1, mediaCount.Value))
-            return null;
-        if (_cache.TryGet(cacheKey, out _))
-            return null;
-
-        var original = await StageOriginalAsync(post, mediaIndex, localFiles, cancellationToken);
-        try
-        {
-            cancellationToken.ThrowIfCancellationRequested();
             await _cache.StoreAsync(cacheKey,
                 new CachedViewerMedia(original.File, original.IsLocal, original.IsSample));
-            return original.File;
+            await _cache.SetActiveAsync(cacheKey);
+            return new GalleryViewerOriginal(original.File, original.IsLocal, original.IsSample,
+                IsCached: true, CacheHit: false);
         }
         catch
         {
@@ -103,113 +144,95 @@ internal sealed class GalleryViewerMediaSession : IAsyncDisposable
         }
     }
 
-    public Task SetActiveAsync(GalleryPost post, int mediaIndex) =>
-        _cache.SetActiveAsync(new ViewerMediaCacheKey(post.SourceId, post.Id, mediaIndex));
-
-    public Task ClearActiveAsync() => _cache.SetActiveAsync(null);
-
-    public ValueTask DisposeAsync() => _cache.DisposeAsync();
-
-    private async Task<GalleryViewerOriginal> StageOriginalAsync(
+    private async Task<StagedMediaFile?> RunPrefetchAfterAsync(
+        Task previousTask,
         GalleryPost post,
         int mediaIndex,
         IReadOnlyDictionary<(string SourceId, long Id), LocalGalleryFile> localFiles,
         CancellationToken cancellationToken)
     {
-        ArgumentNullException.ThrowIfNull(post);
-        ArgumentNullException.ThrowIfNull(localFiles);
-        cancellationToken.ThrowIfCancellationRequested();
-
-        var provider = _providers.GetRequired(post.SourceId);
-        Exception? lastError = null;
-
-        if (mediaIndex == 0 &&
-            localFiles.TryGetValue((post.SourceId, post.Id), out var localFile) &&
-            File.Exists(localFile.Path))
+        try { await previousTask; }
+        catch (OperationCanceledException) { }
+        catch (Exception exception)
         {
-            try
-            {
-                var localInfo = new FileInfo(localFile.Path);
-                if (localInfo.Length > MaxOriginalBytes)
-                    throw new InvalidDataException("The local image exceeds the 512 MB viewer limit.");
-
-                await using var localStream = new FileStream(localFile.Path, FileMode.Open, FileAccess.Read,
-                    FileShare.Read, 128 * 1024, FileOptions.Asynchronous | FileOptions.SequentialScan);
-                var stagedLocal = await _mediaFileStore.StageAsync(
-                    localStream, post.FileExtension, MaxOriginalBytes, cancellationToken);
-                return new GalleryViewerOriginal(stagedLocal, true, localFile.IsSample, IsCached: false, CacheHit: false);
-            }
-            catch (OperationCanceledException)
-            {
-                throw;
-            }
-            catch (Exception ex)
-            {
-                // A stale or damaged indexed file must not prevent a provider fallback.
-                lastError = ex;
-            }
+            _logger?.LogDebug(exception, "Previous viewer prefetch ended with an error.");
         }
 
-        var candidates = new List<Uri> { new(post.FileUrl, UriKind.Absolute) };
-        var resolvedAlternates = false;
+        if (cancellationToken.IsCancellationRequested) return null;
+        return await PrefetchNextCoreAsync(post, mediaIndex, localFiles, cancellationToken);
+    }
 
-        for (var candidateIndex = 0; candidateIndex < candidates.Count; candidateIndex++)
+    private async Task<StagedMediaFile?> PrefetchNextCoreAsync(
+        GalleryPost post,
+        int mediaIndex,
+        IReadOnlyDictionary<(string SourceId, long Id), LocalGalleryFile> localFiles,
+        CancellationToken cancellationToken)
+    {
+        try
         {
             cancellationToken.ThrowIfCancellationRequested();
+            var cacheKey = new ViewerMediaCacheKey(post.SourceId, post.Id, mediaIndex);
+            if (_cache.TryGet(cacheKey, out _)) return null;
+
+            var provider = _providers.GetRequired(post.SourceId);
+            var mediaCount = await provider.GetViewerMediaCountAsync(post, cancellationToken);
+            if (mediaCount.HasValue && mediaIndex >= Math.Max(1, mediaCount.Value))
+                return null;
+            if (_cache.TryGet(cacheKey, out _)) return null;
+
+            var original = await _acquisition.StageOriginalAsync(post, mediaIndex, localFiles, cancellationToken);
             try
             {
-                for (var attempt = 1; attempt <= 3; attempt++)
-                {
-                    cancellationToken.ThrowIfCancellationRequested();
-                    try
-                    {
-                        await using var source = candidateIndex == 0
-                            ? await provider.OpenViewerMediaAsync(post, mediaIndex, cancellationToken)
-                            : await provider.OpenReadAsync(candidates[candidateIndex], cancellationToken);
-                        var staged = await _mediaFileStore.StageAsync(
-                            source, post.FileExtension, MaxOriginalBytes, cancellationToken);
-                        return new GalleryViewerOriginal(staged, false, post.IsSample, IsCached: false, CacheHit: false);
-                    }
-                    catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-                    {
-                        throw;
-                    }
-                    catch (Exception ex) when (IsRetryableViewerError(ex) && attempt < 3)
-                    {
-                        lastError = ex;
-                        await Task.Delay(TimeSpan.FromMilliseconds(350 * attempt), cancellationToken);
-                    }
-                }
+                cancellationToken.ThrowIfCancellationRequested();
+                await _cache.StoreAsync(cacheKey,
+                    new CachedViewerMedia(original.File, original.IsLocal, original.IsSample));
+                return original.File;
             }
-            catch (HttpRequestException ex) when (ex.StatusCode == System.Net.HttpStatusCode.NotFound)
+            catch
             {
-                lastError = ex;
-                if (!resolvedAlternates)
-                {
-                    resolvedAlternates = true;
-                    candidates.AddRange(await provider.ResolveOriginalMediaUrlsAsync(post, cancellationToken));
-                }
+                if (!_cache.Contains(cacheKey))
+                    await _mediaFileStore.DeleteStagedAsync(original.File.Path);
+                throw;
             }
         }
-
-        throw lastError ?? new HttpRequestException("No usable original media URL was found.");
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            _logger?.LogDebug("Viewer media prefetch cancelled.");
+            return null;
+        }
+        catch (Exception exception)
+        {
+            _logger?.LogDebug(exception,
+                "Viewer media prefetch failed; it will load on demand. Source={SourceId} PostId={PostId} MediaIndex={MediaIndex}",
+                post.SourceId, post.Id, mediaIndex);
+            return null;
+        }
     }
 
-    private static bool IsRetryableViewerError(Exception error)
+    private static bool IsViewerOutOfRange(Exception error) =>
+        error is ArgumentOutOfRangeException ||
+        (error is InvalidDataException &&
+         error.Message.Contains("no image at index", StringComparison.OrdinalIgnoreCase));
+
+    public async ValueTask DisposeAsync()
     {
-        if (error is InvalidDataException dataError &&
-            dataError.Message.Contains("512 MB", StringComparison.OrdinalIgnoreCase))
-            return false;
-
-        if (error is HttpRequestException httpError)
-        {
-            var status = (int?)httpError.StatusCode;
-            return status is null or 408 or 429 or >= 500;
-        }
-
-        return error is IOException or TimeoutException;
+        if (_disposed) return;
+        _disposed = true;
+        _prefetchCancellation?.Cancel();
+        try { await _prefetchTask; }
+        catch (OperationCanceledException) { }
+        catch (Exception) { }
+        _prefetchCancellation?.Dispose();
+        _prefetchCancellation = null;
+        await _cache.DisposeAsync();
     }
 }
+
+internal sealed record GalleryViewerMediaLoadResult(
+    int? MediaCount,
+    GalleryViewerOriginal? Original,
+    bool IsOutOfRange,
+    string? Error);
 
 internal sealed record GalleryViewerOriginal(
     StagedMediaFile File,

@@ -1,3 +1,5 @@
+using System.Globalization;
+
 namespace PictureMobver.App.Features.Gallery;
 
 /// <summary>Human-readable byte and transfer-rate formatting shared by presenters.</summary>
@@ -14,7 +16,7 @@ internal static class DisplayFormat
             unit++;
         }
 
-        return $"{value:0.0} {units[unit]}";
+        return $"{value.ToString("0.0", CultureInfo.InvariantCulture)} {units[unit]}";
     }
 
     public static string Rate(double bytesPerSecond) =>

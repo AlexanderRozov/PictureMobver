@@ -4,7 +4,6 @@ using PictureMobver.Application.Gallery;
 using PictureMobver.Application.Results;
 using PictureMobver.Core.Abstractions;
 using PictureMobver.Core.Models;
-using PictureMobver.Infrastructure.Gallery;
 
 namespace PictureMobver.App.ViewModels;
 
@@ -15,7 +14,7 @@ namespace PictureMobver.App.ViewModels;
 /// </summary>
 public sealed class GalleryQueueViewModel : INotifyPropertyChanged
 {
-    private readonly GalleryDownloadQueue _queue;
+    private readonly IGalleryDownloadQueue _queue;
     private IReadOnlyList<GalleryDownloadQueueItem> _selectedItems = [];
     private string? _destinationDirectory;
     private GalleryDownloadOrder _queueOrder;
@@ -23,7 +22,7 @@ public sealed class GalleryQueueViewModel : INotifyPropertyChanged
     private bool _isProcessing;
     private string _status = string.Empty;
 
-    public GalleryQueueViewModel(GalleryDownloadQueue queue)
+    public GalleryQueueViewModel(IGalleryDownloadQueue queue)
     {
         _queue = queue ?? throw new ArgumentNullException(nameof(queue));
         _queueOrder = queue.QueueOrder;

@@ -20,9 +20,24 @@ This is the active implementation plan. Work is incremental and follows the six 
 - `GalleryViewerNavigator` already exists in `PictureMobver.Application` and is used by `GalleryImageViewerWindow`.
 - The navigator has a dedicated Application test project; boundary and unknown-count coverage is being expanded before moving on.
 - `GalleryImageViewerWindow` now delegates navigation and authoritative viewer state to Application ViewModels; it still owns Avalonia presentation, image decoding, save/convert and animation. Viewer media cache is supplied by DesktopComposition and disposed by the viewer.
-- `IGallerySourceProvider` inherits the required indexed `IViewerMediaProvider` contract; `IGallerySingleImageProvider` and archive completion remain separate optional capabilities.
+- `IGallerySourceProvider` inherits the required indexed `IViewerMediaProvider` contract; resumable transfer, single-image download and archive completion are unified operations advertised through `ProviderCapabilities`.
 - `DesktopComposition` owns shared gallery providers, catalog/preview pipeline, queue/journal, duplicate repository/scanner, media store and sequential downloader. MainWindow disposes the composition and its host-owned X/WebView provider on final close.
 - E-Hentai, Wallhaven, Danbooru, Gelbooru, Zerochan and Pixiv response mapping now live in pure parser classes; transport, caching and provider orchestration remain in their providers.
+
+## Follow-up UI architecture migration (2026-12-10)
+
+The original ViewModel integration described in Stage 4 was subsequently simplified to the repository-wide Feature View + Feature Controller + Feature State convention:
+
+- [x] Added App-layer `GalleryViewerController`; navigation intent and async transition sequencing are no longer exposed as Application ViewModel commands.
+- [x] Added presentation-only `GalleryViewerState`; it contains only the state rendered by the viewer and has no media I/O or navigation policy.
+- [x] Updated `GalleryImageViewerWindow` to forward button/keyboard intent to the controller and render the state projection.
+- [x] Moved the viewer controller regression tests to `PictureMobver.App.Tests`; retained the pure navigator tests in `PictureMobver.Application.Tests`.
+- [x] Removed the obsolete `GalleryViewerViewModel` and its Application tests.
+- [x] Extract media-acquisition orchestration from the window into `GalleryViewerMediaSession`: provider media-count lookup (including unknown counts), local/provider original selection, staging via the Application acquisition service, retry/fallback, acquisition error classification, disk-cache pinning and prefetch cancellation/lifecycle.
+- [x] Keep `GalleryImageViewerWindow` focused on staged-file presentation: image-header inspection, Avalonia bitmap decoding/ownership, animation, zoom, save/convert and sequential UI integration.
+- [ ] Verify manual/sequential viewer lifecycle, unknown media counts, retry/failure rollback, save/convert and prefetch after the extraction; tests were authored but intentionally not run.
+
+The media-load result is an App boundary contract because it describes the outcome of the window's media presentation pipeline; it is not a domain or provider contract.
 
 ## Ordered implementation plan
 

@@ -10,7 +10,9 @@ public sealed record ProviderCapabilities(
     bool SupportsMultipleMedia,
     bool SupportsResumableDownloads,
     bool SupportsOriginalMedia,
-    IReadOnlyList<string> SupportedFilters)
+    IReadOnlyList<string> SupportedFilters,
+    bool SupportsSingleImageDownload = false,
+    bool SupportsArchiveCompletion = false)
 {
     /// <summary>
     /// Conservative defaults for providers that have not yet declared their complete feature set.
@@ -25,5 +27,7 @@ public sealed record ProviderCapabilities(
         SupportsMultipleMedia: false,
         SupportsResumableDownloads: false,
         SupportsOriginalMedia: true,
-        SupportedFilters: Array.Empty<string>());
+        SupportedFilters: Array.Empty<string>(),
+        SupportsSingleImageDownload: false,
+        SupportsArchiveCompletion: false);
 }
