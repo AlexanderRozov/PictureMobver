@@ -23,7 +23,7 @@ Official setup: [Pinterest authentication and authorization](https://developers.
 
 ## Text search prototype
 
-Text search is intentionally disabled. Pinterest's `/search/partner/pins` endpoint has restricted/Beta access and requires a supported `country_code`. `PinterestTextSearchPrototype` contains only a validated URI builder for the future endpoint; it is not called by the provider until the app has the required Pinterest approval.
+Text search is intentionally disabled. Pinterest's `/search/partner/pins` endpoint is currently Beta and not available to all apps. It requires a supported `country_code` (`AU`, `CA`, `GB`, `IE`, `NZ`, `US`) and returns up to 50 Pins per request. `PinterestTextSearchPrototype` contains only a validated URI builder for the future endpoint; it is not called by the provider until the app has the required Pinterest approval. See [Search Pins API](https://developers.pinterest.com/docs/api/v5/search_partner_pins/).
 
 ## Example
 
