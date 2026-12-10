@@ -581,6 +581,35 @@ internal sealed partial class GalleryController
             RenderGalleryPostTags(selected.Post);
     }
 
+    private void ResetGallerySearchFilters()
+    {
+        // This is a UI/search-state reset only. It never assigns, removes or imports tags
+        // and does not access the media/tag repositories.
+        _criteria = GallerySearchCriteria.Empty;
+        _view.GalleryTagInput.Text = string.Empty;
+        _view.GalleryNegativeTagInput.Text = string.Empty;
+        _view.GallerySearchBox.Text = string.Empty;
+
+        _galleryTagSuggestionCancellation?.Cancel();
+        _galleryNegativeTagSuggestionCancellation?.Cancel();
+        _view.GalleryTagSuggestions.ItemsSource = null;
+        _view.GalleryTagSuggestions.IsVisible = false;
+        _view.GalleryNegativeTagSuggestions.ItemsSource = null;
+        _view.GalleryNegativeTagSuggestions.IsVisible = false;
+
+        RenderGallerySelectedTags();
+        ApplyGalleryFiltersToCurrentResults();
+
+        if (_view.GalleryResultsList.SelectedItem is GalleryPostPreview selected)
+            RenderGalleryPostTags(selected.Post);
+
+        _view.GalleryStatusLabel.Text = _gallerySearchInProgress
+            ? "Search filters cleared · incoming posts will be shown without tag filters"
+            : $"Search filters cleared · showing all {_galleryDiscoveredPosts.Count:N0} loaded posts";
+        // Session state is stored in the browser settings file, not the media/tag database.
+        SaveGalleryBrowserState();
+    }
+
     private void RemoveGalleryTag(string tag, bool negative = false)
     {
         _criteria = _criteria.WithoutTag(tag, negative);
