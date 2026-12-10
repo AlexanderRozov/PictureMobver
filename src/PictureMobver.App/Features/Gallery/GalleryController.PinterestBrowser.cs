@@ -142,6 +142,7 @@ internal sealed partial class GalleryController
                     payload.RootElement.TryGetProperty("type", out var type) &&
                     type.GetString() == "collector-finished")
                 {
+                    _pinterestCollectionRunning = false;
                     Dispatcher.UIThread.Post(() =>
                     {
                         _view.PinterestBrowserStartButton.IsEnabled = true;
@@ -216,9 +217,19 @@ internal sealed partial class GalleryController
             _view.PinterestBrowserStartButton.IsEnabled = false;
             _view.PinterestBrowserStopButton.IsEnabled = true;
             var interval = Math.Max(500, (int)(_view.PinterestScrollSpeedSlider.Value * 1000));
-            await _view.PinterestBrowserWebView.InvokeScript(
-                $"window.__pictureMobverPinterestInterval = {interval};\n" + PinterestCollectorScript);
-            _view.PinterestBrowserStatusLabel.Text = "Automatically collecting Pins while scrolling…";
+            try
+            {
+                await _view.PinterestBrowserWebView.InvokeScript(
+                    $"window.__pictureMobverPinterestInterval = {interval};\n" + PinterestCollectorScript);
+                _view.PinterestBrowserStatusLabel.Text = "Automatically collecting Pins while scrolling…";
+            }
+            catch (Exception ex)
+            {
+                _pinterestCollectionRunning = false;
+                _view.PinterestBrowserStartButton.IsEnabled = true;
+                _view.PinterestBrowserStopButton.IsEnabled = false;
+                _view.PinterestBrowserStatusLabel.Text = $"Could not start Pinterest collection: {ex.Message}";
+            }
         };
         _view.PinterestBrowserStopButton.Click += async (_, _) =>
         {
