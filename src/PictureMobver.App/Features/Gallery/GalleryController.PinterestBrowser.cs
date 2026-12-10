@@ -14,6 +14,7 @@ internal sealed partial class GalleryController
         (() => {
             const seen = window.__pictureMobverPinterestSeen || (window.__pictureMobverPinterestSeen = new Set());
             const captured = [];
+            const mediaRank = url => /\\/originals\\//i.test(url) ? 10000 : Number(url.match(/\\/(\\d+)x\\//i)?.[1] || 0);
             const anchors = Array.from(document.querySelectorAll('a[href*="/pin/"]'));
             for (const anchor of anchors) {
                 const href = anchor.href || '';
@@ -45,6 +46,7 @@ internal sealed partial class GalleryController
             const scan = () => {
                 const seen = window.__pictureMobverPinterestSeen || (window.__pictureMobverPinterestSeen = new Set());
                 const captured = [];
+                const mediaRank = url => /\\/originals\\//i.test(url) ? 10000 : Number(url.match(/\\/(\\d+)x\\//i)?.[1] || 0);
                 for (const anchor of document.querySelectorAll('a[href*="/pin/"]')) {
                     const match = (anchor.href || '').match(/\/pin\/(\d+)/);
                     if (!match || seen.has(match[1])) continue;
