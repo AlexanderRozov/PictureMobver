@@ -14,7 +14,12 @@ internal static class PinterestJsonParser
         if (!id.HasValue || id.Value <= 0)
             return false;
 
-        var images = GetObject(GetObject(pin, "media"), "images");
+        var media = GetObject(pin, "media");
+        var mediaType = ReadString(media, "media_type");
+        if (mediaType is not null && !mediaType.Equals("image", StringComparison.OrdinalIgnoreCase))
+            return false;
+
+        var images = GetObject(media, "images");
         if (images.ValueKind != JsonValueKind.Object)
             return false;
 
