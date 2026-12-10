@@ -604,7 +604,7 @@ internal sealed partial class GalleryController
             RenderGalleryPostTags(selected.Post);
 
         _view.GalleryStatusLabel.Text = _gallerySearchInProgress
-            ? "Search filters cleared · incoming posts will be shown without tag filters"
+            ? "Tag filters cleared · current provider query will finish; the cleared advanced query applies on the next search"
             : $"Search filters cleared · showing all {_galleryDiscoveredPosts.Count:N0} loaded posts";
         // Session state is stored in the browser settings file, not the media/tag database.
         SaveGalleryBrowserState();
