@@ -404,3 +404,13 @@ No build, tests or CI were run, as requested.
 - Kept sequential loading behavior: it still awaits the same window load boundary and validates the resulting staged media before saving.
 - No new class or navigation abstraction was introduced.
 - Build, tests and CI were not run.
+
+
+### Gallery Viewer sequential cursor and load phases — step 2
+
+- Removed the position-change callback from `GalleryViewerSequentialSession`. The session retains the authoritative traversal cursor internally and passes the exact post/media indices to the per-item processing callback; it no longer pushes a mirrored cursor into the ViewModel.
+- The window no longer exposes cursor aliases backed by the ViewModel. Manual navigation loads from the ViewModel navigator position, while sequential processing calls the same load boundary with explicit indices supplied by the sequential session.
+- Sequential media count is kept as a load-local value for the displayed title and saved-media metadata. It is published to the ViewModel only for manual navigation, where the navigator needs it to plan next/previous media actions.
+- Split loading into preparation, original acquisition, preview decoding and result publication methods. The window still owns Avalonia presentation and staged-file lifetime; the media session remains responsible for cache and original-file acquisition.
+- Sequential save verification continues to compare the loaded media against the exact post and media index supplied by the session; output naming, journal records, pause/resume and stop semantics are unchanged.
+- No build, tests or CI were run. The branch remains isolated from `main`.
