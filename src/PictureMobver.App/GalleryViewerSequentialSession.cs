@@ -1,4 +1,6 @@
+using PictureMobver.Application.Results;
 using PictureMobver.Application.Sources;
+using PictureMobver.Core.Abstractions;
 using PictureMobver.Core.Models;
 using PictureMobver.Infrastructure.Gallery;
 
@@ -17,6 +19,7 @@ internal sealed class GalleryViewerSequentialSession : IAsyncDisposable
     private readonly object _pauseSync = new();
     private TaskCompletionSource _resumeSignal = CompletedSignal();
     private Task _runTask = Task.CompletedTask;
+    private bool _hasStarted;
     private bool _isPaused;
     private bool _isStopped;
     private bool _isCompleted;
@@ -50,11 +53,12 @@ internal sealed class GalleryViewerSequentialSession : IAsyncDisposable
 
     public Task StartAsync(int startPostIndex)
     {
-        if (_runTask != Task.CompletedTask)
-            throw new InvalidOperationException("The sequential session has already been started.");
+        if (_hasStarted || _isStopped)
+            throw new InvalidOperationException("The sequential session cannot be started more than once.");
         if (startPostIndex < 0 || startPostIndex > _posts.Count)
             throw new ArgumentOutOfRangeException(nameof(startPostIndex));
 
+        _hasStarted = true;
         _postIndex = startPostIndex;
         _mediaIndex = 0;
         _runTask = RunAsync(_cancellation.Token);
@@ -122,7 +126,7 @@ internal sealed class GalleryViewerSequentialSession : IAsyncDisposable
                 {
                     var provider = _providers.GetRequired(post.SourceId);
                     mediaCount = Math.Max(1,
-                        await provider.GetViewerMediaCountOrSingleAsync(post, cancellationToken) ?? 1);
+                        await provider.GetViewerMediaCountAsync(post, cancellationToken) ?? 1);
                 }
                 catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
                 {
@@ -178,6 +182,9 @@ internal sealed class GalleryViewerSequentialSession : IAsyncDisposable
                     _mediaIndex = mediaIndex + 1;
                 }
 
+                // A pause requested while the final media item was running must also hold the post cursor.
+                await WaitUntilResumedAsync(cancellationToken);
+                cancellationToken.ThrowIfCancellationRequested();
                 AdvanceToNextPost();
             }
 

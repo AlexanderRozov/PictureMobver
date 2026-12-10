@@ -1,6 +1,8 @@
 using PictureMobver.Core.Abstractions;
 using PictureMobver.Core.Models;
 using PictureMobver.Infrastructure.Sources;
+using PictureMobver.Infrastructure.Sources.EHentai;
+using PictureMobver.Infrastructure.Sources.XProvider;
 using System.Net;
 using System.Text;
 

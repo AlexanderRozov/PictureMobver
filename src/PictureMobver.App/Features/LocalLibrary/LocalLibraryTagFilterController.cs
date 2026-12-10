@@ -98,7 +98,7 @@ internal sealed class LocalLibraryTagFilterController : IDisposable
 
     private async Task AddTagFilterAsync(string? rawTag, bool include)
     {
-        var (tagNamespace, name) = SplitLocalTag(rawTag);
+        var (tagNamespace, name) = LocalLibraryTagName.Parse(rawTag);
         if (name.Length == 0)
             return;
 

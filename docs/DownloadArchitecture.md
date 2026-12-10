@@ -6,7 +6,7 @@ The downloader currently has three orchestration paths:
 
 - **Persistent queue:** SQLite state and the shared resumable transfer service, scheduled by the queue.
 - **Download all:** a separate search/discovery session with its own persisted state and retry/status handling.
-- **Sequential viewer:** orchestration and current-item state still live in `GalleryImageViewerWindow`; the viewer now stages streamed media to a verified `.part` file, and preview decode failure no longer prevents saving that exact item.
+- **Sequential viewer:** `GalleryViewerSequentialSession` owns post/media traversal, cursor progression, pause/stop, counters and outcome journaling. `GalleryImageViewerWindow` supplies the UI-bound load/save callback; staged-file and preview behavior remain in the viewer/media session.
 
 These paths are not yet one engine. The goal is to converge them incrementally without replacing working providers or increasing the three-download concurrency limit.
 

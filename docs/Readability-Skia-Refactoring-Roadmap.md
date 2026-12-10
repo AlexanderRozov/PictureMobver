@@ -295,3 +295,101 @@ SkiaSharp remains an Infrastructure implementation detail. Never expose native S
 - Save dialogs, format selection, suggested filenames, direct `IStorageFile` writing, atomic folder writing, output-length/hash handoff and sequential outcome accounting remain in `GalleryImageViewerWindow` unchanged.
 - Added Infrastructure tests for all three output formats, SHA-256 consistency, EXIF rotation and rejection above the export working-set budget. Tests are authored but not run.
 - No build, tests or CI were run. The current limit bounds decoded native bitmap working memory; encoded `SKData` plus the returned managed byte array still add output-size-dependent memory. A future streaming encoder would be a separate change and is not part of this extraction.
+
+### Gallery viewer sequential workflow — audit and extraction, step 1
+
+- Audited the sequential workflow before extracting it. The old window loop owned post/media traversal, cursor progression, pause/stop flags, saved/failed counters, outcome-journal writes and the calls into loading/saving.
+- Lifecycle findings:
+  - The sequential loop task was not retained by the window. Shutdown awaited the active media load and save, but could finish while the outer traversal or an outcome-journal write was still running.
+  - The first provider media-count request could start before `_loadCancellation` existed, so Stop could not cancel that initial enumeration.
+  - Pause was boundary-based: a media item already being loaded/saved completed, then the cursor remained on the next item for Resume. This behavior is preserved.
+  - `SaveCurrentAsync` re-enabled the Save buttons in its `finally` block without checking sequential mode. The buttons now remain disabled until sequential processing ends or is stopped.
+- Added `GalleryViewerSequentialSession` to own traversal, current post/media cursor, pause/resume gate, stop cancellation, completion state, saved/failed counters and outcome-journal persistence. The session uses the existing provider registry and journal; no new persistence model or schema was introduced.
+- Kept Avalonia-specific work in `GalleryImageViewerWindow`. The window supplies a callback that loads and saves one media item, plus a small position callback to update the existing ViewModel and UI. The per-item result is a separate small type.
+- Stop now cancels the session token. That token is linked into the current viewer load and propagated through conversion, output stream copying/flushing and atomic folder save. A completed item's journal record is still written even if Stop is requested immediately after that item.
+- Window shutdown now stops and awaits the entire sequential session before releasing the active staged file, image resources and media cache. The session's cancellation source is disposed as part of that shutdown.
+- Tracked whether the currently displayed staged original is owned by the disk cache. This ensures a sequentially staged file is deleted on navigation or window close even after the session has naturally completed or was stopped from the main panel; cache-owned files remain untouched.
+- The main-panel Stop action now awaits the session before re-enabling viewer navigation and save controls, preventing a newly started manual navigation from overlapping the final cancellation/cleanup of the sequential item.
+- Added App tests for pausing between media items, resuming from the next item, and cancelling/awaiting a blocked initial media-count request. Tests are authored but not run.
+- No build, tests or CI were run. Existing sequential output naming, original/converted format selection, SHA-256 verification, reduced/sample status and journal schema remain unchanged.
+
+### Gallery viewer UI coordination audit — analysis only
+
+No code was changed during this audit. The current responsibility split is:
+
+- `GalleryViewerViewModel` / `GalleryViewerNavigator` own UI-independent post/media navigation, command availability and navigation result handling. Keep navigation policy in Application.
+- `GalleryViewerMediaSession` owns original acquisition, local/provider fallback, retry, disk-cache residency and prefetch. This boundary is already appropriate.
+- `GalleryViewerImagePresenter` owns conversion of staged files / animation PNG frames into Avalonia `Bitmap` instances. The window remains the bitmap owner and disposes replaced/current images.
+- `GalleryViewerAnimationPlayer` owns GIF/WebP frame decoding and playback state.
+- `GalleryImageViewerWindow` should remain the Avalonia composition/presentation coordinator: image source, zoom, title/status display, button state, picker dialogs, output destination and the wiring between the ViewModel and media/animation components. It should not become another workflow/service layer.
+
+#### Findings
+
+1. **Navigation cancellation is not propagated.** `LoadMediaForViewModelAsync` accepts the ViewModel's `CancellationToken` but calls `LoadCurrentAsync()` without passing it. The linked token source in the window therefore does not observe cancellation requested by the navigation command. Pass the token through; keep the existing external-token-to-load-CTS linking.
+2. **Loading and navigation currently communicate through mutable side channels.** The callback checks `CurrentPost` / `MediaIndex`, then the window reads and writes the ViewModel cursor through `_index`, `_currentMediaIndex` and `_currentMediaCount`. `_lastLoadOutOfRange` is another mutable side channel used to reconstruct `GalleryViewerLoadResult`. Prefer a direct load result from the window's load operation, rather than a shared boolean flag.
+3. **Error handling is split across two owners.** The window classifies provider/media errors, recognizes out-of-range errors, decides whether a verified original is still saveable when preview decoding fails, and writes detailed UI status. The ViewModel separately catches exceptions and maps results to generic status strings. The window should own media-specific recovery decisions; the ViewModel should own navigation outcomes and generic navigation state. Avoid translating the same exception/status twice.
+4. **Status has two writers.** `SetStatus` writes both the Avalonia `TextBlock` and `GalleryViewerViewModel.Status`, while the ViewModel also writes its own status during navigation. Make the ViewModel status the single observable value and let the window's property-change handler render it; keep media-specific messages authored by the window through the ViewModel's status setter.
+5. **Sequential cursor is mirrored into the ViewModel.** `GalleryViewerSequentialSession` is the authoritative traversal cursor, but its callback writes that position into the ViewModel, and the window's load path then reads the mirrored values. Treat the session as the source of truth during sequential operation and the ViewModel cursor as presentation/navigation state. Do not introduce a second navigation abstraction to solve this.
+6. **LoadCurrentCoreAsync mixes coordination and presentation.** It cancels/awaits prefetch, clears the active cache pin, replaces the load CTS, releases the previous staged file, acquires the next original, probes animation, decodes the preview, updates controls/title/status, and starts prefetch. The UI updates belong in the window; cancellation, staged-file ownership and acquisition are already partly delegated to the media session. A future cleanup should make the phases and cleanup ownership explicit without moving Avalonia objects into Application.
+7. **The active-load task is only a shutdown handle.** `_activeLoadTask` is awaited on close, but it is not a request identity/generation guard. If load entry points become concurrent, an older completion could still update the UI after a newer request. Do not add a generation mechanism speculatively; first make cancellation propagation correct and confirm whether overlapping requests remain possible.
+8. **The ViewModel's responsibilities are otherwise coherent.** It owns navigation planning, command enablement, and the mapping of `Loaded / OutOfRange / Failed` into navigation behavior. It should not gain Avalonia `Bitmap`, file picker, cache, provider or logger dependencies.
+
+#### Recommended next implementation slice
+
+- First fix cancellation propagation from `LoadMediaForViewModelAsync` into `LoadCurrentAsync`.
+- Replace `_lastLoadOutOfRange` with a direct `GalleryViewerLoadResult` return from the load boundary, preserving the existing `Loaded / OutOfRange / Failed` behavior.
+- Make ViewModel status the sole status state and have the window render it.
+- Clarify sequential cursor mirroring and load-phase ownership only after the above changes are independently reviewed.
+- Do not extract another class yet. The current window is still the correct Avalonia coordinator; the immediate debt is duplicated state and split result/status handling, not a missing generic service.
+
+No build, tests or CI were run, as requested.
+
+## Transparency preview presentation
+
+- Added `TransparencyCheckerboard` in the App UI layer. It paints a neutral dark checkerboard behind the source image; decoded pixel data and alpha values are not modified.
+- Local Browser's main preview, Gallery Browser's selected-image preview, and Gallery Browser result thumbnails now use the checkerboard as a presentation background.
+- The checkerboard is rendered independently beneath each Avalonia `Image`, so fully transparent pixels reveal the pattern and semi-transparent edges blend with it naturally.
+- The supplied sample is an 886×2048 RGBA WebP, not a PNG: 928,864 fully transparent pixels, 282,202 partially transparent pixels, and 603,462 opaque pixels. It is therefore a useful regression sample for both transparency and semi-transparency.
+- The preview surface remains clipped to its rounded container. The image retains `Stretch=Uniform` in the Local Browser and selected-image preview; thumbnails retain `UniformToFill`.
+- No decoder, color conversion, alpha premultiplication, or cache policy was changed.
+- Build, tests and CI were not run.
+
+## Local Browser alpha-transfer diagnostics
+
+- Added `Trace.WriteLine` diagnostics around `LocalLibraryController.CreateBitmap`.
+- On each selected preview, the output records source filename, dimensions, canonical BGRA8888/Premul source contract, source stride and buffer length.
+- The Skia-side byte array is scanned for fully transparent, partially transparent and opaque pixels, alpha range, and pixels violating the premultiplied-alpha invariant (a color component greater than alpha).
+- After copying into Avalonia `WriteableBitmap`, the target stride, pixel format and alpha format are logged, and alpha-category counts are measured again from the locked target memory.
+- Preview exceptions are logged with the full exception and source path.
+- Logging uses `System.Diagnostics.Trace`; the app already configures Avalonia `.LogToTrace()`, so inspect the Visual Studio Output window (Debug) or the process trace output.
+- This is diagnostic instrumentation only. No pixel format, alpha format, decoder, or rendering behavior was intentionally changed.
+- Build and tests were not run.
+
+## Bounded preview fallback for codecs without arbitrary scaling
+
+- The Local Browser diagnostic exposed `SKCodecResult.InvalidScale` for the supplied `.png` file. This occurs before Avalonia bitmap creation: the codec rejected the arbitrary output dimensions requested by `SKCodec.GetPixels`.
+- Updated `SkiaBitmapDecoder.TryDecodeBounded`: when scaled decode returns `InvalidScale`, it retries native-size decode only if source dimensions fit within the existing global 4,194,304-pixel budget.
+- The native bitmap is then orientation-corrected and resized in memory to the same requested/global preview bounds. The output remains canonical in the requested color/alpha format.
+- Sources larger than the global pixel budget are not decoded at native size as a fallback; the decoder returns the failure rather than allocating an unbounded full-resolution bitmap.
+- Added a regression test for an 886×2048 PNG requested at 2560×1600, covering a codec that rejects arbitrary scaling.
+- Build and tests were not run.
+
+## Gallery Viewer decode performance follow-up
+
+- Reduced the still-image and first-animation-frame decode width from 4096 to 3072 pixels.
+- Changed Avalonia decode interpolation from HighQuality (the default) to MediumQuality to reduce resampling CPU cost while retaining smoother output than LowQuality.
+- Added a process-wide single decode slot. Avalonia's synchronous native decode cannot be interrupted once started; rapid navigation previously allowed cancelled decode work to continue while a newer decode began. New requests now wait cancellably, preventing multiple native decoders and their temporary buffers from accumulating.
+- Added `[GalleryViewer.Decode]` trace output with elapsed decode time, resulting dimensions and estimated BGRA bitmap memory.
+- Cancellation is still checked after native decode; a bitmap produced for a stale request is disposed before it can be published.
+- This is a conservative first optimization, not a replacement of Avalonia's decoder with Skia. It preserves Avalonia's format support and avoids introducing a second pixel-buffer conversion path.
+- Build and tests were not run.
+
+## EXIF orientation transform optimization
+
+- Replaced the per-pixel `SKBitmap.GetPixel` / `SetPixel` loop in `SkiaImageOrientation.Apply` with one affine `SKMatrix` and one `SKCanvas.DrawBitmap` call.
+- The old implementation created an `SKCanvas` indirectly through every `SetPixel` call. The new implementation creates one canvas per oriented image and performs a single draw.
+- Explicit transforms cover all eight EXIF orientation values, including dimension swaps for orientations 5–8.
+- The destination remains BGRA8888 with premultiplied alpha. The source bitmap is not modified, and the returned bitmap remains caller-owned.
+- Added pixel-coordinate regression tests for all eight orientations and a semi-transparent pixel preservation test.
+- This is a CPU-side Skia raster operation; it does not introduce a GPU context or change image decoding.
+- Build and tests were not run.

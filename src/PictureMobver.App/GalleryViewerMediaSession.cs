@@ -1,5 +1,6 @@
 using PictureMobver.Application.Gallery;
 using PictureMobver.Application.Sources;
+using PictureMobver.Core.Abstractions;
 using PictureMobver.Core.Models;
 using PictureMobver.Infrastructure.Caching;
 
@@ -79,7 +80,7 @@ internal sealed class GalleryViewerMediaSession : IAsyncDisposable
             return null;
 
         var provider = _providers.GetRequired(post.SourceId);
-        var mediaCount = await provider.GetViewerMediaCountOrSingleAsync(post, cancellationToken);
+        var mediaCount = await provider.GetViewerMediaCountAsync(post, cancellationToken);
         // A known total bounds the prefetch; an unknown total means "try it".
         if (mediaCount.HasValue && mediaIndex >= Math.Max(1, mediaCount.Value))
             return null;

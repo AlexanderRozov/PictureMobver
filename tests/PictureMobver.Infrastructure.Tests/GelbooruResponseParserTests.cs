@@ -1,6 +1,6 @@
 using System.Text.Json;
 using PictureMobver.Core.Models;
-using PictureMobver.Infrastructure.Sources;
+using PictureMobver.Infrastructure.Sources.Gelboru;
 
 namespace PictureMobver.Infrastructure.Tests;
 

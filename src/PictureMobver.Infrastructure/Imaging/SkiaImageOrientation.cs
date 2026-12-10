@@ -14,35 +14,28 @@ internal static class SkiaImageOrientation
         if (source.Width <= 0 || source.Height <= 0)
             throw new ArgumentException("The source bitmap must have positive dimensions.", nameof(source));
 
+        var width = source.Width;
+        var height = source.Height;
         var swapsDimensions = origin is SKEncodedOrigin.LeftTop or
             SKEncodedOrigin.RightTop or SKEncodedOrigin.RightBottom or SKEncodedOrigin.LeftBottom;
-        var outputWidth = swapsDimensions ? source.Height : source.Width;
-        var outputHeight = swapsDimensions ? source.Width : source.Height;
+
+        var outputWidth = swapsDimensions ? height : width;
+        var outputHeight = swapsDimensions ? width : height;
+
         var result = new SKBitmap(new SKImageInfo(
             outputWidth, outputHeight, SKColorType.Bgra8888, SKAlphaType.Premul));
 
         try
         {
-            for (var y = 0; y < source.Height; y++)
-            {
-                for (var x = 0; x < source.Width; x++)
-                {
-                    var (targetX, targetY) = origin switch
-                    {
-                        SKEncodedOrigin.TopLeft => (x, y), // 1
-                        SKEncodedOrigin.TopRight => (source.Width - 1 - x, y), // 2
-                        SKEncodedOrigin.BottomRight => (source.Width - 1 - x, source.Height - 1 - y), // 3
-                        SKEncodedOrigin.BottomLeft => (x, source.Height - 1 - y), // 4
-                        SKEncodedOrigin.LeftTop => (y, x), // 5
-                        SKEncodedOrigin.RightTop => (source.Height - 1 - y, x), // 6
-                        SKEncodedOrigin.RightBottom => (source.Height - 1 - y, source.Width - 1 - x), // 7
-                        SKEncodedOrigin.LeftBottom => (y, source.Width - 1 - x), // 8
-                        _ => (x, y)
-                    };
-
-                    result.SetPixel(targetX, targetY, source.GetPixel(x, y));
-                }
-            }
+            // EXIF transforms are integer translations/reflections/rotations.
+            // Drawing the source once avoids per-pixel GetPixel/SetPixel calls
+            // and the SKCanvas allocation performed by SetPixel.
+            var matrix = CreateTransform(origin, width, height);
+            using var canvas = new SKCanvas(result);
+            canvas.Clear(SKColors.Transparent);
+            canvas.SetMatrix(matrix);
+            canvas.DrawBitmap(source, 0, 0);
+            canvas.Flush();
 
             return result;
         }
@@ -51,5 +44,55 @@ internal static class SkiaImageOrientation
             result.Dispose();
             throw;
         }
+    }
+
+    private static SKMatrix CreateTransform(SKEncodedOrigin origin, int width, int height)
+    {
+        // x' = ScaleX*x + SkewX*y + TransX
+        // y' = SkewY*x + ScaleY*y + TransY
+        return origin switch
+        {
+            SKEncodedOrigin.TopLeft => new SKMatrix(
+                1, 0, 0,
+                0, 1, 0,
+                0, 0, 1),
+
+            SKEncodedOrigin.TopRight => new SKMatrix(
+                -1, 0, width,
+                0, 1, 0,
+                0, 0, 1),
+
+            SKEncodedOrigin.BottomRight => new SKMatrix(
+                -1, 0, width,
+                0, -1, height,
+                0, 0, 1),
+
+            SKEncodedOrigin.BottomLeft => new SKMatrix(
+                1, 0, 0,
+                0, -1, height,
+                0, 0, 1),
+
+            SKEncodedOrigin.LeftTop => new SKMatrix(
+                0, 1, 0,
+                1, 0, 0,
+                0, 0, 1),
+
+            SKEncodedOrigin.RightTop => new SKMatrix(
+                0, -1, height,
+                1, 0, 0,
+                0, 0, 1),
+
+            SKEncodedOrigin.RightBottom => new SKMatrix(
+                0, -1, height,
+                -1, 0, width,
+                0, 0, 1),
+
+            SKEncodedOrigin.LeftBottom => new SKMatrix(
+                0, 1, 0,
+                -1, 0, width,
+                0, 0, 1),
+
+            _ => SKMatrix.CreateIdentity()
+        };
     }
 }

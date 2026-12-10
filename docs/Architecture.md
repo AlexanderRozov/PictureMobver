@@ -17,7 +17,7 @@ Infrastructure (filesystem, codecs, caches, HTTP providers, SQLite)
 - **Infrastructure** implements provider adapters, file stores, image codecs, persistent caches and SQLite repositories.
 - **App** contains Avalonia views and the composition root. Views call Application use cases; only the composition root wires Infrastructure implementations.
 
-The current solution has not fully reached this boundary: `GalleryDownloadQueue` is constructed and orchestrated from `MainWindow`, Sequential state is owned by `GalleryImageViewerWindow`, and Download all maintains a separate session. Treat these as migration debt and move one use case at a time. Do not perform a broad MVVM rewrite as part of a reliability fix.
+The current solution has not fully reached this boundary: `GalleryDownloadQueue` is constructed and orchestrated from `MainWindow`, and Download all maintains a separate session. Sequential traversal, pause/stop state and outcome journaling now live in the App-level `GalleryViewerSequentialSession`; `GalleryImageViewerWindow` supplies the UI-bound load/save callback and owns presentation. Treat the remaining queue and Download all boundaries as migration debt and move one use case at a time. Do not perform a broad MVVM rewrite as part of a reliability fix.
 
 ## Download pipeline boundaries
 

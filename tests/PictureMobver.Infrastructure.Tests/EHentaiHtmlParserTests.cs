@@ -1,5 +1,5 @@
 using System.Reflection;
-using PictureMobver.Infrastructure.Sources;
+using PictureMobver.Infrastructure.Sources.EHentai;
 
 namespace PictureMobver.Infrastructure.Tests;
 

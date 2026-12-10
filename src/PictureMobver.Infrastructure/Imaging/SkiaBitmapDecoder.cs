@@ -13,6 +13,7 @@ internal static class SkiaBitmapDecoder
 {
     internal const int MaximumPreviewDimension = 4096;
     internal const long MaximumPreviewPixels = 4_194_304;
+    private const long MaximumNativeDecodePixels = 16_777_216;
 
     // Linear filtering avoids nearest-neighbour artifacts during thumbnail and preview downscaling.
     public static readonly SKSamplingOptions ResizeSampling = new(SKFilterMode.Linear);
@@ -62,30 +63,110 @@ internal static class SkiaBitmapDecoder
             swapsDimensions ? maxWidth : maxHeight,
             colorType,
             alphaType);
-        var bitmap = new SKBitmap(targetInfo);
+
+        // Ask the codec for a scale it actually supports. Passing an arbitrary
+        // target size to GetPixels causes InvalidScale for codecs with discrete
+        // downsampling steps (for example, some JPEG/WebP decoders).
+        var desiredScale = Math.Min(
+            (double)targetInfo.Width / sourceInfo.Width,
+            (double)targetInfo.Height / sourceInfo.Height);
+        var supportedSize = codec.GetScaledDimensions((float)desiredScale);
+
+        if (supportedSize.Width <= 0 || supportedSize.Height <= 0)
+            throw new InvalidDataException(
+                $"The image codec returned invalid scaled dimensions{FormatSourceName(sourceName)}.");
+
+        // A codec may only offer a coarser scale than requested. If that result
+        // exceeds the preview memory budget, ask for progressively smaller
+        // supported scales instead of attempting an unbounded native decode.
+        for (var attempt = 0;
+             attempt < 8 &&
+             (long)supportedSize.Width * supportedSize.Height > MaximumPreviewPixels;
+             attempt++)
+        {
+            var smallerScale = desiredScale * Math.Pow(0.75, attempt + 1);
+            var smallerSize = codec.GetScaledDimensions((float)smallerScale);
+            if (smallerSize.Width <= 0 || smallerSize.Height <= 0 ||
+                (smallerSize.Width == supportedSize.Width && smallerSize.Height == supportedSize.Height))
+                break;
+
+            supportedSize = smallerSize;
+        }
+
+        if ((long)supportedSize.Width * supportedSize.Height > MaximumPreviewPixels)
+        {
+            // PNG and some other codecs may not provide scaled decoding. Permit
+            // a bounded native decode for moderate sources, then resize in memory.
+            // Large sources must be rejected rather than allocating an unbounded bitmap.
+            var sourcePixels = (long)sourceInfo.Width * sourceInfo.Height;
+            if (sourcePixels > MaximumNativeDecodePixels)
+            {
+                result = SKCodecResult.InvalidScale;
+                return null;
+            }
+
+            supportedSize = new SKSizeI(sourceInfo.Width, sourceInfo.Height);
+        }
+
+        var decodeInfo = new SKImageInfo(
+            supportedSize.Width, supportedSize.Height, colorType, alphaType);
+        var bitmap = new SKBitmap(decodeInfo);
         try
         {
             var pixelAddress = bitmap.GetPixels();
             if (pixelAddress == IntPtr.Zero)
                 throw new InvalidDataException("Skia could not allocate the bounded decode pixel buffer.");
 
-            result = codec.GetPixels(targetInfo, pixelAddress);
+            result = codec.GetPixels(decodeInfo, pixelAddress);
             if (result is not (SKCodecResult.Success or SKCodecResult.IncompleteInput))
             {
                 bitmap.Dispose();
                 return null;
             }
 
-            if (codec.EncodedOrigin == SKEncodedOrigin.TopLeft)
+            if (codec.EncodedOrigin != SKEncodedOrigin.TopLeft)
+            {
+                var oriented = SkiaImageOrientation.Apply(bitmap, codec.EncodedOrigin);
+                bitmap.Dispose();
+                bitmap = oriented;
+            }
+
+            var finalInfo = CreateTargetInfo(
+                bitmap.Width, bitmap.Height,
+                maxWidth, maxHeight,
+                colorType, alphaType);
+
+            if (bitmap.Width == finalInfo.Width && bitmap.Height == finalInfo.Height)
                 return bitmap;
 
-            var oriented = SkiaImageOrientation.Apply(bitmap, codec.EncodedOrigin);
+            var resized = ResizeBitmap(bitmap, finalInfo);
             bitmap.Dispose();
-            return oriented;
+            return resized;
         }
         catch
         {
             bitmap.Dispose();
+            throw;
+        }
+    }
+
+    private static SKBitmap ResizeBitmap(SKBitmap source, SKImageInfo targetInfo)
+    {
+        var resized = new SKBitmap(targetInfo);
+        try
+        {
+            using var canvas = new SKCanvas(resized);
+            canvas.Clear(SKColors.Transparent);
+            canvas.DrawBitmap(
+                source,
+                new SKRect(0, 0, targetInfo.Width, targetInfo.Height),
+                ResizeSampling);
+            canvas.Flush();
+            return resized;
+        }
+        catch
+        {
+            resized.Dispose();
             throw;
         }
     }

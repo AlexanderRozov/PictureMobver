@@ -17,6 +17,7 @@ using PictureMobver.Core.Media;
 using PictureMobver.Core.Tags;
 using PictureMobver.Infrastructure.Duplicates;
 using System.Collections.ObjectModel;
+using System.Diagnostics;
 using System.Runtime.InteropServices;
 
 namespace PictureMobver.App.Features.LocalLibrary;
@@ -708,7 +709,7 @@ internal sealed class LocalLibraryController : IDisposable
             var preview = await _previewProvider.LoadAsync(asset, 2560, 1600, token);
             if (token.IsCancellationRequested)
                 return;
-            var bitmap = CreateBitmap(preview);
+            var bitmap = CreateBitmap(preview, item.FileName);
             _bitmap?.Dispose();
             _bitmap = bitmap;
             _view.PreviewImage.Source = bitmap;
@@ -720,7 +721,13 @@ internal sealed class LocalLibraryController : IDisposable
         }
         catch (Exception ex)
         {
+            // A synchronous Skia decode can fail after navigation has already cancelled
+            // this request. A stale request must not clear the newer selection's preview.
+            if (token.IsCancellationRequested)
+                return;
+
             ClearPreview();
+            Trace.WriteLine($"[LocalBrowser.Preview] FAILED file={item.FullPath}: {ex}");
             _view.StatusLabel.Text = $"Preview failed: {ex.Message}";
         }
         UpdateControls();
@@ -774,24 +781,91 @@ internal sealed class LocalLibraryController : IDisposable
             GetContentType(Path.GetExtension(item.FullPath)), item.SizeBytes, item.LastModifiedUtc,
             LocalPath: item.FullPath);
 
-    private static WriteableBitmap CreateBitmap(ImagePreview preview)
+    private static WriteableBitmap CreateBitmap(ImagePreview preview, string sourceName)
     {
+        long transparent = 0, translucent = 0, opaque = 0, invalidPremul = 0;
+        byte minAlpha = 255, maxAlpha = 0;
+
+        for (var y = 0; y < preview.Height; y++)
+        {
+            var row = checked(y * preview.RowBytes);
+            for (var x = 0; x < preview.Width; x++)
+            {
+                var offset = row + x * 4;
+                var b = preview.Pixels[offset];
+                var g = preview.Pixels[offset + 1];
+                var r = preview.Pixels[offset + 2];
+                var a = preview.Pixels[offset + 3];
+
+                if (a == 0) transparent++;
+                else if (a == 255) opaque++;
+                else translucent++;
+
+                minAlpha = Math.Min(minAlpha, a);
+                maxAlpha = Math.Max(maxAlpha, a);
+                if (b > a || g > a || r > a) invalidPremul++;
+            }
+        }
+
+        Trace.WriteLine(
+            $"[LocalBrowser.Preview] SKIA_BUFFER file='{sourceName}' size={preview.Width}x{preview.Height} " +
+            $"format=BGRA8888 alpha=Premul rowBytes={preview.RowBytes} length={preview.Pixels.Length}; " +
+            $"alpha0={transparent} alpha1-254={translucent} alpha255={opaque} " +
+            $"alphaRange={minAlpha}..{maxAlpha} premulViolations={invalidPremul}");
+
         var bitmap = new WriteableBitmap(
             new PixelSize(preview.Width, preview.Height),
             new Vector(96, 96),
             PixelFormat.Bgra8888,
             AlphaFormat.Premul);
-        using var target = bitmap.Lock();
-        var copyLength = preview.Width * 4;
-        for (var y = 0; y < preview.Height; y++)
+        try
         {
-            Marshal.Copy(
-                preview.Pixels,
-                y * preview.RowBytes,
-                IntPtr.Add(target.Address, y * target.RowBytes),
-                copyLength);
+            using var target = bitmap.Lock();
+            var copyLength = checked(preview.Width * 4);
+            for (var y = 0; y < preview.Height; y++)
+            {
+                Marshal.Copy(
+                    preview.Pixels,
+                    checked(y * preview.RowBytes),
+                    IntPtr.Add(target.Address, checked(y * target.RowBytes)),
+                    copyLength);
+            }
+
+            var copied = new byte[checked(target.RowBytes * preview.Height)];
+            for (var y = 0; y < preview.Height; y++)
+            {
+                Marshal.Copy(
+                    IntPtr.Add(target.Address, checked(y * target.RowBytes)),
+                    copied,
+                    checked(y * target.RowBytes),
+                    target.RowBytes);
+            }
+
+            long copiedTransparent = 0, copiedTranslucent = 0, copiedOpaque = 0;
+            for (var y = 0; y < preview.Height; y++)
+            {
+                var row = y * target.RowBytes;
+                for (var x = 0; x < preview.Width; x++)
+                {
+                    var alpha = copied[row + x * 4 + 3];
+                    if (alpha == 0) copiedTransparent++;
+                    else if (alpha == 255) copiedOpaque++;
+                    else copiedTranslucent++;
+                }
+            }
+
+            Trace.WriteLine(
+                $"[LocalBrowser.Preview] AVALONIA_BITMAP file='{sourceName}' size={preview.Width}x{preview.Height} " +
+                $"format=Bgra8888 alpha=Premul (constructor args) rowBytes={target.RowBytes}; " +
+                $"alpha0={copiedTransparent} alpha1-254={copiedTranslucent} alpha255={copiedOpaque}");
+
+            return bitmap;
         }
-        return bitmap;
+        catch
+        {
+            bitmap.Dispose();
+            throw;
+        }
     }
 
     private static string GetContentType(string extension) => extension.ToLowerInvariant() switch
@@ -805,6 +879,9 @@ internal sealed class LocalLibraryController : IDisposable
 
     private void ClearPreview()
     {
+        // Also invalidate an in-flight load when the list becomes empty (for example,
+        // after applying a filter). Otherwise it can repopulate a cleared preview.
+        _previewCancellation?.Cancel();
         _tags.ClearSelection();
         _view.PreviewImage.Source = null;
         _bitmap?.Dispose();
