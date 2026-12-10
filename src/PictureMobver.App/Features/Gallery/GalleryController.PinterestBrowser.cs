@@ -8,6 +8,7 @@ namespace PictureMobver.App.Features.Gallery;
 internal sealed partial class GalleryController
 {
     private readonly SemaphoreSlim _pinterestBatchGate = new(1, 1);
+    private bool _pinterestCollectionRunning;
 
     private const string PinterestCaptureScript = """
         (() => {
@@ -62,14 +63,23 @@ internal sealed partial class GalleryController
                         title: anchor.querySelector('[title]')?.getAttribute('title') || '',
                         description: images[0]?.alt || '', mediaUrls });
                 }
-                if (captured.length && window.chrome?.webview?.postMessage)
+                if (captured.length && window.chrome?.webview?.postMessage) {
                     window.chrome.webview.postMessage(JSON.stringify(captured));
+                    return captured.length;
+                }
+                return 0;
             };
             let idleAtBottom = 0;
+            let waitingForHost = false;
+            let stopped = false;
             const interval = Math.max(500, Math.min(5000, Number(window.__pictureMobverPinterestInterval) || 1500));
             let timer = null;
             const step = () => {
-                scan();
+                if (stopped || waitingForHost) return;
+                if (scan() > 0) {
+                    waitingForHost = true;
+                    return;
+                }
                 const atBottom = window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 8;
                 idleAtBottom = atBottom ? idleAtBottom + 1 : 0;
                 if (idleAtBottom >= 8) {
@@ -81,12 +91,21 @@ internal sealed partial class GalleryController
                 timer = setTimeout(step, interval);
             };
             window.__pictureMobverPinterestStop = () => {
+                stopped = true;
                 if (timer) clearTimeout(timer);
                 timer = null;
             };
+            window.__pictureMobverPinterestContinue = () => {
+                if (stopped || !waitingForHost) return;
+                waitingForHost = false;
+                step();
+            };
             window.__pictureMobverPinterestStart = value => {
+                window.__pictureMobverPinterestStop?.();
                 window.__pictureMobverPinterestInterval = value;
                 idleAtBottom = 0;
+                waitingForHost = false;
+                stopped = false;
                 step();
             };
             window.__pictureMobverPinterestStart(window.__pictureMobverPinterestInterval || 1500);
@@ -134,6 +153,8 @@ internal sealed partial class GalleryController
 
                 var added = _pinterestWebViewProvider.PublishCapturedPins(args.Body);
                 await QueuePendingPinterestMediaAsync();
+                if (_pinterestCollectionRunning)
+                    await _view.PinterestBrowserWebView.InvokeScript("window.__pictureMobverPinterestContinue?.();");
                 Dispatcher.UIThread.Post(() =>
                 {
                     RefreshPinterestCaptureStats();
@@ -144,6 +165,7 @@ internal sealed partial class GalleryController
             }
             catch (Exception ex)
             {
+                _pinterestCollectionRunning = false;
                 Dispatcher.UIThread.Post(() =>
                 {
                     _view.PinterestBrowserStartButton.IsEnabled = true;
@@ -185,6 +207,12 @@ internal sealed partial class GalleryController
                 _view.PinterestBrowserStatusLabel.Text = "Open Pinterest first.";
                 return;
             }
+            if (string.IsNullOrWhiteSpace(_galleryDestination))
+            {
+                _view.PinterestBrowserStatusLabel.Text = "Choose a download folder before starting automatic collection.";
+                return;
+            }
+            _pinterestCollectionRunning = true;
             _view.PinterestBrowserStartButton.IsEnabled = false;
             _view.PinterestBrowserStopButton.IsEnabled = true;
             var interval = Math.Max(500, (int)(_view.PinterestScrollSpeedSlider.Value * 1000));
@@ -194,6 +222,7 @@ internal sealed partial class GalleryController
         };
         _view.PinterestBrowserStopButton.Click += async (_, _) =>
         {
+            _pinterestCollectionRunning = false;
             await _view.PinterestBrowserWebView.InvokeScript("window.__pictureMobverPinterestStop?.();");
             _view.PinterestBrowserStartButton.IsEnabled = true;
             _view.PinterestBrowserStopButton.IsEnabled = false;
