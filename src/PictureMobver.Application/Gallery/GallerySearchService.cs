@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using PictureMobver.Core.Abstractions;
 using PictureMobver.Core.Models;
 
@@ -13,6 +14,7 @@ public sealed class GallerySearchService
 {
     private const int GelbooruSearchWindowLimit = 8_400; // 42 HTML posts × 200 pages
     private const int MaxGelbooruCursorWindows = 100;
+    private const int MaxConcurrentProviderSearches = 3;
 
     private readonly SearchGalleryPageUseCase _searchPage;
 
@@ -32,20 +34,37 @@ public sealed class GallerySearchService
         callbacks ??= new GallerySearchCallbacks();
 
         var query = criteria.BuildQuery();
-        var results = new List<GallerySourceSearchResult>(providers.Count);
-        var livePostKeys = new HashSet<(string SourceId, long Id)>();
+        var results = new GallerySourceSearchResult[providers.Count];
+        var livePostKeys = new ConcurrentDictionary<(string SourceId, long Id), byte>();
 
-        foreach (var provider in providers)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            var result = options.NavigateOnly
-                ? await SearchSinglePageAsync(provider, criteria, query, options, cancellationToken)
-                : await SearchProviderAsync(
-                    provider, criteria, query, options, callbacks, livePostKeys, cancellationToken);
-            results.Add(result);
-        }
+        // Search independent providers concurrently. A slow or unreachable first source
+        // must not prevent the remaining selected galleries from producing visible posts.
+        // Keep the fan-out bounded because each provider may also request several pages.
+        using var providerConcurrency = new SemaphoreSlim(
+            Math.Max(1, Math.Min(MaxConcurrentProviderSearches, providers.Count)));
+        var providerTasks = providers
+            .Select((provider, index) => SearchOneProviderAsync(provider, index))
+            .ToArray();
 
+        await Task.WhenAll(providerTasks);
         return new GallerySearchOutcome(results, options.NormalizedPage, query);
+
+        async Task SearchOneProviderAsync(IGallerySourceProvider provider, int index)
+        {
+            await providerConcurrency.WaitAsync(cancellationToken);
+            try
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                results[index] = options.NavigateOnly
+                    ? await SearchSinglePageAsync(provider, criteria, query, options, cancellationToken)
+                    : await SearchProviderAsync(
+                        provider, criteria, query, options, callbacks, livePostKeys, cancellationToken);
+            }
+            finally
+            {
+                providerConcurrency.Release();
+            }
+        }
     }
 
     private async Task<GallerySourceSearchResult> SearchSinglePageAsync(
@@ -97,7 +116,7 @@ public sealed class GallerySearchService
         string query,
         GallerySearchOptions options,
         GallerySearchCallbacks callbacks,
-        HashSet<(string SourceId, long Id)> livePostKeys,
+        ConcurrentDictionary<(string SourceId, long Id), byte> livePostKeys,
         CancellationToken cancellationToken)
     {
         // Gelbooru limits a single search window on some deployments even when the site
@@ -132,9 +151,13 @@ public sealed class GallerySearchService
                 ? Math.Min(options.NormalizedSafetyPageLimit, options.PageLimit.Value)
                 : options.NormalizedSafetyPageLimit;
 
-            // E-Hentai pagination is cursor-based: page N depends on the next link returned
-            // by page N-1. Never schedule its pages concurrently.
-            var pageConcurrency = provider.SourceId.Equals("e-hentai", StringComparison.OrdinalIgnoreCase)
+            // E-Hentai pagination is cursor-based. Danbooru also serializes searches
+            // internally and builds later pages from a shared sequential cache; queuing
+            // several page requests only makes their timeout include semaphore wait time.
+            var requiresSequentialPages =
+                provider.SourceId.Equals("e-hentai", StringComparison.OrdinalIgnoreCase) ||
+                provider.SourceId.Equals("danbooru", StringComparison.OrdinalIgnoreCase);
+            var pageConcurrency = requiresSequentialPages
                 ? 1
                 : options.NormalizedPageConcurrency;
 
@@ -156,7 +179,7 @@ public sealed class GallerySearchService
                     pageNumbers[^1],
                     allProviderPosts.Count));
 
-                var pageBatch = await Task.WhenAll(pageNumbers.Select(async pageNumber =>
+                var pendingPages = pageNumbers.Select(async pageNumber =>
                 {
                     try
                     {
@@ -164,7 +187,7 @@ public sealed class GallerySearchService
                             provider.SourceId,
                             new GallerySearchRequest(activeQuery, pageNumber, options.NormalizedPageSize),
                             cancellationToken);
-                        return (Page: page, Error: (Exception?)null);
+                        return (PageNumber: pageNumber, Page: page, Error: (Exception?)null);
                     }
                     catch (OperationCanceledException)
                     {
@@ -172,70 +195,106 @@ public sealed class GallerySearchService
                     }
                     catch (Exception exception)
                     {
-                        return (Page: (GallerySearchPage?)null, Error: exception);
+                        return (PageNumber: pageNumber, Page: (GallerySearchPage?)null, Error: exception);
                     }
-                }));
+                }).ToList();
+
+                // Surface each response immediately. Keep merging in page order so result
+                // order, early-stop rules and cursor pagination remain deterministic even
+                // when a later page responds before an earlier one.
+                var completedPages = new SortedDictionary<int, (int PageNumber, GallerySearchPage? Page, Exception? Error)>();
+                var nextPageToMerge = pageNumbers[0];
+                var completedRequests = 0;
+
+                while (pendingPages.Count > 0)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    var completedTask = await Task.WhenAny(pendingPages);
+                    pendingPages.Remove(completedTask);
+                    var batchItem = await completedTask;
+                    completedRequests++;
+
+                    callbacks.OnPageCompleted?.Invoke(new GallerySearchPageProgress(
+                        provider.SourceId,
+                        provider.DisplayName,
+                        batchItem.PageNumber,
+                        pageNumbers[0],
+                        pageNumbers[^1],
+                        completedRequests,
+                        pageNumbers.Length,
+                        batchItem.Page?.Posts.Count ?? 0,
+                        batchItem.Page?.TotalCount,
+                        batchItem.Page?.IsTotalCountExact ?? false,
+                        batchItem.Page?.TotalPages,
+                        batchItem.Page?.HasMore ?? false,
+                        batchItem.Error?.Message));
+
+                    completedPages.Add(batchItem.PageNumber, batchItem);
+
+                    while (!stopLoading && completedPages.Remove(nextPageToMerge, out var readyPage))
+                    {
+                        if (readyPage.Error is { } pageError)
+                        {
+                            earlyTerminationReason =
+                                $"page {readyPage.PageNumber} failed: {pageError.Message}";
+                            stopLoading = true;
+                            break;
+                        }
+
+                        var page = readyPage.Page!;
+                        summaryMetadataPage ??= page;
+                        windowFirstPage ??= page;
+                        lastPage = page;
+
+                        if (callbacks.OnPageMerged is { } onPageMerged)
+                            await onPageMerged(page, allProviderPosts.Count, cancellationToken);
+
+                        foreach (var post in page.Posts)
+                        {
+                            if (!seenPostIds.Add(post.Id))
+                                continue;
+
+                            chunkPosts.Add(post);
+                            allProviderPosts.Add(post);
+
+                            // Keep the entire discovered set available to the UI. Include/exclude
+                            // filters are mutable while a search is running, so applying them here
+                            // would permanently discard posts that the user may want to reveal later.
+                            if (livePostKeys.TryAdd((post.SourceId, post.Id), 0) &&
+                                callbacks.OnPostDiscovered is { } onPostDiscovered)
+                            {
+                                await onPostDiscovered(post, page.Page, cancellationToken);
+                            }
+                        }
+
+                        var providerStillHasPages = page.TotalPages.HasValue && page.Page < page.TotalPages.Value;
+                        if (page.Posts.Count == 0)
+                        {
+                            if (providerStillHasPages)
+                                earlyTerminationReason =
+                                    $"page {page.Page} was empty although the source reports {page.TotalPages:N0} pages";
+                            stopLoading = true;
+                            break;
+                        }
+
+                        if (!page.HasMore && !providerStillHasPages)
+                        {
+                            stopLoading = true;
+                            break;
+                        }
+
+                        if (page.TotalPages.HasValue && page.Page >= page.TotalPages.Value)
+                        {
+                            stopLoading = true;
+                            break;
+                        }
+
+                        nextPageToMerge++;
+                    }
+                }
 
                 await WaitWhilePausedAsync(callbacks, cancellationToken);
                 cancellationToken.ThrowIfCancellationRequested();
-
-                for (var pageIndex = 0; pageIndex < pageBatch.Length; pageIndex++)
-                {
-                    var batchItem = pageBatch[pageIndex];
-                    if (batchItem.Error is { } pageError)
-                    {
-                        earlyTerminationReason =
-                            $"page {pageNumbers[pageIndex]} failed: {pageError.Message}";
-                        stopLoading = true;
-                        break;
-                    }
-
-                    var page = batchItem.Page!;
-                    summaryMetadataPage ??= page;
-                    windowFirstPage ??= page;
-                    lastPage = page;
-
-                    if (callbacks.OnPageMerged is { } onPageMerged)
-                        await onPageMerged(page, allProviderPosts.Count, cancellationToken);
-
-                    foreach (var post in page.Posts)
-                    {
-                        if (!seenPostIds.Add(post.Id))
-                            continue;
-
-                        chunkPosts.Add(post);
-                        allProviderPosts.Add(post);
-
-                        if (!GalleryPostTagFilter.IsExcludedByTags(post, criteria.ExcludedTags) &&
-                            livePostKeys.Add((post.SourceId, post.Id)))
-                        {
-                            if (callbacks.OnPostDiscovered is { } onPostDiscovered)
-                                await onPostDiscovered(post, page.Page, cancellationToken);
-                        }
-                    }
-
-                    var providerStillHasPages = page.TotalPages.HasValue && page.Page < page.TotalPages.Value;
-                    if (page.Posts.Count == 0)
-                    {
-                        if (providerStillHasPages)
-                            earlyTerminationReason =
-                                $"page {page.Page} was empty although the source reports {page.TotalPages:N0} pages";
-                        stopLoading = true;
-                        break;
-                    }
-
-                    if (!page.HasMore && !providerStillHasPages)
-                    {
-                        stopLoading = true;
-                        break;
-                    }
-
-                    if (page.TotalPages.HasValue && page.Page >= page.TotalPages.Value)
-                    {
-                        stopLoading = true;
-                        break;
-                    }
-                }
 
                 if (options.PageLimit is > 0 &&
                     firstPageNumber + pageNumbers.Length > options.PageLimit.Value)
