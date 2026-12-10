@@ -7,7 +7,6 @@ namespace PictureMobver.App.Features.Gallery;
 
 internal sealed partial class GalleryController
 {
-    private bool _pinterestCollectionRunning;
     private readonly SemaphoreSlim _pinterestBatchGate = new(1, 1);
 
     private const string PinterestCaptureScript = """
@@ -124,7 +123,6 @@ internal sealed partial class GalleryController
                     payload.RootElement.TryGetProperty("type", out var type) &&
                     type.GetString() == "collector-finished")
                 {
-                    _pinterestCollectionRunning = false;
                     Dispatcher.UIThread.Post(() =>
                     {
                         _view.PinterestBrowserStartButton.IsEnabled = true;
@@ -146,7 +144,6 @@ internal sealed partial class GalleryController
             }
             catch (Exception ex)
             {
-                _pinterestCollectionRunning = false;
                 Dispatcher.UIThread.Post(() =>
                 {
                     _view.PinterestBrowserStartButton.IsEnabled = true;
@@ -188,7 +185,6 @@ internal sealed partial class GalleryController
                 _view.PinterestBrowserStatusLabel.Text = "Open Pinterest first.";
                 return;
             }
-            _pinterestCollectionRunning = true;
             _view.PinterestBrowserStartButton.IsEnabled = false;
             _view.PinterestBrowserStopButton.IsEnabled = true;
             var interval = Math.Max(500, (int)(_view.PinterestScrollSpeedSlider.Value * 1000));
@@ -198,7 +194,6 @@ internal sealed partial class GalleryController
         };
         _view.PinterestBrowserStopButton.Click += async (_, _) =>
         {
-            _pinterestCollectionRunning = false;
             await _view.PinterestBrowserWebView.InvokeScript("window.__pictureMobverPinterestStop?.();");
             _view.PinterestBrowserStartButton.IsEnabled = true;
             _view.PinterestBrowserStopButton.IsEnabled = false;
