@@ -278,7 +278,9 @@ internal sealed partial class GalleryController : IDisposable
         _view.GalleryDestinationButton.Click += async (_, _) =>
         {
             await ChooseGalleryDestinationAsync();
+            _view.PinterestBrowserDestinationLabel.Text = _galleryDestination ?? "No download folder selected";
             await QueuePendingXMediaAsync();
+            await QueuePendingPinterestMediaAsync();
         };
         _view.SettingsButton.Click += async (_, _) => await ShowGallerySettingsAsync();
         _view.SettingsButton2.Click += async (_, _) => await ShowGallerySettingsAsync();
