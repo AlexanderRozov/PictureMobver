@@ -25,6 +25,7 @@ internal sealed record GalleryView(
     WrapPanel GalleryNegativeSelectedTags,
     TextBox GallerySearchBox,
     Button GallerySearchButton,
+    Button GalleryResetFiltersButton,
     TextBlock GalleryMetadataLabel,
     StackPanel GallerySourceStatsPanel,
     Slider GalleryPageSizeSlider,
