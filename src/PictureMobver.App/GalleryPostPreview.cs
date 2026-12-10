@@ -17,7 +17,6 @@ public sealed class GalleryPostPreview : INotifyPropertyChanged, IDisposable
     private GalleryDownloadState _downloadState;
     private int _lane;
     private string? _downloadMessage;
-    private IReadOnlyList<string> _localTags = [];
 
     private static readonly IBrush NormalBorder = new SolidColorBrush(Color.Parse("#303640"));
     private static readonly IBrush DoneBorder = new SolidColorBrush(Color.Parse("#3FB950"));
@@ -41,11 +40,6 @@ public sealed class GalleryPostPreview : INotifyPropertyChanged, IDisposable
         : Post.SourceText.Length > 140
             ? Post.SourceText[..140] + "…"
             : Post.SourceText;
-
-    /// <summary>Local, user-managed tags loaded from the Media Library.</summary>
-    public IReadOnlyList<string> LocalTags => _localTags;
-    public bool HasLocalTags => _localTags.Count > 0;
-    public string LocalTagText => _localTags.Count == 0 ? string.Empty : $"local: {string.Join(", ", _localTags)}";
 
     public Bitmap? Thumbnail
     {
@@ -100,22 +94,6 @@ public sealed class GalleryPostPreview : INotifyPropertyChanged, IDisposable
         OnPropertyChanged(nameof(LocalFileIsSample));
         OnPropertyChanged(nameof(HasLocalFile));
         OnPropertyChanged(nameof(LocalFileLabel));
-    }
-
-    public void SetLocalTags(IEnumerable<string> tags)
-    {
-        ArgumentNullException.ThrowIfNull(tags);
-        var normalized = tags
-            .Where(tag => !string.IsNullOrWhiteSpace(tag))
-            .Select(tag => tag.Trim())
-            .Distinct(StringComparer.OrdinalIgnoreCase)
-            .ToArray();
-        if (_localTags.SequenceEqual(normalized, StringComparer.OrdinalIgnoreCase))
-            return;
-        _localTags = normalized;
-        OnPropertyChanged(nameof(LocalTags));
-        OnPropertyChanged(nameof(HasLocalTags));
-        OnPropertyChanged(nameof(LocalTagText));
     }
 
     /// <summary>Sets the tile state: lane colour while downloading, green done, orange sample-only, red failed.</summary>

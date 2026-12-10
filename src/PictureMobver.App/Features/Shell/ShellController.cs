@@ -28,12 +28,10 @@ internal sealed class ShellController : IDisposable
     public void Attach(Window window)
     {
         ArgumentNullException.ThrowIfNull(window);
-        var settings = _themeSettingsStore.Load();
-        AppThemeManager.Apply(settings);
+        AppThemeManager.Apply(_themeSettingsStore.Load());
         _view.UiScaleLocalSlider.ValueChanged += (_, args) => ApplyUiScale(args.NewValue);
         _view.UiScaleGallerySlider.ValueChanged += (_, args) => ApplyUiScale(args.NewValue);
         _view.UiScaleDownloadsSlider.ValueChanged += (_, args) => ApplyUiScale(args.NewValue);
-        _view.UiScaleLocalSlider.Value = Math.Clamp(settings.UiScale, 0.8, 1.2);
         window.KeyDown += HandleWindowKeyDown;
     }
 

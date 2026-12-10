@@ -56,8 +56,7 @@ public sealed class AppThemeSettingsStore
             "violet" => "Violet",
             "teal" => "Teal",
             _ => "Blue"
-        },
-        UiScale = double.IsFinite(settings.UiScale) ? Math.Clamp(settings.UiScale, 0.8, 1.2) : 1.0
+        }
     };
 }
 

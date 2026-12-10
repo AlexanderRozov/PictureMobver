@@ -404,8 +404,7 @@ internal sealed partial class GalleryController
                     return await Task.Run(() =>
                     {
                         using var localStream = File.OpenRead(localPath);
-                        using var tile = SkiaGalleryThumbnailRenderer.DecodeGalleryTileBitmap(localStream, tileSize: 256);
-                        return SkiaPreviewBitmapFactory.Create(tile);
+                        return SkiaPreviewBitmapFactory.Create(SkiaGalleryThumbnailRenderer.DecodeGalleryTile(localStream));
                     }, token);
                 }
                 catch (OperationCanceledException)
@@ -477,12 +476,6 @@ internal sealed partial class GalleryController
 
         using var bitmapStream = new MemoryStream(imageBytes, writable: false);
         return await Task.Run(() =>
-            DecodeAndCreateThumbnailBitmap(bitmapStream), token);
-    }
-
-    private static Bitmap DecodeAndCreateThumbnailBitmap(Stream stream)
-    {
-        using var tile = SkiaGalleryThumbnailRenderer.DecodeGalleryTileBitmap(stream, tileSize: 256);
-        return SkiaPreviewBitmapFactory.Create(tile);
+            SkiaPreviewBitmapFactory.Create(SkiaGalleryThumbnailRenderer.DecodeGalleryTile(bitmapStream)), token);
     }
 }

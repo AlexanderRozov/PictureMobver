@@ -38,22 +38,6 @@ public sealed class SkiaImagePreviewProviderTests
         Assert.Equal(preview.Width * 4, preview.RowBytes);
     }
 
-
-    [Fact]
-    public void DecodesGalleryTileDirectlyToNativeBgraPremultipliedBitmap()
-    {
-        var bytes = CreatePng(SKAlphaType.Unpremul, SKColors.Transparent, new SKColor(80, 120, 200, 180));
-        using var stream = new MemoryStream(bytes, writable: false);
-
-        using var tile = SkiaGalleryThumbnailRenderer.DecodeGalleryTileBitmap(stream, tileSize: 192);
-
-        Assert.Equal(192, tile.Width);
-        Assert.Equal(192, tile.Height);
-        Assert.Equal(SKColorType.Bgra8888, tile.Info.ColorType);
-        Assert.Equal(SKAlphaType.Premul, tile.Info.AlphaType);
-        Assert.True(tile.RowBytes >= tile.Width * 4);
-    }
-
     private static ImageAsset CreateAsset(string name) =>
         new(name, "test", name, "image/png", null, null);
 

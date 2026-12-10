@@ -787,34 +787,25 @@ public sealed class GalleryImageViewerWindow : Window
         try
         {
             byte[]? convertedBytes = null;
-            string? convertedHash = null;
             if (format != "Original")
             {
-                // Skia decoding/encoding and hashing can take noticeable time for large
-                // originals. Keep all of it off the Avalonia UI thread.
-                var converted = await Task.Run(() =>
+                using var bitmap = SKBitmap.Decode(loadedMedia.StagedFilePath)
+                    ?? throw new InvalidDataException("The loaded image cannot be decoded for conversion.");
+                using var image = SKImage.FromBitmap(bitmap);
+                var encodedFormat = format switch
                 {
-                    using var bitmap = SKBitmap.Decode(loadedMedia.StagedFilePath)
-                        ?? throw new InvalidDataException("The loaded image cannot be decoded for conversion.");
-                    using var image = SKImage.FromBitmap(bitmap);
-                    var encodedFormat = format switch
-                    {
-                        "PNG" => SKEncodedImageFormat.Png,
-                        "JPEG" => SKEncodedImageFormat.Jpeg,
-                        "WebP" => SKEncodedImageFormat.Webp,
-                        _ => throw new InvalidOperationException("Unsupported output format.")
-                    };
-                    using var data = image.Encode(encodedFormat, format == "JPEG" ? 95 : 100)
-                        ?? throw new InvalidDataException($"Could not encode image as {format}.");
-                    var bytes = data.ToArray();
-                    var hash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes));
-                    return (Bytes: bytes, Hash: hash);
-                });
-                convertedBytes = converted.Bytes;
-                convertedHash = converted.Hash;
+                    "PNG" => SKEncodedImageFormat.Png,
+                    "JPEG" => SKEncodedImageFormat.Jpeg,
+                    "WebP" => SKEncodedImageFormat.Webp,
+                    _ => throw new InvalidOperationException("Unsupported output format.")
+                };
+                using var data = image.Encode(encodedFormat, format == "JPEG" ? 95 : 100)
+                    ?? throw new InvalidDataException($"Could not encode image as {format}.");
+                convertedBytes = data.ToArray();
             }
 
-            var outputHash = format == "Original" ? loadedMedia.Sha256 : convertedHash!;
+            var outputHash = format == "Original" ? loadedMedia.Sha256 :
+                Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(convertedBytes!));
             var outputLength = format == "Original" ? loadedMedia.ByteLength : convertedBytes!.LongLength;
             if (pickedFile is not null)
             {

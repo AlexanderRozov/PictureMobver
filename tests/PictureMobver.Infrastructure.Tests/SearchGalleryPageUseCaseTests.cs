@@ -38,21 +38,6 @@ public sealed class SearchGalleryPageUseCaseTests
     }
 
     [Fact]
-    public async Task ExecuteAsync_TimesOutAnUnresponsiveProviderAndReturnsAnError()
-    {
-        var provider = new TimeoutSearchTestProvider();
-        var useCase = new SearchGalleryPageUseCase(
-            new GallerySourceProviderRegistry([provider]),
-            requestTimeout: TimeSpan.FromMilliseconds(25));
-
-        var error = await Assert.ThrowsAsync<IOException>(() =>
-            useCase.ExecuteAsync(provider.SourceId, new GallerySearchRequest("test")));
-
-        Assert.Contains("timed-out attempts", error.Message);
-        Assert.Equal(3, provider.Calls);
-    }
-
-    [Fact]
     public async Task ExecuteAsync_RejectsUnknownSource()
     {
         var useCase = new SearchGalleryPageUseCase(new GallerySourceProviderRegistry([]));

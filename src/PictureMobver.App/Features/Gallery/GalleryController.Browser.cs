@@ -19,127 +19,6 @@ namespace PictureMobver.App.Features.Gallery;
 internal sealed partial class GalleryController
 {
     private CancellationTokenSource? _gallerySearchCancellation;
-    private readonly Dictionary<string, LiveGallerySourceProgress> _liveGallerySourceProgress =
-        new(StringComparer.OrdinalIgnoreCase);
-
-    private sealed class LiveGallerySourceProgress(TextBlock details)
-    {
-        public TextBlock Details { get; } = details;
-        public int PagesReceived { get; set; }
-        public int ReturnedPosts { get; set; }
-        public int LoadedPosts { get; set; }
-        public int? TotalPages { get; set; }
-        public long? TotalCount { get; set; }
-        public bool IsTotalCountExact { get; set; }
-        public string RequestStatus { get; set; } = "Waiting for first page response";
-        public string? LastError { get; set; }
-    }
-
-    private void InitializeLiveGallerySourceProgress(IReadOnlyList<IGallerySourceProvider> providers)
-    {
-        _liveGallerySourceProgress.Clear();
-        _view.GallerySourceStatsPanel.Children.Clear();
-
-        foreach (var provider in providers)
-        {
-            var details = new TextBlock
-            {
-                Text = "Waiting for provider response · total unknown",
-                FontSize = 10,
-                Foreground = AppThemeManager.GetBrush("SecondaryTextBrush", "#AAB0BC"),
-                TextWrapping = TextWrapping.Wrap
-            };
-            var content = new StackPanel { Spacing = 3 };
-            content.Children.Add(new TextBlock
-            {
-                Text = provider.DisplayName,
-                FontSize = 11,
-                FontWeight = FontWeight.SemiBold,
-                Foreground = AppThemeManager.GetBrush("PrimaryTextBrush", "#E8EAF0")
-            });
-            content.Children.Add(details);
-            _view.GallerySourceStatsPanel.Children.Add(new Border
-            {
-                Background = AppThemeManager.GetBrush("ElevatedSurfaceBrush", "#202329"),
-                CornerRadius = new CornerRadius(4),
-                Padding = new Thickness(7, 5),
-                Child = content
-            });
-            _liveGallerySourceProgress[provider.SourceId] = new LiveGallerySourceProgress(details);
-        }
-    }
-
-    private void UpdateLiveGallerySourceProgress(GallerySearchProgress progress)
-    {
-        if (!_liveGallerySourceProgress.TryGetValue(progress.SourceId, out var state))
-            return;
-
-        state.RequestStatus = $"Requesting pages {progress.FirstPage:N0}–{progress.LastPage:N0}";
-        state.Details.Text = BuildLiveGallerySourceDetails(state);
-        _view.GalleryStatusLabel.Text =
-            $"Loading {progress.DisplayName} · pages {progress.FirstPage:N0}–{progress.LastPage:N0} · {progress.CollectedPosts:N0} posts merged";
-    }
-
-    private void UpdateLiveGalleryPageProgress(GallerySearchPageProgress progress)
-    {
-        if (!_liveGallerySourceProgress.TryGetValue(progress.SourceId, out var state))
-            return;
-
-        state.PagesReceived++;
-        state.ReturnedPosts += progress.ReturnedPostCount;
-        if (progress.TotalCount.HasValue &&
-            (!state.TotalCount.HasValue || progress.IsTotalCountExact || !state.IsTotalCountExact))
-        {
-            state.TotalCount = progress.TotalCount;
-            state.IsTotalCountExact = progress.IsTotalCountExact;
-        }
-        state.TotalPages ??= progress.TotalPages;
-        if (progress.Error is not null)
-        {
-            state.LastError = $"Page {progress.Page}: {progress.Error}";
-            state.RequestStatus = "Page request failed";
-        }
-        else
-        {
-            state.RequestStatus =
-                $"Batch responses {progress.PagesCompletedInBatch}/{progress.PagesInBatch} · last page {progress.Page}";
-            if (!progress.HasMore && progress.TotalPages is null)
-                state.TotalPages ??= progress.Page;
-        }
-
-        state.Details.Text = BuildLiveGallerySourceDetails(state);
-        var totalText = state.TotalCount.HasValue
-            ? $"{(state.IsTotalCountExact ? string.Empty : "≈")}{state.TotalCount.Value:N0} images"
-            : "total unknown";
-        var pagesText = state.TotalPages.HasValue ? $"{state.TotalPages.Value:N0} pages" : "page count unknown";
-        _view.GalleryStatusLabel.Text =
-            $"{progress.DisplayName} · pages received {state.PagesReceived:N0} · {state.LoadedPosts:N0} posts added · {totalText} · {pagesText}" +
-            (progress.Error is null ? string.Empty : $" · {state.LastError}");
-    }
-
-    private static string BuildLiveGallerySourceDetails(LiveGallerySourceProgress state)
-    {
-        var totalText = state.TotalCount.HasValue
-            ? $"{(state.IsTotalCountExact ? string.Empty : "≈")}{state.TotalCount.Value:N0} images"
-            : "total unknown";
-        var pagesText = state.TotalPages.HasValue ? $"{state.TotalPages.Value:N0} pages" : "page count unknown";
-        var errorText = state.LastError is null ? string.Empty : $" · {state.LastError}";
-        return $"{state.RequestStatus} · received pages {state.PagesReceived:N0} · " +
-               $"{state.LoadedPosts:N0} added / {state.ReturnedPosts:N0} returned · {totalText} · {pagesText}{errorText}";
-    }
-
-    private async Task EnsureLocalGalleryFileIndexForSearchAsync()
-    {
-        try
-        {
-            await EnsureLocalGalleryFileIndexAsync();
-        }
-        catch (Exception exception)
-        {
-            _view.GalleryFooterLabel.Text =
-                $"Local destination index unavailable: {exception.Message}";
-        }
-    }
 
     private async Task LoadGalleryQueueAsync()
     {
@@ -197,8 +76,7 @@ internal sealed partial class GalleryController
         _gallerySearchInProgress = true;
         UpdateGalleryLoadingPauseButton();
         SetGallerySearchUiState(isLoading: true);
-        InitializeLiveGallerySourceProgress(selectedProviders);
-        _view.GalleryStatusLabel.Text = $"Preparing search across {selectedProviders.Count} source(s)…";
+        _view.GalleryStatusLabel.Text = $"Loading all results from {selectedProviders.Count} source(s)…";
 
         _gallerySearchCancellation?.Cancel();
         _gallerySearchCancellation?.Dispose();
@@ -211,9 +89,7 @@ internal sealed partial class GalleryController
 
         try
         {
-            // Destination indexing can inspect thousands of image headers. It is useful
-            // for local-file badges, but must never delay the remote gallery search.
-            _ = EnsureLocalGalleryFileIndexForSearchAsync();
+            await EnsureLocalGalleryFileIndexAsync();
             var pageSize = (int)_view.GalleryPageSizeSlider.Value;
             var options = new GallerySearchOptions(
                 _galleryPage,
@@ -230,8 +106,9 @@ internal sealed partial class GalleryController
             {
                 WaitWhilePaused = cancellationToken =>
                     new ValueTask(_galleryLoadingPauseGate.WaitAsync(cancellationToken)),
-                OnProgress = UpdateLiveGallerySourceProgress,
-                OnPageCompleted = UpdateLiveGalleryPageProgress,
+                OnProgress = progress =>
+                    _view.GalleryStatusLabel.Text =
+                        $"Loading gallery · {progress.DisplayName} · pages {progress.FirstPage}–{progress.LastPage} · {progress.CollectedPosts:N0} posts collected…",
                 OnPageMerged = (page, _, _) =>
                 {
                     OnGalleryPageMerged(page, pageSize);
@@ -252,8 +129,6 @@ internal sealed partial class GalleryController
         catch (OperationCanceledException)
         {
             // Download all was paused/stopped, or a new search replaced this one.
-            if (!_downloadAllRunning)
-                _view.GalleryStatusLabel.Text = "Gallery search canceled.";
         }
         catch (Exception ex)
         {
@@ -276,26 +151,6 @@ internal sealed partial class GalleryController
 
     private void ResetGalleryResultsPipeline()
     {
-        // A preview request belongs to the previous result selection. Prevent it from
-        // completing after a new search and replacing the next search's selected preview.
-        _galleryPreviewCancellation?.Cancel();
-        _galleryPreviewCancellation?.Dispose();
-        _galleryPreviewCancellation = null;
-        _galleryPreviewBitmap?.Dispose();
-        _galleryPreviewBitmap = null;
-        _view.GalleryPreviewImage.Source = null;
-        _view.GalleryPreviewErrorLabel.Text = string.Empty;
-        _view.GalleryPreviewDetailsLabel.Text = string.Empty;
-        _view.GallerySelectedPostLabel.Text = "Select an image to preview";
-        _galleryLocalTagsCancellation?.Cancel();
-        _galleryLocalTagsCancellation?.Dispose();
-        _galleryLocalTagsCancellation = null;
-        _galleryLocalTagSuggestionsCancellation?.Cancel();
-        _selectedGalleryTagAssetId = null;
-        _selectedGalleryTagsPreview = null;
-        _view.GalleryLocalTagsPanel.Children.Clear();
-        SetGalleryLocalTagEditorEnabled(false);
-
         _galleryThumbnailsCancellation?.Cancel();
         _galleryThumbnailsCancellation?.Dispose();
         _galleryThumbnailsCancellation = new CancellationTokenSource();
@@ -310,12 +165,11 @@ internal sealed partial class GalleryController
         Interlocked.Exchange(ref _galleryThumbnailSettledCount, 0);
         _galleryThumbnailViewportPrioritySeen.Clear();
         _galleryThumbnailBitmapCache.Clear();
-        foreach (var oldItem in _galleryDiscoveredPosts)
+        foreach (var oldItem in _galleryPosts)
         {
             oldItem.PropertyChanged -= OnGalleryPostPreviewPropertyChanged;
             oldItem.Dispose();
         }
-        _galleryDiscoveredPosts.Clear();
         _galleryPosts.Clear();
     }
 
@@ -349,42 +203,13 @@ internal sealed partial class GalleryController
         var preview = new GalleryPostPreview(post, page);
         ApplyLocalGalleryFile(preview);
         preview.PropertyChanged += OnGalleryPostPreviewPropertyChanged;
-        _galleryDiscoveredPosts.Add(preview);
-        _ = LoadKnownLocalTagsForDiscoveredPostAsync(preview);
-
-        // The filter is read for every post, not captured when the network search starts.
-        // This lets tags added mid-search affect both already loaded and future results.
-        if (GalleryPostTagFilter.Matches(post, preview.LocalTags, _criteria.IncludedTags, _criteria.ExcludedTags))
-        {
-            _galleryPosts.Add(preview);
-            _galleryThumbnailItems.Add(preview);
-            if (_liveGallerySourceProgress.TryGetValue(post.SourceId, out var sourceProgress))
-            {
-                sourceProgress.LoadedPosts++;
-                sourceProgress.Details.Text = BuildLiveGallerySourceDetails(sourceProgress);
-            }
-
-            // OnPageMerged runs before individual posts are added. Start thumbnail work
-            // after the first visible item enters the collection.
-            if (_view.GalleryBackgroundThumbnailsCheckBox.IsChecked == true &&
-                !_galleryThumbnailsSuppressedForLargeResult &&
-                !_galleryThumbnailBatchLoading &&
-                !_galleryThumbnailRestoreLoading)
-            {
-                _ = LoadNextGalleryThumbnailBatchAsync();
-            }
-            else if (!_galleryThumbnailsSuppressedForLargeResult &&
-                     _view.GalleryBackgroundThumbnailsCheckBox.IsChecked != true)
-            {
-                _ = RestoreVisibleGalleryThumbnailWindowAsync();
-            }
-
-            if (_downloadAllDiscoveryChannel is not null)
-                await QueueDiscoveredDownloadAsync(preview, page);
-        }
-
+        _galleryPosts.Add(preview);
+        _galleryThumbnailItems.Add(preview);
         if (!_downloadAllRunning)
             _view.GalleryDownloadAllPagesButton.IsEnabled = true;
+
+        if (_downloadAllDiscoveryChannel is not null)
+            await QueueDiscoveredDownloadAsync(preview, page);
     }
 
     private void ApplyGallerySearchOutcome(
@@ -393,7 +218,6 @@ internal sealed partial class GalleryController
     {
         _galleryHasMore = outcome.HasMore;
         _view.GallerySourceStatsPanel.Children.Clear();
-        _liveGallerySourceProgress.Clear();
         foreach (var (page, index) in outcome.Sources.Select((value, index) => (value, index)))
         {
             var provider = index < selectedProviders.Count
@@ -536,8 +360,7 @@ internal sealed partial class GalleryController
     {
         _view.GallerySearchProgressBar.IsVisible = isLoading;
         _view.GallerySearchProgressBar.IsIndeterminate = isLoading;
-        _view.GallerySearchButton.IsEnabled = !_downloadAllRunning;
-        _view.GallerySearchButton.Content = isLoading ? "Apply filters" : "Search";
+        _view.GallerySearchButton.IsEnabled = !isLoading && !_downloadAllRunning;
         _view.GalleryDownloadCurrentButton.IsEnabled = !isLoading && !_downloadAllRunning;
         _view.GalleryDownloadAllButton.IsEnabled = !isLoading && !_downloadAllRunning;
         // Keep the button active during Download all's internal page transition so it can be paused.
@@ -576,7 +399,6 @@ internal sealed partial class GalleryController
             _view.GalleryTagSuggestions.IsVisible = false;
         }
         RenderGallerySelectedTags();
-        ApplyGalleryFiltersToCurrentResults();
         if (_view.GalleryResultsList.SelectedItem is GalleryPostPreview selected)
             RenderGalleryPostTags(selected.Post);
     }
@@ -585,66 +407,6 @@ internal sealed partial class GalleryController
     {
         _criteria = _criteria.WithoutTag(tag, negative);
         RenderGallerySelectedTags();
-        ApplyGalleryFiltersToCurrentResults();
-    }
-
-    private void ApplyGalleryFiltersToCurrentResults()
-    {
-        if (_galleryDiscoveredPosts.Count == 0)
-        {
-            if (_gallerySearchInProgress)
-                _view.GalleryStatusLabel.Text = "Filter updated · it will be applied as the first posts arrive";
-            return;
-        }
-
-        var previouslySelected = _view.GalleryResultsList.SelectedItem as GalleryPostPreview;
-        var visible = _galleryDiscoveredPosts
-            .Where(item => GalleryPostTagFilter.Matches(
-                item.Post, item.LocalTags, _criteria.IncludedTags, _criteria.ExcludedTags))
-            .ToArray();
-
-        _galleryPosts.Clear();
-        _galleryThumbnailItems = visible.ToList();
-        foreach (var item in visible)
-            _galleryPosts.Add(item);
-
-        // Remove decoded bitmaps for the previous visible window, then rehydrate only
-        // the newly visible result set using the same bounded thumbnail workers.
-        RestartGalleryThumbnailPipeline();
-
-        if (previouslySelected is not null && visible.Contains(previouslySelected))
-        {
-            _view.GalleryResultsList.SelectedItem = previouslySelected;
-        }
-        else if (previouslySelected is not null)
-        {
-            _view.GalleryResultsList.SelectedItem = null;
-            _view.GalleryPreviewImage.Source = null;
-            _galleryPreviewCancellation?.Cancel();
-            _galleryPreviewBitmap?.Dispose();
-            _galleryPreviewBitmap = null;
-            _view.GallerySelectedPostLabel.Text = "Select an image to preview";
-            _view.GalleryPreviewDetailsLabel.Text = string.Empty;
-            _view.GalleryPreviewTagsPanel.Children.Clear();
-            _view.GalleryLocalTagsPanel.Children.Clear();
-            _galleryLocalTagsCancellation?.Cancel();
-            _galleryLocalTagsCancellation?.Dispose();
-            _galleryLocalTagsCancellation = null;
-            _galleryLocalTagSuggestionsCancellation?.Cancel();
-            _selectedGalleryTagAssetId = null;
-            _selectedGalleryTagsPreview = null;
-            SetGalleryLocalTagEditorEnabled(false);
-        }
-
-        UpdateGalleryThumbnailCounters();
-        _view.GalleryMetadataLabel.Text =
-            $"{visible.Length:N0} visible · {_galleryDiscoveredPosts.Count:N0} received · " +
-            $"include: {(_criteria.IncludedTags.Count == 0 ? "(any)" : string.Join(", ", _criteria.IncludedTags))} · " +
-            $"exclude: {(_criteria.ExcludedTags.Count == 0 ? "(none)" : string.Join(", ", _criteria.ExcludedTags))}";
-        _view.GalleryStatusLabel.Text = _gallerySearchInProgress
-            ? $"Filters applied to {visible.Length:N0}/{_galleryDiscoveredPosts.Count:N0} received posts · incoming posts will use the same filter"
-            : $"Showing {visible.Length:N0} of {_galleryDiscoveredPosts.Count:N0} loaded posts";
-        SaveGalleryBrowserState();
     }
 
     private void SaveGalleryBrowserState()
@@ -959,7 +721,6 @@ internal sealed partial class GalleryController
         _view.GalleryPreviewDetailsLabel.Text =
             $"{post.DimensionsText} · {post.FileExtension.ToUpperInvariant()} · {post.FileSizeText}";
         RenderGalleryPostTags(post);
-        _ = LoadGalleryLocalTagsAsync(selected);
         _view.GalleryPreviewErrorLabel.Text = "Loading preview…";
         _galleryPreviewCancellation?.Cancel();
         _galleryPreviewCancellation?.Dispose();

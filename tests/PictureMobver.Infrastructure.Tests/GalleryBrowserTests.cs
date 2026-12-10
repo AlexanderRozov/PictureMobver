@@ -912,7 +912,7 @@ public sealed class GalleryBrowserTests
             await restoredQueue.EnqueueAsync([secondPost], destination);
             await restoredQueue.ProcessPendingAsync(new GalleryBrowserFakeProvider());
 
-            var secondItem = Assert.Single(restoredQueue.Items, x => x.PostId == secondPost.Id);
+            var secondItem = Assert.Single(restoredQueue.Items.Where(x => x.PostId == secondPost.Id));
             var secondPath = Path.Combine(destination, "danbooru_902.jpg");
             Assert.Equal(secondPath, secondItem.DownloadedPath);
             Assert.True(File.Exists(secondPath));

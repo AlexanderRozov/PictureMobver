@@ -27,11 +27,7 @@ public sealed class MediaAssetRegistrar
         if (string.IsNullOrWhiteSpace(path))
             throw new ArgumentException("A file path is required.", nameof(path));
 
-        // Hashing includes image decoding and perceptual-hash computation. Keep that
-        // CPU-bound work off the UI thread when a user opens the local tag editor.
-        var record = await Task.Run(
-            () => _hasher.HashAsync(path, cancellationToken),
-            cancellationToken).ConfigureAwait(false);
+        var record = await _hasher.HashAsync(path, cancellationToken).ConfigureAwait(false);
         var now = DateTimeOffset.UtcNow;
         var asset = new MediaAsset(
             Guid.NewGuid(),

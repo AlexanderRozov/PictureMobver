@@ -29,14 +29,6 @@ public interface ITagRepository
         Guid assetId,
         CancellationToken cancellationToken = default);
 
-    /// <summary>
-    /// Loads imported and local tag assignments for already-indexed media locations.
-    /// This does not register files or hash their contents.
-    /// </summary>
-    Task<IReadOnlyDictionary<string, IReadOnlyList<MediaTagAssignment>>> GetAssignmentsByLocationPathsAsync(
-        IReadOnlyCollection<string> fullPaths,
-        CancellationToken cancellationToken = default);
-
     Task AddAliasAsync(
         Guid aliasTagId,
         Guid canonicalTagId,
