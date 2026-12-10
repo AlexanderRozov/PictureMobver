@@ -130,6 +130,45 @@ public sealed class ImageFileHasherTests
         }
     }
 
+    [Theory]
+    [InlineData(SKEncodedOrigin.TopLeft, "AB", "CD", "EF")]
+    [InlineData(SKEncodedOrigin.TopRight, "BA", "DC", "FE")]
+    [InlineData(SKEncodedOrigin.BottomRight, "FE", "DC", "BA")]
+    [InlineData(SKEncodedOrigin.BottomLeft, "EF", "CD", "AB")]
+    [InlineData(SKEncodedOrigin.LeftTop, "ACE", "BDF", null)]
+    [InlineData(SKEncodedOrigin.RightTop, "ECA", "FDB", null)]
+    [InlineData(SKEncodedOrigin.RightBottom, "FDB", "ECA", null)]
+    [InlineData(SKEncodedOrigin.LeftBottom, "BDF", "ACE", null)]
+    public void ApplyOrientation_TransformsEveryPixelForAllExifValues(
+        SKEncodedOrigin origin, string firstRow, string secondRow, string? thirdRow = null)
+    {
+        var colors = new Dictionary<char, SKColor>
+        {
+            ['A'] = SKColors.Red,
+            ['B'] = SKColors.Green,
+            ['C'] = SKColors.Blue,
+            ['D'] = SKColors.Yellow,
+            ['E'] = SKColors.Magenta,
+            ['F'] = SKColors.Cyan
+        };
+        using var source = new SKBitmap(new SKImageInfo(2, 3, SKColorType.Bgra8888, SKAlphaType.Premul));
+        var rows = new[] { "AB", "CD", "EF" };
+        for (var y = 0; y < rows.Length; y++)
+            for (var x = 0; x < rows[y].Length; x++)
+                source.SetPixel(x, y, colors[rows[y][x]]);
+
+        using var oriented = ImageFileHasher.ApplyOrientation(source, origin);
+        var expectedRows = thirdRow is null
+            ? new[] { firstRow, secondRow }
+            : new[] { firstRow, secondRow, thirdRow };
+
+        Assert.Equal(expectedRows[0].Length, oriented.Width);
+        Assert.Equal(expectedRows.Length, oriented.Height);
+        for (var y = 0; y < expectedRows.Length; y++)
+            for (var x = 0; x < expectedRows[y].Length; x++)
+                Assert.Equal(colors[expectedRows[y][x]], oriented.GetPixel(x, y));
+    }
+
     private static byte[] EncodeJpeg(SKBitmap bitmap)
     {
         using var image = SKImage.FromBitmap(bitmap);

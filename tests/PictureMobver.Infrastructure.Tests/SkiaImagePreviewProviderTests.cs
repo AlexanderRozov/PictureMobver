@@ -40,6 +40,49 @@ public sealed class SkiaImagePreviewProviderTests
 
 
     [Fact]
+    public async Task Preview_KeepsRotatedImageInsideNonSquareBounds()
+    {
+        using var source = new SKBitmap(new SKImageInfo(400, 200, SKColorType.Bgra8888, SKAlphaType.Premul));
+        source.Erase(SKColors.CornflowerBlue);
+        using var image = SKImage.FromBitmap(source);
+        using var encoded = image.Encode(SKEncodedImageFormat.Jpeg, 95);
+        var bytes = AddExifOrientation(encoded.ToArray(), 6);
+        var provider = new SkiaImagePreviewProvider(new SkiaPreviewMemoryImageSource(bytes));
+
+        var preview = await provider.LoadAsync(CreateAsset("bounded-rotated.jpg"), 200, 100);
+
+        Assert.Equal(50, preview.Width);
+        Assert.Equal(100, preview.Height);
+        Assert.True(preview.Width <= 200);
+        Assert.True(preview.Height <= 100);
+    }
+
+    [Fact]
+    public void GalleryPreviewCanBeComposedThroughTheSharedPixelBufferContract()
+    {
+        var bytes = CreatePng(
+            SKAlphaType.Unpremul,
+            SKColors.Transparent,
+            new SKColor(80, 120, 200, 180),
+            width: 128,
+            height: 64);
+
+        ImagePreview preview;
+        using (var stream = new MemoryStream(bytes, writable: false))
+            preview = SkiaGalleryThumbnailRenderer.DecodePreview(stream, 64, 64);
+
+        Assert.Equal(64, preview.Width);
+        Assert.Equal(32, preview.Height);
+        Assert.Equal(preview.Width * 4, preview.RowBytes);
+
+        var tile = SkiaGalleryThumbnailRenderer.ComposeGalleryTile(preview, tileSize: 192);
+
+        Assert.Equal(192, tile.Width);
+        Assert.Equal(192, tile.Height);
+        Assert.Equal(tile.Width * 4, tile.RowBytes);
+    }
+
+    [Fact]
     public void DecodesGalleryTileDirectlyToNativeBgraPremultipliedBitmap()
     {
         var bytes = CreatePng(SKAlphaType.Unpremul, SKColors.Transparent, new SKColor(80, 120, 200, 180));
@@ -52,6 +95,47 @@ public sealed class SkiaImagePreviewProviderTests
         Assert.Equal(SKColorType.Bgra8888, tile.Info.ColorType);
         Assert.Equal(SKAlphaType.Premul, tile.Info.AlphaType);
         Assert.True(tile.RowBytes >= tile.Width * 4);
+    }
+
+    [Fact]
+    public async Task Preview_AppliesExifRotationAndSwapsDimensions()
+    {
+        using var source = new SKBitmap(new SKImageInfo(80, 48, SKColorType.Bgra8888, SKAlphaType.Premul));
+        source.Erase(SKColors.White);
+        using (var canvas = new SKCanvas(source))
+        using (var paint = new SKPaint { Color = SKColors.Red })
+        {
+            canvas.DrawRect(new SKRect(0, 0, 20, 20), paint);
+            canvas.Flush();
+        }
+
+        using var image = SKImage.FromBitmap(source);
+        using var encoded = image.Encode(SKEncodedImageFormat.Jpeg, 100);
+        var bytes = AddExifOrientation(encoded.ToArray(), 6);
+        var provider = new SkiaImagePreviewProvider(new SkiaPreviewMemoryImageSource(bytes));
+
+        var preview = await provider.LoadAsync(CreateAsset("rotated.jpg"), 256, 256);
+
+        Assert.Equal(48, preview.Width);
+        Assert.Equal(80, preview.Height);
+    }
+
+    private static byte[] AddExifOrientation(byte[] jpeg, ushort orientation)
+    {
+        var payload = Convert.FromHexString("4578696600004D4D002A00000008000101120003000000010000000000000000");
+        payload[24] = (byte)(orientation >> 8);
+        payload[25] = (byte)orientation;
+        var segmentLength = payload.Length + 2;
+        var result = new byte[jpeg.Length + payload.Length + 4];
+        result[0] = jpeg[0];
+        result[1] = jpeg[1];
+        result[2] = 0xFF;
+        result[3] = 0xE1;
+        result[4] = (byte)(segmentLength >> 8);
+        result[5] = (byte)segmentLength;
+        Buffer.BlockCopy(payload, 0, result, 6, payload.Length);
+        Buffer.BlockCopy(jpeg, 2, result, 6 + payload.Length, jpeg.Length - 2);
+        return result;
     }
 
     private static ImageAsset CreateAsset(string name) =>

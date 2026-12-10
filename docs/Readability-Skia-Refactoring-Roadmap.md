@@ -93,6 +93,12 @@ Do not make a universal image-processing abstraction with dozens of options. Pre
 - Added the Core `IMediaAssetRegistrar` port; Infrastructure's `MediaAssetRegistrar` implements it, and `DesktopComposition` exposes the port rather than the concrete adapter.
 - Wired the existing Application `AssignTagsUseCase`, `RemoveTagsUseCase` and `SearchTagsUseCase` into the Local Library tag presenter, and added the matching `GetOrCreateTagUseCase` for filter chips. The existing `ITagRepository` remains the read/query port for asset-tag hydration and display.
 - Kept asset identity freshness checks and UI projection in App. Do not create a second tag workflow; any further Application extraction should reuse these use cases and add only a cohesive query/use case that has a real consumer.
+- Started the Skia phase by adding `SkiaBitmapDecoder` in Infrastructure. Preview and gallery-thumbnail decoding now share target-size calculation, BGRA8888/premultiplied allocation, decode-result handling and `ImagePreview` buffer conversion. The preview provider retains its source-reopen fallback; the thumbnail renderer retains strict decode behavior.
+- Added a shared `SkiaImageOrientation` implementation in Infrastructure.Imaging and routed duplicate hashing and compression through it, removing the compressor's dependency on the Duplicates namespace.
+- Applied the codec's EXIF origin during bounded preview/gallery decoding, so preview and thumbnail dimensions and pixels now follow the same orientation policy as perceptual hashing and compressed output.
+- Adjusted bounded decode sizing for 90°/270° EXIF rotations so the final oriented preview still fits the caller's width and height limits. The rare fallback path reuses the origin discovered during the first decode attempt and does not open an extra metadata stream.
+- Expanded orientation coverage to verify the complete pixel mapping for all eight EXIF values and added a rotated-JPEG preview dimension test. These tests are authored but have not been run.
+- Build, unit tests and CI have intentionally not been run, per the requested workflow. Source-level checks only were performed; the next validation run is deferred until explicitly requested.
 
 These are App-level presentation policies, not yet Application use cases. Keep them there until a second consumer justifies moving them inward.
 
@@ -186,3 +192,5 @@ SkiaSharp remains an Infrastructure implementation detail. Never expose native S
 - No dependency-direction violation is introduced.
 - No user-visible behavior regression in local browsing, tagging, gallery search, downloads or image output.
 - The change reduces responsibility or duplication in a measurable way and does not add abstraction without a consumer.
+
+- Added rotated-JPEG preview and compression-output tests, including a non-square preview-bound case. These tests are authored but have not been run.
