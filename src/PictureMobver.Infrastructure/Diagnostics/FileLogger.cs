@@ -13,19 +13,19 @@ internal sealed class FileLogger : ILogger
         _categoryName = categoryName;
     }
 
-    public IDisposable? BeginScope<TState>(TState state) where TState : notnull =>
+    IDisposable? ILogger.BeginScope<TState>(TState state) =>
         _provider.BeginScope(state);
 
-    public bool IsEnabled(LogLevel logLevel) => logLevel != LogLevel.None;
+    bool ILogger.IsEnabled(LogLevel logLevel) => logLevel != LogLevel.None;
 
-    public void Log<TState>(
+    void ILogger.Log<TState>(
         LogLevel logLevel,
         EventId eventId,
         TState state,
         Exception? exception,
-        Func<TState, Exception?, string> formatter) where TState : notnull
+        Func<TState, Exception?, string> formatter)
     {
-        if (!IsEnabled(logLevel))
+        if (!((ILogger)this).IsEnabled(logLevel))
             return;
 
         var message = formatter(state, exception);
