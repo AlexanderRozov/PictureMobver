@@ -47,7 +47,7 @@ internal static class PinterestJsonParser
 
         var description = ReadString(pin, "description");
         var title = ReadString(pin, "title");
-        var sourceUrl = ReadString(pin, "link");
+        var sourceUrl = $"https://www.pinterest.com/pin/{id.ToString(CultureInfo.InvariantCulture)}/";
         post = new GalleryPost(
             "pinterest",
             id,
