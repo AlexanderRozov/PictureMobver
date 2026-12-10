@@ -393,3 +393,14 @@ No build, tests or CI were run, as requested.
 - Added pixel-coordinate regression tests for all eight orientations and a semi-transparent pixel preservation test.
 - This is a CPU-side Skia raster operation; it does not introduce a GPU context or change image decoding.
 - Build and tests were not run.
+
+## Gallery Viewer load coordination follow-up
+
+- Propagated the `CancellationToken` supplied by `GalleryViewerViewModel` through `LoadMediaForViewModelAsync` into the window's load operation and its linked load token. Previously the callback discarded that token and called `LoadCurrentAsync()` without it.
+- Replaced the mutable `_lastLoadOutOfRange` side channel with an explicit `GalleryViewerLoadResult` return from the window load boundary. Provider out-of-range errors now return `OutOfRange`; successful loads and ordinary failures return their corresponding enum values.
+- The active-load shutdown handle now tracks `Task<GalleryViewerLoadResult>`.
+- External cancellation is rethrown to the ViewModel, which already owns the cancelled status transition. Cancellation caused by superseding an internal load returns `Failed` without being misreported as an external cancellation.
+- Made `GalleryViewerViewModel.Status` the sole status state. The window's existing `PropertyChanged` handler renders it, and the window's `SetStatus` no longer writes the TextBlock directly.
+- Kept sequential loading behavior: it still awaits the same window load boundary and validates the resulting staged media before saving.
+- No new class or navigation abstraction was introduced.
+- Build, tests and CI were not run.
