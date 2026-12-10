@@ -100,4 +100,6 @@ internal sealed record GalleryView(
     Button PinterestBrowserStopButton,
     TextBlock PinterestBrowserDestinationLabel,
     TextBlock PinterestCaptureStatsLabel,
+    Slider PinterestScrollSpeedSlider,
+    TextBlock PinterestScrollSpeedLabel,
     NativeWebView PinterestBrowserWebView);
