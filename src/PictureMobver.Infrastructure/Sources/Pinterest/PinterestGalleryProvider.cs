@@ -78,7 +78,7 @@ public sealed class PinterestGalleryProvider : IGallerySourceProvider, IDisposab
         var pageNumber = Math.Max(1, request.Page);
         var pageSize = Math.Clamp(request.PageSize, 1, 250);
         var cursor = request.Cursor;
-        if (cursor is null && pageNumber > 1 &&
+        if (string.IsNullOrWhiteSpace(cursor) && pageNumber > 1 &&
             !_pageCursors.TryGetValue((boardId, pageNumber), out cursor))
             throw new InvalidOperationException(
                 "Pinterest bookmark for this page is not available. Restart the Board search from page 1.");
