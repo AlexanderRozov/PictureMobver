@@ -8,8 +8,10 @@ using PictureMobver.Infrastructure.Gallery;
 using PictureMobver.Infrastructure.Imaging;
 using PictureMobver.Infrastructure.Downloads;
 using PictureMobver.Application.Gallery;
+using PictureMobver.Application.Tags;
 using PictureMobver.Core.Abstractions;
 using PictureMobver.Core.Duplicates;
+using PictureMobver.Core.Media;
 using PictureMobver.Infrastructure.Files;
 using PictureMobver.Infrastructure.Sources;
 using PictureMobver.App.Configuration;
@@ -40,7 +42,7 @@ public sealed class DesktopComposition : IDisposable
         IImagePreviewProvider previewProvider,
         SqliteDuplicateIndexRepository duplicateRepository,
         SqliteMediaLibraryRepository mediaLibraryRepository,
-        MediaAssetRegistrar mediaAssetRegistrar,
+        IMediaAssetRegistrar mediaAssetRegistrar,
         SqliteTagRepository tagRepository,
         SqliteMediaSearchRepository mediaSearchRepository,
         GalleryDownloadQueue galleryQueue,
@@ -65,6 +67,10 @@ public sealed class DesktopComposition : IDisposable
         MediaLibraryRepository = mediaLibraryRepository;
         MediaAssetRegistrar = mediaAssetRegistrar;
         TagRepository = tagRepository;
+        AssignTags = new AssignTagsUseCase(tagRepository);
+        RemoveTags = new RemoveTagsUseCase(tagRepository);
+        SearchTags = new SearchTagsUseCase(tagRepository);
+        GetOrCreateTag = new GetOrCreateTagUseCase(tagRepository);
         MediaSearchRepository = mediaSearchRepository;
         GalleryQueue = galleryQueue;
         GalleryOutcomeJournal = galleryOutcomeJournal;
@@ -88,8 +94,12 @@ public sealed class DesktopComposition : IDisposable
     public IImagePreviewProvider PreviewProvider { get; }
     public SqliteDuplicateIndexRepository DuplicateRepository { get; }
     public SqliteMediaLibraryRepository MediaLibraryRepository { get; }
-    public MediaAssetRegistrar MediaAssetRegistrar { get; }
+    public IMediaAssetRegistrar MediaAssetRegistrar { get; }
     public SqliteTagRepository TagRepository { get; }
+    public AssignTagsUseCase AssignTags { get; }
+    public RemoveTagsUseCase RemoveTags { get; }
+    public SearchTagsUseCase SearchTags { get; }
+    public GetOrCreateTagUseCase GetOrCreateTag { get; }
     public SqliteMediaSearchRepository MediaSearchRepository { get; }
     public GalleryDownloadQueue GalleryQueue { get; }
     public GalleryDownloadOutcomeJournal GalleryOutcomeJournal { get; }

@@ -78,6 +78,24 @@ There is overlapping decode/target-size/pixel-normalization code. The gallery re
 
 Do not make a universal image-processing abstraction with dozens of options. Prefer small concrete services and focused options records.
 
+## Progress log
+
+### Completed on the working branch
+
+- Added `LocalLibrarySearch` as a focused, UI-independent parser/matcher for the Local Library query syntax. The controller now delegates matching and tag-metadata demand detection to it.
+- Added focused tests for name/extension/regex/tag prefixes, local/source tag separation, quoted phrases, negation, invalid regex handling and explicit include/exclude filters.
+- Extracted duplicate scan result-to-label projection into `DuplicateHighlightBuilder`. The controller now only applies the resulting labels to the observable collections and updates status text.
+- Added tests for empty scan results, unique labels, exact-vs-visual precedence, recoverable-byte formatting and case-insensitive normalized paths.
+- Extracted the Local Library duplicate-finder/review workflow into `LocalLibraryDuplicateController`. The main presenter now forwards the XAML review event and delegates refresh/open operations; duplicate repository/scanner dependencies are no longer stored by the main presenter.
+- Kept both extracted classes internal; no new public extension point was introduced.
+- Extracted Local Library tag editing into `LocalLibraryTagEditorController` and include/exclude filtering into `LocalLibraryTagFilterController`; `LocalLibraryTagController` is now a small coordinator. The main controller supplies existing collections and callbacks; SQLite repositories and the local/provider origin split remain unchanged.
+- Extracted tag text normalization into `LocalLibraryTagName` and added focused normalization tests.
+- Added the Core `IMediaAssetRegistrar` port; Infrastructure's `MediaAssetRegistrar` implements it, and `DesktopComposition` exposes the port rather than the concrete adapter.
+- Wired the existing Application `AssignTagsUseCase`, `RemoveTagsUseCase` and `SearchTagsUseCase` into the Local Library tag presenter, and added the matching `GetOrCreateTagUseCase` for filter chips. The existing `ITagRepository` remains the read/query port for asset-tag hydration and display.
+- Kept asset identity freshness checks and UI projection in App. Do not create a second tag workflow; any further Application extraction should reuse these use cases and add only a cohesive query/use case that has a real consumer.
+
+These are App-level presentation policies, not yet Application use cases. Keep them there until a second consumer justifies moving them inward.
+
 ## Target dependency flow
 
 ```
@@ -102,7 +120,7 @@ The composition root in App wires the concrete implementations. Dependencies mus
 
 - Keep all work on this branch, created directly from `main`.
 - Run restore, Release build, all tests and Native AOT publish before/after risky slices.
-- Add CI coverage for `main` and this refactoring branch.
+- Keep automatic CI on `main`; do not trigger CI for the refactoring branch until the user requests a validation run.
 - Record behavior-sensitive areas: SQLite schema and migrations, tag identity, local/source tag separation, queue recovery, file atomicity, provider pagination, cancellation and preview cache limits.
 
 ### Phase 1 — make the code navigable
