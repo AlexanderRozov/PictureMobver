@@ -118,8 +118,10 @@ public sealed class PinterestGalleryProvider : IGallerySourceProvider, IDisposab
             nextCursor is not null,
             TotalCount: null,
             IsTotalCountExact: false,
-            TotalPages: null,
-            NextCursor: nextCursor);
+            TotalPages: null)
+        {
+            NextCursor = nextCursor
+        };
     }
 
     public Task<IReadOnlyList<string>> SuggestTagsAsync(
