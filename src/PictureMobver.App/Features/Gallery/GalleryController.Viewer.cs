@@ -43,7 +43,8 @@ internal sealed partial class GalleryController
             _galleryProviders, posts, index, localFiles, _galleryDestination,
             sequentialMode: true, sequentialFormat: format, mediaFileStore: _mediaFileStore,
             viewerMediaCache: _composition.CreateViewerMediaCache(),
-            logger: _composition.CreateLogger<GalleryImageViewerWindow>(), outcomeJournal: _outcomeJournal);
+            logger: _composition.CreateLogger<GalleryImageViewerWindow>(), outcomeJournal: _outcomeJournal,
+            imageConverter: _composition.ImageConverter);
         _sequentialGalleryViewer = viewer;
         _view.GallerySequentialButton.IsEnabled = false;
         _view.GallerySequentialStopButton.IsEnabled = true;
@@ -57,9 +58,10 @@ internal sealed partial class GalleryController
         viewer.Show(_owner);
     }
 
-    private void StopSequentialGalleryLoadingFromPanel()
+    private async Task StopSequentialGalleryLoadingFromPanelAsync()
     {
-        _sequentialGalleryViewer?.StopSequentialFromMainPanel();
+        if (_sequentialGalleryViewer is { } viewer)
+            await viewer.StopSequentialFromMainPanelAsync();
         _view.GallerySequentialStopButton.IsEnabled = false;
     }
 
@@ -84,7 +86,8 @@ internal sealed partial class GalleryController
         }
         var viewer = new GalleryImageViewerWindow(_galleryProviders, posts, index, localFiles, _galleryDestination,
             mediaFileStore: _mediaFileStore, viewerMediaCache: _composition.CreateViewerMediaCache(),
-            logger: _composition.CreateLogger<GalleryImageViewerWindow>(), outcomeJournal: _outcomeJournal);
+            logger: _composition.CreateLogger<GalleryImageViewerWindow>(), outcomeJournal: _outcomeJournal,
+            imageConverter: _composition.ImageConverter);
         await viewer.ShowDialog(_owner);
     }
 }

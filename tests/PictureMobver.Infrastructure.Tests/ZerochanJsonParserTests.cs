@@ -1,5 +1,5 @@
 using System.Text.Json;
-using PictureMobver.Infrastructure.Sources;
+using PictureMobver.Infrastructure.Sources.Zerochan;
 
 namespace PictureMobver.Infrastructure.Tests;
 

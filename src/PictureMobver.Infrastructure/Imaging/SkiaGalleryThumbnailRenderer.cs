@@ -1,6 +1,5 @@
 using PictureMobver.Core.Models;
 using SkiaSharp;
-using System.Runtime.InteropServices;
 
 namespace PictureMobver.Infrastructure.Imaging;
 
@@ -14,7 +13,7 @@ public static class SkiaGalleryThumbnailRenderer
     public static ImagePreview DecodePreview(Stream stream, int maxWidth, int maxHeight)
     {
         using var bitmap = DecodeBitmap(stream, maxWidth, maxHeight);
-        return ToPreview(bitmap);
+        return SkiaBitmapDecoder.ToPreview(bitmap);
     }
 
     /// <summary>
@@ -33,65 +32,20 @@ public static class SkiaGalleryThumbnailRenderer
     public static ImagePreview DecodeGalleryTile(Stream stream, int tileSize = 360)
     {
         using var tile = DecodeGalleryTileBitmap(stream, tileSize);
-        return ToPreview(tile);
+        return SkiaBitmapDecoder.ToPreview(tile);
     }
 
     public static ImagePreview ComposeGalleryTile(ImagePreview preview, int tileSize = 360)
     {
         ArgumentNullException.ThrowIfNull(preview);
         ValidateTileSize(tileSize);
-        if (preview.Width <= 0 || preview.Height <= 0 ||
-            preview.RowBytes < checked(preview.Width * 4) ||
-            preview.Pixels.Length < checked(preview.RowBytes * preview.Height))
-            throw new InvalidDataException("The Skia preview buffer has invalid dimensions or stride.");
-
-        var sourceInfo = new SKImageInfo(
-            preview.Width, preview.Height, SKColorType.Bgra8888, SKAlphaType.Premul);
-        using var source = new SKBitmap(sourceInfo);
-        var rowBytes = checked(preview.Width * 4);
-        for (var y = 0; y < preview.Height; y++)
-        {
-            Marshal.Copy(
-                preview.Pixels,
-                y * preview.RowBytes,
-                IntPtr.Add(source.GetPixels(), y * source.RowBytes),
-                rowBytes);
-        }
-
+        using var source = SkiaBitmapDecoder.FromPreview(preview);
         using var output = ComposeGalleryTileBitmap(source, tileSize);
-        return ToPreview(output);
+        return SkiaBitmapDecoder.ToPreview(output);
     }
 
-    private static SKBitmap DecodeBitmap(Stream stream, int maxWidth, int maxHeight)
-    {
-        ArgumentNullException.ThrowIfNull(stream);
-        if (maxWidth <= 0 || maxHeight <= 0)
-            throw new ArgumentOutOfRangeException(nameof(maxWidth));
-
-        using var codec = SKCodec.Create(stream)
-            ?? throw new InvalidDataException("Skia could not identify the image format.");
-        var source = codec.Info;
-        if (source.Width <= 0 || source.Height <= 0)
-            throw new InvalidDataException("The image has invalid dimensions.");
-
-        var scale = Math.Min(1d, Math.Min((double)maxWidth / source.Width, (double)maxHeight / source.Height));
-        var width = Math.Max(1, (int)Math.Round(source.Width * scale));
-        var height = Math.Max(1, (int)Math.Round(source.Height * scale));
-        var info = new SKImageInfo(width, height, SKColorType.Bgra8888, SKAlphaType.Premul);
-        var bitmap = new SKBitmap(info);
-        try
-        {
-            var result = codec.GetPixels(info, bitmap.GetPixels());
-            if (result is not (SKCodecResult.Success or SKCodecResult.IncompleteInput))
-                throw new InvalidDataException($"Skia image decode failed: {result}.");
-            return bitmap;
-        }
-        catch
-        {
-            bitmap.Dispose();
-            throw;
-        }
-    }
+    private static SKBitmap DecodeBitmap(Stream stream, int maxWidth, int maxHeight) =>
+        SkiaBitmapDecoder.DecodeBounded(stream, maxWidth, maxHeight);
 
     private static void ValidateTileSize(int tileSize)
     {
@@ -121,7 +75,7 @@ public static class SkiaGalleryThumbnailRenderer
 
                 using (var blur = SKImageFilter.CreateBlur(20, 20))
                 using (var backdropPaint = new SKPaint { IsAntialias = true, ImageFilter = blur })
-                    canvas.DrawBitmap(source, sourceRect, coverRect, backdropPaint);
+                    canvas.DrawBitmap(source, sourceRect, coverRect, SkiaBitmapDecoder.ResizeSampling, backdropPaint);
                 canvas.DrawColor(new SKColor(8, 11, 17, 158), SKBlendMode.SrcOver);
 
                 var inset = tileSize * 0.045f;
@@ -143,7 +97,7 @@ public static class SkiaGalleryThumbnailRenderer
                 {
                     canvas.Save();
                     canvas.ClipPath(clip, antialias: true);
-                    canvas.DrawBitmap(source, sourceRect, containRect, imagePaint);
+                    canvas.DrawBitmap(source, sourceRect, containRect, SkiaBitmapDecoder.ResizeSampling, imagePaint);
                     canvas.Restore();
                 }
 
@@ -183,13 +137,5 @@ public static class SkiaGalleryThumbnailRenderer
                 canvas.DrawRect(new SKRect(x, y, x + cell, y + cell), paint);
             }
         }
-    }
-
-    private static ImagePreview ToPreview(SKBitmap bitmap)
-    {
-        var byteCount = checked(bitmap.RowBytes * bitmap.Height);
-        var pixels = new byte[byteCount];
-        Marshal.Copy(bitmap.GetPixels(), pixels, 0, byteCount);
-        return new ImagePreview(bitmap.Width, bitmap.Height, bitmap.RowBytes, pixels);
     }
 }

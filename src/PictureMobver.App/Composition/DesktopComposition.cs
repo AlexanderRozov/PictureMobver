@@ -8,13 +8,27 @@ using PictureMobver.Infrastructure.Gallery;
 using PictureMobver.Infrastructure.Imaging;
 using PictureMobver.Infrastructure.Downloads;
 using PictureMobver.Application.Gallery;
+using PictureMobver.Application.Tags;
 using PictureMobver.Core.Abstractions;
 using PictureMobver.Core.Duplicates;
+using PictureMobver.Core.Media;
 using PictureMobver.Infrastructure.Files;
 using PictureMobver.Infrastructure.Sources;
 using PictureMobver.App.Configuration;
 using PictureMobver.Infrastructure.Diagnostics;
 using Microsoft.Extensions.Logging;
+using PictureMobver.Infrastructure.Sources.XProvider;
+using PictureMobver.Infrastructure.Sources.Rule34;
+using PictureMobver.Infrastructure.Sources.Zerochan;
+using PictureMobver.Infrastructure.Sources.Pixiv;
+using PictureMobver.Infrastructure.Sources.Danboru;
+using PictureMobver.Infrastructure.Sources.Gelboru;
+using PictureMobver.Infrastructure.Sources.Yandere;
+using PictureMobver.Infrastructure.Sources.WallHeaven;
+using PictureMobver.Infrastructure.Sources.Safeboru;
+using PictureMobver.Infrastructure.Sources.Konchan;
+using PictureMobver.Infrastructure.Sources.EHentai;
+using PictureMobver.Infrastructure.Sources.E621;
 
 namespace PictureMobver.App.Composition;
 
@@ -26,6 +40,7 @@ public sealed class DesktopComposition : IDisposable
 {
     private readonly IDisposable[] _ownedProviders;
     private bool _disposed;
+    public SkiaImageConverter ImageConverter { get; } = new();
 
     private DesktopComposition(
         GallerySourceProviderRegistry galleryProviders,
@@ -40,7 +55,7 @@ public sealed class DesktopComposition : IDisposable
         IImagePreviewProvider previewProvider,
         SqliteDuplicateIndexRepository duplicateRepository,
         SqliteMediaLibraryRepository mediaLibraryRepository,
-        MediaAssetRegistrar mediaAssetRegistrar,
+        IMediaAssetRegistrar mediaAssetRegistrar,
         SqliteTagRepository tagRepository,
         SqliteMediaSearchRepository mediaSearchRepository,
         GalleryDownloadQueue galleryQueue,
@@ -65,6 +80,10 @@ public sealed class DesktopComposition : IDisposable
         MediaLibraryRepository = mediaLibraryRepository;
         MediaAssetRegistrar = mediaAssetRegistrar;
         TagRepository = tagRepository;
+        AssignTags = new AssignTagsUseCase(tagRepository);
+        RemoveTags = new RemoveTagsUseCase(tagRepository);
+        SearchTags = new SearchTagsUseCase(tagRepository);
+        GetOrCreateTag = new GetOrCreateTagUseCase(tagRepository);
         MediaSearchRepository = mediaSearchRepository;
         GalleryQueue = galleryQueue;
         GalleryOutcomeJournal = galleryOutcomeJournal;
@@ -88,8 +107,12 @@ public sealed class DesktopComposition : IDisposable
     public IImagePreviewProvider PreviewProvider { get; }
     public SqliteDuplicateIndexRepository DuplicateRepository { get; }
     public SqliteMediaLibraryRepository MediaLibraryRepository { get; }
-    public MediaAssetRegistrar MediaAssetRegistrar { get; }
+    public IMediaAssetRegistrar MediaAssetRegistrar { get; }
     public SqliteTagRepository TagRepository { get; }
+    public AssignTagsUseCase AssignTags { get; }
+    public RemoveTagsUseCase RemoveTags { get; }
+    public SearchTagsUseCase SearchTags { get; }
+    public GetOrCreateTagUseCase GetOrCreateTag { get; }
     public SqliteMediaSearchRepository MediaSearchRepository { get; }
     public GalleryDownloadQueue GalleryQueue { get; }
     public GalleryDownloadOutcomeJournal GalleryOutcomeJournal { get; }

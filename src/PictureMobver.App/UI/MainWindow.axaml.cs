@@ -8,7 +8,7 @@ using PictureMobver.App.Configuration;
 using PictureMobver.App.Features.Gallery;
 using PictureMobver.App.Features.LocalLibrary;
 using PictureMobver.App.Features.Shell;
-using PictureMobver.Infrastructure.Sources;
+using PictureMobver.Infrastructure.Sources.XProvider;
 
 namespace PictureMobver.App;
 
@@ -51,6 +51,7 @@ public sealed partial class MainWindow : Window
             GalleryNegativeSelectedTags,
             GallerySearchBox,
             GallerySearchButton,
+            GalleryResetFiltersButton,
             GalleryMetadataLabel,
             GallerySourceStatsPanel,
             GalleryPageSizeSlider,
@@ -179,7 +180,11 @@ public sealed partial class MainWindow : Window
             _composition.DuplicateScanner,
             _composition.MediaAssetRegistrar,
             _composition.MediaLibraryRepository,
-            _composition.TagRepository);
+            _composition.TagRepository,
+            _composition.AssignTags,
+            _composition.RemoveTags,
+            _composition.SearchTags,
+            _composition.GetOrCreateTag);
         _galleryController = new GalleryController(
             galleryView,
             this,

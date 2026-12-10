@@ -6,6 +6,7 @@
         xmlns:downloads="using:PictureMobver.Infrastructure.Downloads"
         xmlns:gallerey="using:PictureMobver.Infrastructure.Gallery"
         xmlns:compression="using:PictureMobver.App.Features.Compression.Views"
+        xmlns:local="using:PictureMobver.App.UI"
 		x:Class="PictureMobver.App.MainWindow"
 		Title="PictureMobver"
 		Width="1500" Height="900" MinWidth="1050" MinHeight="650"
@@ -103,8 +104,11 @@
 
 		<!-- Center: image preview and navigation -->
 		<Grid Grid.Column="2" Grid.Row="1" RowDefinitions="*,Auto,Auto" Margin="14">
-		  <Border Background="{DynamicResource PreviewSurfaceBrush}" CornerRadius="8" Padding="10">
-			<Image x:Name="PreviewImage" Stretch="Uniform"/>
+		  <Border Background="{DynamicResource PreviewSurfaceBrush}" CornerRadius="8" Padding="10" ClipToBounds="True">
+            <Grid ClipToBounds="True">
+              <local:TransparencyCheckerboard IsHitTestVisible="False"/>
+              <Image x:Name="PreviewImage" Stretch="Uniform"/>
+            </Grid>
 		  </Border>
 		  <StackPanel Grid.Row="1" Orientation="Horizontal" HorizontalAlignment="Center" Spacing="10" Margin="0,12">
 			<Button x:Name="PreviousButton" Content="← Previous"/>
@@ -212,7 +216,11 @@
               <TextBlock Text="Use ~tag for OR groups, rating:safe, order:score, id:123. Exclusions can be added above."
                          Foreground="{DynamicResource SubtleTextBrush}" FontSize="9" TextWrapping="Wrap"/>
             </StackPanel>
-            <Button Grid.Row="6" x:Name="GallerySearchButton" Classes="accent" Content="Search" HorizontalAlignment="Stretch" MinHeight="38"/>
+            <Grid Grid.Row="6" ColumnDefinitions="*,Auto" ColumnSpacing="6">
+              <Button x:Name="GallerySearchButton" Classes="accent" Content="Search" HorizontalAlignment="Stretch" MinHeight="38"/>
+              <Button Grid.Column="1" x:Name="GalleryResetFiltersButton" Content="Reset" MinWidth="76" MinHeight="38"
+                      ToolTip.Tip="Clear include/exclude tags and advanced query. Restore all posts already loaded; stored image tags are not changed."/>
+            </Grid>
             <StackPanel Grid.Row="8" Spacing="7" Margin="2,10,2,2">
               <TextBlock x:Name="GalleryMetadataLabel" Text="Results: 0 posts" Foreground="{DynamicResource SecondaryTextBrush}"
                          FontSize="11" TextWrapping="Wrap" MaxHeight="48"/>
@@ -258,7 +266,10 @@
                           ToolTip.Tip="{Binding TileToolTip}">
                     <Grid RowDefinitions="*,Auto,Auto,Auto">
                       <Border Background="{DynamicResource PreviewSurfaceBrush}" CornerRadius="3" ClipToBounds="True">
-                        <Image Source="{Binding Thumbnail}" Stretch="UniformToFill"/>
+                        <Grid ClipToBounds="True">
+                          <local:TransparencyCheckerboard/>
+                          <Image Source="{Binding Thumbnail}" Stretch="UniformToFill"/>
+                        </Grid>
                       </Border>
                       <Border IsVisible="{Binding HasLane}" HorizontalAlignment="Left" VerticalAlignment="Top"
                               Margin="5" Padding="7,1" CornerRadius="9" Background="{Binding LaneBrush}">
@@ -290,8 +301,11 @@
 		<!-- Right: preview and download -->
 		<Border Grid.Row="1" Grid.Column="4" Background="{DynamicResource SurfaceBrush}" Padding="12" Margin="0,10,0,10" CornerRadius="6">
 		  <Grid RowDefinitions="*,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto">
-			<Border Background="{DynamicResource PreviewSurfaceBrush}" CornerRadius="6" Padding="8">
-			  <Image x:Name="GalleryPreviewImage" Stretch="Uniform"/>
+			<Border Background="{DynamicResource PreviewSurfaceBrush}" CornerRadius="6" Padding="8" ClipToBounds="True">
+              <Grid ClipToBounds="True">
+                <local:TransparencyCheckerboard/>
+                <Image x:Name="GalleryPreviewImage" Stretch="Uniform"/>
+              </Grid>
 			</Border>
 			<TextBlock Grid.Row="1" x:Name="GallerySelectedPostLabel" Text="Select an image to preview"
 					   Foreground="{DynamicResource PrimaryTextBrush}" FontSize="11" TextWrapping="Wrap" Margin="2,8,2,0"/>

@@ -3,6 +3,7 @@ name: .NET CI
 on:
   push:
     branches:
+      - main
       - feature/reliable-download-pipeline
       - feature/x-webview2-gallery
       - feature/gallery-viewer-architecture

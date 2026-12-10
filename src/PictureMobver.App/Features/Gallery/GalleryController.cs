@@ -14,7 +14,7 @@ using PictureMobver.Core.Models;
 using PictureMobver.Infrastructure.Caching;
 using PictureMobver.Infrastructure.Downloads;
 using PictureMobver.Infrastructure.Gallery;
-using PictureMobver.Infrastructure.Sources;
+using PictureMobver.Infrastructure.Sources.XProvider;
 using System.Collections.ObjectModel;
 
 namespace PictureMobver.App.Features.Gallery;
@@ -153,6 +153,7 @@ internal sealed partial class GalleryController : IDisposable
         };
         _view.GalleryResultsList.DoubleTapped += async (_, _) => await OpenGalleryImageViewerAsync();
         _view.GallerySearchButton.Click += async (_, _) => await HandleGallerySearchActionAsync();
+        _view.GalleryResetFiltersButton.Click += (_, _) => ResetGallerySearchFilters();
         _view.GalleryLoadingPauseButton.Click += (_, _) => ToggleGalleryLoadingPause();
         _view.GalleryLargeResultThumbnailsCheckBox.IsChecked = _galleryBrowserState.AllowLargeResultThumbnails;
         _view.GalleryBackgroundThumbnailsCheckBox.IsChecked = _galleryBrowserState.BackgroundThumbnailLoading;
@@ -281,7 +282,7 @@ internal sealed partial class GalleryController : IDisposable
         _view.GalleryDownloadAllButton.Click += async (_, _) => await EnqueueGalleryResultsAsync();
         _view.GalleryDownloadAllPagesButton.Click += async (_, _) => await _downloadAllViewModel.ToggleCommand.ExecuteAsync();
         _view.GallerySequentialButton.Click += async (_, _) => await StartSequentialGalleryLoadingAsync();
-        _view.GallerySequentialStopButton.Click += (_, _) => StopSequentialGalleryLoadingFromPanel();
+        _view.GallerySequentialStopButton.Click += async (_, _) => await StopSequentialGalleryLoadingFromPanelAsync();
         _view.GalleryDownloadAllStopButton.Click += async (_, _) => await _downloadAllViewModel.StopCommand.ExecuteAsync();
         _view.GalleryQueuePauseButton.Click += (_, _) => PauseGalleryDownloads();
         _view.GalleryQueueResumeButton.Click += async (_, _) => await ResumeGalleryDownloadsAsync();
@@ -360,6 +361,14 @@ internal sealed partial class GalleryController : IDisposable
 
     public void Dispose()
     {
+        // The ScrollViewer can outlive this presenter while the view is being torn down.
+        // Detach the event so it cannot retain or call a disposed controller.
+        if (_galleryResultsScrollViewer is not null)
+        {
+            _galleryResultsScrollViewer.ScrollChanged -= OnGalleryResultsScrollChanged;
+            _galleryResultsScrollViewer = null;
+        }
+
         // Stop the viewer before disposing the provider instances it may still be cancelling/awaiting.
         _sequentialGalleryViewer?.Close();
         _galleryPreviewCancellation?.Cancel();

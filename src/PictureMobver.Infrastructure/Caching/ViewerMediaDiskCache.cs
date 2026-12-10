@@ -11,6 +11,7 @@ public sealed class ViewerMediaDiskCache : IAsyncDisposable
     private readonly Dictionary<ViewerMediaCacheKey, ViewerMediaDiskCacheEntry> _entries = [];
     private readonly LinkedList<ViewerMediaCacheKey> _lru = [];
     private long _currentBytes;
+    private ViewerMediaCacheKey? _activeKey;
     private bool _disposed;
 
     public ViewerMediaDiskCache(IMediaFileStore fileStore, long capacityBytes)
@@ -42,7 +43,11 @@ public sealed class ViewerMediaDiskCache : IAsyncDisposable
             }
 
             if (entry is not null)
+            {
                 RemoveEntry(key, entry);
+                if (_activeKey == key)
+                    _activeKey = null;
+            }
             media = null!;
             return false;
         }
@@ -66,14 +71,31 @@ public sealed class ViewerMediaDiskCache : IAsyncDisposable
             _entries.Add(key, new ViewerMediaDiskCacheEntry(media, node));
             _currentBytes = checked(_currentBytes + media.File.ByteLength);
 
-            while (_currentBytes > _capacityBytes && _entries.Count > 1)
+            TrimToCapacity(pathsToDelete);
+        }
+
+        foreach (var path in pathsToDelete.Distinct(StringComparer.OrdinalIgnoreCase))
+            await TryDeleteAsync(path).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Marks the currently displayed original as in-use so a prefetch cannot evict its
+    /// staged file while Save/Convert operations still depend on that path.
+    /// </summary>
+    public async Task SetActiveAsync(ViewerMediaCacheKey? key)
+    {
+        var pathsToDelete = new List<string>();
+        lock (_sync)
+        {
+            ThrowIfDisposed();
+            _activeKey = key;
+            if (key is not null && _entries.TryGetValue(key.Value, out var active))
             {
-                var oldest = _lru.First!;
-                var oldestKey = oldest.Value;
-                var entry = _entries[oldestKey];
-                RemoveEntry(oldestKey, entry);
-                pathsToDelete.Add(entry.Media.File.Path);
+                _lru.Remove(active.Node);
+                _lru.AddLast(active.Node);
             }
+
+            TrimToCapacity(pathsToDelete);
         }
 
         foreach (var path in pathsToDelete.Distinct(StringComparer.OrdinalIgnoreCase))
@@ -91,11 +113,31 @@ public sealed class ViewerMediaDiskCache : IAsyncDisposable
                 .Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
             _entries.Clear();
             _lru.Clear();
+            _activeKey = null;
             _currentBytes = 0;
         }
 
         foreach (var path in paths)
             await TryDeleteAsync(path).ConfigureAwait(false);
+    }
+
+    private void TrimToCapacity(List<string> pathsToDelete)
+    {
+        while (_currentBytes > _capacityBytes && _entries.Count > 1)
+        {
+            var oldestUnpinned = _lru.First;
+            while (oldestUnpinned is not null && oldestUnpinned.Value == _activeKey)
+                oldestUnpinned = oldestUnpinned.Next;
+
+            // The active original is allowed to exceed the cache budget by itself.
+            if (oldestUnpinned is null)
+                return;
+
+            var key = oldestUnpinned.Value;
+            var entry = _entries[key];
+            RemoveEntry(key, entry);
+            pathsToDelete.Add(entry.Media.File.Path);
+        }
     }
 
     private void RemoveEntry(ViewerMediaCacheKey key, ViewerMediaDiskCacheEntry entry)
