@@ -36,8 +36,8 @@
 		<Border Grid.Row="1" Grid.Column="0" Background="{DynamicResource SurfaceBrush}" Padding="10">
 		  <Grid RowDefinitions="Auto,Auto,Auto,*,Auto">
 			<TextBlock Text="IMAGE LIBRARY" FontWeight="Bold" Foreground="{DynamicResource MutedTextBrush}" Margin="4,4,4,10"/>
-			<TextBox Grid.Row="1" x:Name="SearchBox" Watermark="Name, .jpg, ext:png, re:pattern…" MinHeight="36"
-					 ToolTip.Tip="Search by name, extension or regex. Examples: .jpg, *.png, ext:jpeg, name:hero, re:^hero_"/>
+			<TextBox Grid.Row="1" x:Name="SearchBox" Watermark="Name, tag:blue_hair, local:favorite, ext:jpg…" MinHeight="36"
+					 ToolTip.Tip="Search filenames and saved tags. Examples: hero, name:hero, tag:blue_hair, local:favorite, source:danbooru, ext:png, re:^hero_, -tag:watermark"/>
 			<TextBlock Grid.Row="2" Text="Search: name · extension · regex" Foreground="{DynamicResource SubtleTextBrush}" FontSize="10" Margin="4,6,4,8"/>
 			<ListBox Grid.Row="3" x:Name="ImageList" Background="Transparent" BorderThickness="0" FontSize="12">
 			  <ListBox.ItemTemplate>

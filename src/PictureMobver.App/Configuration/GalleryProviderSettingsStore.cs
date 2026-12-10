@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace PictureMobver.App.Configuration;
 
@@ -16,7 +17,9 @@ public sealed class GalleryProviderSettingsStore
         try
         {
             if (!File.Exists(SettingsPath)) return Current = new GalleryProviderSettings();
-            var stored = JsonSerializer.Deserialize<StoredSettings>(File.ReadAllText(SettingsPath)) ?? new StoredSettings();
+            var stored = JsonSerializer.Deserialize(
+                File.ReadAllText(SettingsPath),
+                GalleryProviderSettingsJsonContext.Default.StoredSettings) ?? new StoredSettings();
             string? session = null;
             if (OperatingSystem.IsWindows() && !string.IsNullOrWhiteSpace(stored.ProtectedPixivSession))
             {
@@ -53,11 +56,18 @@ public sealed class GalleryProviderSettingsStore
         var directory = Path.GetDirectoryName(SettingsPath)!;
         Directory.CreateDirectory(directory);
         var temporaryPath = SettingsPath + ".tmp";
-        File.WriteAllText(temporaryPath, JsonSerializer.Serialize(stored, new JsonSerializerOptions { WriteIndented = true }));
+        File.WriteAllText(temporaryPath, JsonSerializer.Serialize(
+            stored,
+            GalleryProviderSettingsJsonContext.Default.StoredSettings));
         File.Move(temporaryPath, SettingsPath, overwrite: true);
         Current = new GalleryProviderSettings(pixivSessionId, userName);
     }
 
     private static string NormalizeUserName(string? value) => string.IsNullOrWhiteSpace(value) ? "PictureMobver" : value.Trim();
+}
 
+[JsonSourceGenerationOptions(WriteIndented = true)]
+[JsonSerializable(typeof(StoredSettings))]
+internal partial class GalleryProviderSettingsJsonContext : JsonSerializerContext
+{
 }

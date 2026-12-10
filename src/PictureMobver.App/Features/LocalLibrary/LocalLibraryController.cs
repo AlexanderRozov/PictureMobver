@@ -20,6 +20,7 @@ using PictureMobver.Infrastructure.Duplicates;
 using PictureMobver.Infrastructure.Media;
 using System.Collections.ObjectModel;
 using System.Runtime.InteropServices;
+using System.Text.RegularExpressions;
 
 namespace PictureMobver.App.Features.LocalLibrary;
 
@@ -44,6 +45,8 @@ internal sealed class LocalLibraryController : IDisposable
     private readonly IMediaLibraryRepository _mediaLibraryRepository;
     private readonly ITagRepository _tagRepository;
 
+    // Master scan result and current filtered view are separate so search never loses files.
+    private readonly ObservableCollection<ImageFileRecord> _allImagesRecords = [];
     private readonly ObservableCollection<ImageFileRecord> _imagesRecords = [];
     private readonly List<SortDestination> _destinations = [];
     private readonly List<Button> _destinationButtons = [];
@@ -53,6 +56,7 @@ internal sealed class LocalLibraryController : IDisposable
     private WriteableBitmap? _bitmap;
     private CancellationTokenSource? _scanCancellation;
     private CancellationTokenSource? _previewCancellation;
+    private CancellationTokenSource? _localSearchCancellation;
     private CancellationTokenSource? _tagEditorCancellation;
     private CancellationTokenSource? _tagSuggestionsCancellation;
     private Guid? _selectedTagAssetId;
@@ -96,6 +100,7 @@ internal sealed class LocalLibraryController : IDisposable
     {
         _view.OpenSourceButton.Click += async (_, _) => await ChooseSourceAsync();
         _view.RescanButton.Click += async (_, _) => await ScanAsync();
+        _view.SearchBox.TextChanged += async (_, _) => await ApplyLocalLibrarySearchFilterAsync();
         _view.AddDestinationButton.Click += async (_, _) => await AddDestinationAsync();
         _view.PreviousButton.Click += (_, _) => Navigate(-1);
         _view.SkipButton.Click += (_, _) => Navigate(1);
@@ -241,6 +246,8 @@ internal sealed class LocalLibraryController : IDisposable
         var token = _scanCancellation.Token;
 
         _previewCancellation?.Cancel();
+        _localSearchCancellation?.Cancel();
+        _allImagesRecords.Clear();
         _imagesRecords.Clear();
         _index = 0;
         ClearPreview();
@@ -277,7 +284,10 @@ internal sealed class LocalLibraryController : IDisposable
             }, token);
 
             _view.StatusLabel.Text = $"Scan complete · {total:N0} images";
-            _view.QueueLabel.Text = $"{total:N0} images";
+            _view.QueueLabel.Text = BuildLocalLibraryCountText();
+            // The final tag filter runs after enumeration so it includes every file,
+            // not only the batches that happened to arrive before the current query.
+            await ApplyLocalLibrarySearchFilterAsync();
             await RefreshDuplicateHighlightsAsync();
         }
         catch (OperationCanceledException)
@@ -298,15 +308,269 @@ internal sealed class LocalLibraryController : IDisposable
     private void AppendBatch(IReadOnlyList<ImageFileRecord> batch)
     {
         var wasEmpty = _imagesRecords.Count == 0;
+        var query = _view.SearchBox.Text?.Trim() ?? string.Empty;
         foreach (var image in batch)
-            _imagesRecords.Add(image);
-        _view.QueueLabel.Text = $"{_imagesRecords.Count:N0} images loaded…";
+        {
+            _allImagesRecords.Add(image);
+            if (MatchesLocalLibrarySearch(image, query))
+                _imagesRecords.Add(image);
+        }
+
+        _view.QueueLabel.Text = BuildLocalLibraryCountText();
         if (wasEmpty && _imagesRecords.Count > 0)
         {
             _index = 0;
             _view.ImageList.SelectedIndex = 0;
             _ = ShowImageAsync();
         }
+    }
+
+    private string BuildLocalLibraryCountText()
+    {
+        var visible = _imagesRecords.Count;
+        var total = _allImagesRecords.Count;
+        return string.IsNullOrWhiteSpace(_view.SearchBox.Text)
+            ? $"{total:N0} images loaded…"
+            : $"{visible:N0} of {total:N0} images · filtered by name and tags";
+    }
+
+    private async Task ApplyLocalLibrarySearchFilterAsync()
+    {
+        _localSearchCancellation?.Cancel();
+        _localSearchCancellation?.Dispose();
+        var cancellation = new CancellationTokenSource();
+        _localSearchCancellation = cancellation;
+        var token = cancellation.Token;
+        var query = _view.SearchBox.Text?.Trim() ?? string.Empty;
+        var snapshot = _allImagesRecords.ToArray();
+
+        try
+        {
+            await Task.Delay(140, token);
+
+            // Hydrate tags for every indexed file in one SQLite batch when the query
+            // can match tags. Files without a Media Library location are not hashed or
+            // registered here; they simply have no persisted tags to match yet.
+            if (LocalSearchCanMatchTags() && snapshot.Any(image => !image.TagMetadataLoaded))
+            {
+                var unhydrated = snapshot.Where(image => !image.TagMetadataLoaded).ToArray();
+                var tagAssignments = await _tagRepository.GetAssignmentsByLocationPathsAsync(
+                    unhydrated.Select(image => image.FullPath).ToArray(), token);
+
+                var hydrated = unhydrated.Select(image =>
+                {
+                    if (!tagAssignments.TryGetValue(image.FullPath, out var assignments))
+                        return image with
+                        {
+                            LocalTags = [],
+                            ProviderTags = [],
+                            TagMetadataLoaded = true
+                        };
+
+                    var localTags = assignments
+                        .Where(assignment => assignment.Origin == TagOrigin.Local)
+                        .Select(assignment => assignment.OriginalTag)
+                        .Where(tag => !string.IsNullOrWhiteSpace(tag))
+                        .Cast<string>()
+                        .Distinct(StringComparer.OrdinalIgnoreCase)
+                        .ToArray();
+                    var providerTags = assignments
+                        .Where(assignment => assignment.Origin == TagOrigin.Provider)
+                        .Select(assignment =>
+                        {
+                            var tag = assignment.OriginalTag;
+                            return string.IsNullOrWhiteSpace(assignment.SourceId)
+                                ? tag
+                                : string.IsNullOrWhiteSpace(tag) ? null : $"{assignment.SourceId}: {tag}";
+                        })
+                        .Where(tag => !string.IsNullOrWhiteSpace(tag))
+                        .Cast<string>()
+                        .Distinct(StringComparer.OrdinalIgnoreCase)
+                        .ToArray();
+                    return image with
+                    {
+                        LocalTags = localTags,
+                        ProviderTags = providerTags,
+                        TagMetadataLoaded = true
+                    };
+                }).ToArray();
+
+                var hydratedByPath = hydrated.ToDictionary(
+                    image => image.FullPath,
+                    StringComparer.OrdinalIgnoreCase);
+                snapshot = snapshot.Select(image =>
+                    hydratedByPath.TryGetValue(image.FullPath, out var updated) ? updated : image)
+                    .ToArray();
+            }
+
+            var results = await Task.Run(
+                () => snapshot.Where(image => MatchesLocalLibrarySearch(image, query)).ToArray(),
+                token);
+            if (token.IsCancellationRequested)
+                return;
+
+            await Dispatcher.UIThread.InvokeAsync(() =>
+            {
+                if (token.IsCancellationRequested)
+                    return;
+                if (_allImagesRecords.Count != snapshot.Length)
+                {
+                    _ = ApplyLocalLibrarySearchFilterAsync();
+                    return;
+                }
+
+                // Preserve hydrated tag metadata in the master collection. It is reused
+                // by subsequent searches without another SQLite lookup when filenames
+                // are filtered, and is shared by the list row and selected-item editor.
+                for (var index = 0; index < snapshot.Length; index++)
+                    _allImagesRecords[index] = snapshot[index];
+
+                var currentPath = _imagesRecords.Count > 0 &&
+                                  _index >= 0 && _index < _imagesRecords.Count
+                    ? _imagesRecords[_index].FullPath
+                    : null;
+                _imagesRecords.Clear();
+                foreach (var image in results)
+                    _imagesRecords.Add(image);
+
+                _view.QueueLabel.Text = BuildLocalLibraryCountText();
+                if (_imagesRecords.Count == 0)
+                {
+                    _index = 0;
+                    _view.ImageList.SelectedIndex = -1;
+                    ClearPreview();
+                    _view.StatusLabel.Text = string.IsNullOrWhiteSpace(query)
+                        ? "No images loaded"
+                        : "No files match the current search";
+                    return;
+                }
+
+                var nextIndex = currentPath is null
+                    ? -1
+                    : FindVisibleImageRecordIndex(currentPath);
+                if (nextIndex < 0)
+                    nextIndex = 0;
+
+                var selectionChanged = currentPath is null ||
+                    !string.Equals(
+                        currentPath,
+                        _imagesRecords[nextIndex].FullPath,
+                        StringComparison.OrdinalIgnoreCase);
+                _index = nextIndex;
+                _view.ImageList.SelectedIndex = nextIndex;
+                if (selectionChanged)
+                    _ = ShowImageAsync();
+
+                _view.StatusLabel.Text = string.IsNullOrWhiteSpace(query)
+                    ? $"{_imagesRecords.Count:N0} images"
+                    : $"Showing {_imagesRecords.Count:N0} of {_allImagesRecords.Count:N0} files";
+                UpdateControls();
+            });
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+        }
+        finally
+        {
+            if (ReferenceEquals(_localSearchCancellation, cancellation))
+                _localSearchCancellation = null;
+            cancellation.Dispose();
+        }
+    }
+
+    private bool LocalSearchCanMatchTags()
+    {
+        var query = _view.SearchBox.Text?.Trim() ?? string.Empty;
+        if (query.Length < 2)
+            return false;
+
+        var terms = Regex.Matches(query, "\"(?:\\\\.|[^\"\\\\])*\"|\\S+")
+            .Select(match => match.Value.Trim('"'))
+            .Where(term => term.Length > 0)
+            .Select(term => term.Length > 1 && term[0] == '-' ? term[1..] : term);
+
+        return terms.Any(term =>
+            !term.StartsWith("name:", StringComparison.OrdinalIgnoreCase) &&
+            !term.StartsWith("ext:", StringComparison.OrdinalIgnoreCase) &&
+            !term.StartsWith("re:", StringComparison.OrdinalIgnoreCase));
+    }
+
+    private static bool MatchesLocalLibrarySearch(ImageFileRecord image, string query)
+    {
+        if (string.IsNullOrWhiteSpace(query))
+            return true;
+
+        var terms = Regex.Matches(query, "\"(?:\\\\.|[^\"\\\\])*\"|\\S+")
+            .Select(match => match.Value.Trim('"'))
+            .Where(term => term.Length > 0)
+            .ToArray();
+        foreach (var rawTerm in terms)
+        {
+            var negative = rawTerm.Length > 1 && rawTerm[0] == '-';
+            var term = negative ? rawTerm[1..] : rawTerm;
+            var matches = MatchesLocalLibraryTerm(image, term);
+            if (negative ? matches : !matches)
+                return false;
+        }
+
+        return true;
+    }
+
+    private static bool MatchesLocalLibraryTerm(ImageFileRecord image, string term)
+    {
+        if (term.StartsWith("re:", StringComparison.OrdinalIgnoreCase))
+        {
+            try
+            {
+                return Regex.IsMatch(
+                    image.FileName,
+                    term[3..],
+                    RegexOptions.IgnoreCase | RegexOptions.CultureInvariant,
+                    TimeSpan.FromMilliseconds(100));
+            }
+            catch (ArgumentException) { return false; }
+            catch (RegexMatchTimeoutException) { return false; }
+        }
+
+        if (term.StartsWith("ext:", StringComparison.OrdinalIgnoreCase))
+        {
+            var extension = term[4..].TrimStart('.', '*');
+            return extension.Length > 0 &&
+                   Path.GetExtension(image.FullPath).Equals("." + extension, StringComparison.OrdinalIgnoreCase);
+        }
+
+        if (term.StartsWith("name:", StringComparison.OrdinalIgnoreCase))
+            return image.FileName.Contains(term[5..], StringComparison.OrdinalIgnoreCase);
+
+        if (term.StartsWith("local:", StringComparison.OrdinalIgnoreCase))
+            return image.LocalTags.Any(tag => tag.Contains(term[6..], StringComparison.OrdinalIgnoreCase));
+
+        if (term.StartsWith("source:", StringComparison.OrdinalIgnoreCase))
+            return image.ProviderTags.Any(tag => tag.Contains(term[7..], StringComparison.OrdinalIgnoreCase));
+
+        if (term.StartsWith("tag:", StringComparison.OrdinalIgnoreCase))
+        {
+            var tag = term[4..];
+            return image.LocalTags.Any(value => value.Contains(tag, StringComparison.OrdinalIgnoreCase)) ||
+                   image.ProviderTags.Any(value => value.Contains(tag, StringComparison.OrdinalIgnoreCase));
+        }
+
+        var extensionTerm = term.TrimStart('.');
+        return image.FileName.Contains(term, StringComparison.OrdinalIgnoreCase) ||
+               (extensionTerm.Length > 0 &&
+                Path.GetExtension(image.FullPath).Contains(extensionTerm, StringComparison.OrdinalIgnoreCase)) ||
+               image.LocalTags.Any(tag => tag.Contains(term, StringComparison.OrdinalIgnoreCase)) ||
+               image.ProviderTags.Any(tag => tag.Contains(term, StringComparison.OrdinalIgnoreCase));
+    }
+
+    private int FindVisibleImageRecordIndex(string fullPath)
+    {
+        for (var index = 0; index < _imagesRecords.Count; index++)
+        {
+            if (string.Equals(_imagesRecords[index].FullPath, fullPath, StringComparison.OrdinalIgnoreCase))
+                return index;
+        }
+        return -1;
     }
 
     private async Task SortCurrentAsync(SortDestination destination, SortMode? modeOverride = null)
@@ -328,6 +592,9 @@ internal sealed class LocalLibraryController : IDisposable
             if (mode == SortMode.Move)
             {
                 _imagesRecords.RemoveAt(_index);
+                var allIndex = FindImageRecordIndex(item.FullPath);
+                if (allIndex >= 0)
+                    _allImagesRecords.RemoveAt(allIndex);
                 _index = Math.Min(_index, Math.Max(0, _imagesRecords.Count - 1));
             }
             else
@@ -335,7 +602,7 @@ internal sealed class LocalLibraryController : IDisposable
                 _index = Math.Min(_index + 1, _imagesRecords.Count - 1);
             }
 
-            _view.QueueLabel.Text = $"{_imagesRecords.Count:N0} images remaining";
+            _view.QueueLabel.Text = BuildLocalLibraryCountText();
             if (_imagesRecords.Count == 0)
                 ClearPreview();
             else
@@ -390,8 +657,9 @@ internal sealed class LocalLibraryController : IDisposable
             if (operation.Mode == SortMode.Move)
             {
                 var info = new FileInfo(operation.SourcePath);
-                _imagesRecords.Insert(Math.Clamp(_index, 0, _imagesRecords.Count),
-                    new ImageFileRecord(operation.SourcePath, info.Length, info.LastWriteTimeUtc));
+                var restored = new ImageFileRecord(operation.SourcePath, info.Length, info.LastWriteTimeUtc);
+                _allImagesRecords.Add(restored);
+                await ApplyLocalLibrarySearchFilterAsync();
             }
             _index = Math.Clamp(_index, 0, Math.Max(0, _imagesRecords.Count - 1));
             _view.ImageList.SelectedIndex = _index;
@@ -580,11 +848,15 @@ internal sealed class LocalLibraryController : IDisposable
 
         var recordIndex = FindImageRecordIndex(item.FullPath);
         if (recordIndex >= 0)
-            _imagesRecords[recordIndex] = _imagesRecords[recordIndex] with
+            _allImagesRecords[recordIndex] = _allImagesRecords[recordIndex] with
             {
                 LocalTags = names,
-                ProviderTags = providerNames
+                ProviderTags = providerNames,
+                TagMetadataLoaded = true
             };
+        var visibleRecordIndex = FindVisibleImageRecordIndex(item.FullPath);
+        if (visibleRecordIndex >= 0 && recordIndex >= 0)
+            _imagesRecords[visibleRecordIndex] = _allImagesRecords[recordIndex];
 
         RenderProviderTags(providerNames);
         _view.LocalTagsPanel.Children.Clear();
@@ -620,6 +892,8 @@ internal sealed class LocalLibraryController : IDisposable
         }
 
         SetLocalTagEditorEnabled(true);
+        if (LocalSearchCanMatchTags())
+            await ApplyLocalLibrarySearchFilterAsync();
     }
 
     private void RenderProviderTags(IReadOnlyList<string> providerTags)
@@ -768,9 +1042,9 @@ internal sealed class LocalLibraryController : IDisposable
 
     private int FindImageRecordIndex(string fullPath)
     {
-        for (var index = 0; index < _imagesRecords.Count; index++)
+        for (var index = 0; index < _allImagesRecords.Count; index++)
         {
-            if (string.Equals(_imagesRecords[index].FullPath, fullPath, StringComparison.OrdinalIgnoreCase))
+            if (string.Equals(_allImagesRecords[index].FullPath, fullPath, StringComparison.OrdinalIgnoreCase))
                 return index;
         }
         return -1;
@@ -828,8 +1102,11 @@ internal sealed class LocalLibraryController : IDisposable
         _tagEditorCancellation?.Dispose();
         _tagEditorCancellation = null;
         _tagSuggestionsCancellation?.Cancel();
+        _tagSuggestionsCancellation?.Dispose();
+        _tagSuggestionsCancellation = null;
         _selectedTagAssetId = null;
         _selectedTagPath = null;
+        _view.ProviderTagsPanel.Children.Clear();
         _view.LocalTagsPanel.Children.Clear();
         SetLocalTagEditorEnabled(false);
         _view.PreviewImage.Source = null;
@@ -942,12 +1219,19 @@ internal sealed class LocalLibraryController : IDisposable
                 }
             }
 
-            for (var index = 0; index < _imagesRecords.Count; index++)
+            for (var index = 0; index < _allImagesRecords.Count; index++)
             {
-                var image = _imagesRecords[index];
+                var image = _allImagesRecords[index];
                 labels.TryGetValue(Path.GetFullPath(image.FullPath), out var label);
                 if (!string.Equals(image.DuplicateLabel, label, StringComparison.Ordinal))
-                    _imagesRecords[index] = image with { DuplicateLabel = label };
+                    _allImagesRecords[index] = image with { DuplicateLabel = label };
+            }
+
+            for (var index = 0; index < _imagesRecords.Count; index++)
+            {
+                var masterIndex = FindImageRecordIndex(_imagesRecords[index].FullPath);
+                if (masterIndex >= 0)
+                    _imagesRecords[index] = _allImagesRecords[masterIndex];
             }
 
             if (labels.Count > 0)
@@ -964,6 +1248,8 @@ internal sealed class LocalLibraryController : IDisposable
     {
         _scanCancellation?.Cancel();
         _scanCancellation?.Dispose();
+        _localSearchCancellation?.Cancel();
+        _localSearchCancellation?.Dispose();
         _previewCancellation?.Cancel();
         _previewCancellation?.Dispose();
         _tagEditorCancellation?.Cancel();
