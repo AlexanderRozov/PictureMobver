@@ -216,7 +216,11 @@
               <TextBlock Text="Use ~tag for OR groups, rating:safe, order:score, id:123. Exclusions can be added above."
                          Foreground="{DynamicResource SubtleTextBrush}" FontSize="9" TextWrapping="Wrap"/>
             </StackPanel>
-            <Button Grid.Row="6" x:Name="GallerySearchButton" Classes="accent" Content="Search" HorizontalAlignment="Stretch" MinHeight="38"/>
+            <Grid Grid.Row="6" ColumnDefinitions="*,Auto" ColumnSpacing="6">
+              <Button x:Name="GallerySearchButton" Classes="accent" Content="Search" HorizontalAlignment="Stretch" MinHeight="38"/>
+              <Button Grid.Column="1" x:Name="GalleryResetFiltersButton" Content="Reset" MinWidth="76" MinHeight="38"
+                      ToolTip.Tip="Clear include/exclude tags and advanced query. Restore all posts already loaded; stored image tags are not changed."/>
+            </Grid>
             <StackPanel Grid.Row="8" Spacing="7" Margin="2,10,2,2">
               <TextBlock x:Name="GalleryMetadataLabel" Text="Results: 0 posts" Foreground="{DynamicResource SecondaryTextBrush}"
                          FontSize="11" TextWrapping="Wrap" MaxHeight="48"/>
