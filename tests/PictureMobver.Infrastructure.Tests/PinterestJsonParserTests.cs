@@ -41,7 +41,7 @@ public sealed class PinterestJsonParserTests
 
         Assert.Equal("pinterest", post.SourceId);
         Assert.Equal(987654321L, post.Id);
-        Assert.Equal("https://i.pinimg.com/150x150/aa/bb/cc/small.jpg", post.PreviewUrl);
+        Assert.Equal("https://i.pinimg.com/400x300/aa/bb/cc/medium.jpg", post.PreviewUrl);
         Assert.Equal("https://i.pinimg.com/originals/aa/bb/cc/full.png", post.FileUrl);
         Assert.Equal(2400, post.Width);
         Assert.Equal(3200, post.Height);
