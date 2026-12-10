@@ -51,6 +51,7 @@ public sealed partial class MainWindow : Window
             GalleryNegativeSelectedTags,
             GallerySearchBox,
             GallerySearchButton,
+            GalleryResetFiltersButton,
             GalleryMetadataLabel,
             GallerySourceStatsPanel,
             GalleryPageSizeSlider,
