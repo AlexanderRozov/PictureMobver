@@ -188,7 +188,7 @@ internal sealed partial class GalleryController
             _view.PinterestBrowserStopButton.IsEnabled = true;
             var interval = Math.Max(500, (int)(_view.PinterestScrollSpeedSlider.Value * 1000));
             await _view.PinterestBrowserWebView.InvokeScript(
-                $"window.__pictureMobverPinterestStop?.(); window.__pictureMobverPinterestStart?.({interval});");
+                $"window.__pictureMobverPinterestInterval = {interval};\n" + PinterestCollectorScript);
             _view.PinterestBrowserStatusLabel.Text = "Automatically collecting Pins while scrolling…";
         };
         _view.PinterestBrowserStopButton.Click += async (_, _) =>
