@@ -19,8 +19,7 @@ namespace PictureMobver.App.Features.Gallery;
 
 /// <summary>
 /// Presenter for every gallery workflow: search aggregation, tag criteria, session restore,
-/// thumbnails, preview, persistent queue, Download all, the sequential viewer and the X
-/// capture bridge. It is split into feature partials; the Avalonia window is reduced to
+/// thumbnails, preview, persistent queue, Download all, the sequential viewer, and the X/Pinterest browser capture bridges. It is split into feature partials; the Avalonia window is reduced to
 /// composition, control lookup and lifecycle forwarding.
 /// </summary>
 internal sealed partial class GalleryController : IDisposable
