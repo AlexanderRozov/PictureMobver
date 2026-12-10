@@ -90,4 +90,14 @@ internal sealed record GalleryView(
     TextBlock XScrollSpeedLabel,
     TextBlock XBrowserDestinationLabel,
     TextBlock XCaptureStatsLabel,
-    NativeWebView XBrowserWebView);
+    NativeWebView XBrowserWebView,
+    TextBox PinterestBrowserAddressBox,
+    Button PinterestBrowserOpenButton,
+    Button PinterestBrowserCaptureButton,
+    Button PinterestBrowserDestinationButton,
+    TextBlock PinterestBrowserStatusLabel,
+    Button PinterestBrowserStartButton,
+    Button PinterestBrowserStopButton,
+    TextBlock PinterestBrowserDestinationLabel,
+    TextBlock PinterestCaptureStatsLabel,
+    NativeWebView PinterestBrowserWebView);
