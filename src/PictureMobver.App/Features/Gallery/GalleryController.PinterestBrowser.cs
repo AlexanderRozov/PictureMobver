@@ -24,7 +24,8 @@ internal sealed partial class GalleryController
                 const mediaUrls = Array.from(new Set(images.flatMap(image =>
                     [image.currentSrc, image.src, image.getAttribute('srcset') || '']
                         .flatMap(value => value.split(',').map(part => part.trim().split(/\s+/)[0]))
-                        .filter(url => url && /^https:\/\/i\.pinimg\.com\//i.test(url)))));
+                        .filter(url => url && /^https:\/\/i\.pinimg\.com\//i.test(url)))))
+                    .sort((a, b) => mediaRank(b) - mediaRank(a));
                 if (!mediaUrls.length) continue;
                 seen.add(match[1]);
                 captured.push({
@@ -54,7 +55,8 @@ internal sealed partial class GalleryController
                     const mediaUrls = Array.from(new Set(images.flatMap(image =>
                         [image.currentSrc, image.src, image.getAttribute('srcset') || '']
                             .flatMap(value => value.split(',').map(part => part.trim().split(/\s+/)[0]))
-                            .filter(url => url && /^https:\/\/i\.pinimg\.com\//i.test(url)))));
+                            .filter(url => url && /^https:\/\/i\.pinimg\.com\//i.test(url)))))
+                        .sort((a, b) => mediaRank(b) - mediaRank(a));
                     if (!mediaUrls.length) continue;
                     seen.add(match[1]);
                     captured.push({ pinId: match[1], postUrl: anchor.href,
