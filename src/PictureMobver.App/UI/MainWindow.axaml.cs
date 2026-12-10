@@ -127,6 +127,8 @@ public sealed partial class MainWindow : Window
             PinterestBrowserStopButton,
             PinterestBrowserDestinationLabel,
             PinterestCaptureStatsLabel,
+            PinterestScrollSpeedSlider,
+            PinterestScrollSpeedLabel,
             PinterestBrowserWebView);
 
         var localLibraryView = new LocalLibraryView(
