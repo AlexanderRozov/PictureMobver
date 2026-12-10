@@ -102,6 +102,32 @@ Do not make a universal image-processing abstraction with dozens of options. Pre
 
 These are App-level presentation policies, not yet Application use cases. Keep them there until a second consumer justifies moving them inward.
 
+
+### Gallery thumbnail pipeline audit
+
+- The decoded Avalonia bitmap cache is independently byte-bounded at 128 MiB. Its LRU eviction calls `GalleryPostPreview.ReleaseThumbnail()`, so an evicted item no longer retains its decoded pixels; the post and its successful-load state remain available for viewport rehydration.
+- The compressed thumbnail cache is independently byte-bounded at 64 MiB. Only responses up to 512 KiB are retained; a larger response is decoded and then discarded, so revisiting that item can require another provider request. This is a deliberate memory-versus-network trade-off, not a second decoded-image cache.
+- Gallery background batches and visible-window restoration share one gallery cancellation token and are guarded by mutually exclusive loading flags. The bounded channel has at most twice the configured worker count queued, and the worker count is clamped to 1–8. Scrolling requests restoration; it does not create a second background producer.
+- Bitmap ownership is explicit: the Skia tile is disposed after its pixels are copied into an Avalonia `WriteableBitmap`; the LRU owns the item's residency policy; `GalleryPostPreview` disposes replaced/released bitmaps; controller reset and disposal clear the LRU and dispose remaining previews.
+- The controller now detaches `OnGalleryResultsScrollChanged` from the discovered `ScrollViewer` during disposal, avoiding a stale event subscription while the view is being torn down.
+- No duplicate in-flight request for the same post is expected from viewport restoration because restore and background loading are mutually guarded. There is no URL-level in-flight deduplication across *different* posts that happen to share one preview URL; do not add that complexity unless duplicate URLs are observed in provider data.
+- The two cache budgets are separate, not one global process-memory ceiling. During network reads, each worker can temporarily hold a MemoryStream buffer and the resulting byte array (up to the 4 MiB response limit); with eight workers this can add transient memory beyond the 64 MiB compressed cache and 128 MiB bitmap cache. Keep this distinction visible in future memory tuning rather than describing the current limits as a 192 MiB hard total.
+- The current tile renderer decodes source pixels to a bounded 420×420 intermediate and composes a 256×256 tile for gallery cards. The shared decoder's global 4,194,304-pixel cap is therefore a safety ceiling, not the normal gallery tile allocation.
+- No cache-size or concurrency defaults were changed in this audit: there is not yet profiling evidence that justifies changing user-visible throughput or cache behavior. Tests/build/CI remain deferred until explicitly requested.
+
+
+### Gallery image viewer audit
+
+- The viewer already delegates navigation, selected position, loading state and command availability to the Application `GalleryViewerViewModel`. Keep that boundary; do not introduce a second navigation controller.
+- The remaining `GalleryImageViewerWindow` still combines Avalonia presentation with media staging/retry, disk-cache coordination, prefetch, bitmap decoding, animation playback, save/convert and sequential-download orchestration. These are distinct responsibilities, but should be extracted in small slices rather than another broad rewrite.
+- Found and fixed an ownership bug in the viewer-scoped disk LRU: prefetching the next original could evict the currently displayed original when their combined size exceeded the 768 MiB cache budget. The active cache key is now pinned; trimming evicts the oldest non-active entry first. If the active original alone exceeds the budget, it remains available until it is no longer active.
+- The viewer releases the previous active key only after cancelling and awaiting its prefetch, then pins the newly loaded cache entry before starting the next prefetch. Sequential mode continues to own its staged file directly and does not use the disk cache.
+- Window shutdown now cancels and awaits the active media load as well as prefetch before disposing the viewer cache. This prevents in-flight staging/cache operations from racing cache disposal and staged-file cleanup.
+- Added a focused disk-cache test proving that a prefetched item is evicted rather than the active original when the cache budget is exceeded. The test is authored but has not been run.
+- Memory note: still images are staged to disk; animated GIF/WebP additionally retain the complete encoded file in a managed byte array while playing. The decoder caps each animation frame at 256 MiB decoded, but the encoded animation buffer can still be as large as the viewer's 512 MiB staged-file limit. Keep this as a separate future memory-policy decision; do not silently lower accepted file sizes without a product decision.
+- Next extraction candidate: move media staging/retry/cache/prefetch coordination into one App-level `GalleryViewerMediaSession`, leaving the window to own Avalonia bitmap presentation, animation controls and save dialogs. Keep Skia native objects inside Infrastructure and do not expose them through Application/Core.
+- Build, tests and CI remain deferred until explicitly requested.
+
 ## Target dependency flow
 
 ```
@@ -194,3 +220,12 @@ SkiaSharp remains an Infrastructure implementation detail. Never expose native S
 - The change reduces responsibility or duplication in a measurable way and does not add abstraction without a consumer.
 
 - Added rotated-JPEG preview and compression-output tests, including a non-square preview-bound case. These tests are authored but have not been run.
+
+- Made Skia resampling explicit for preview normalization and gallery cover/contain rendering. These presentation paths use linear sampling rather than relying on the default nearest-neighbour mode. Perceptual-hash normalization deliberately retains Skia's previous default sampling to avoid silently changing persisted pHash semantics; any future hash-algorithm change must include a version/migration strategy.
+
+- Tightened native-buffer ownership in the shared decoder: cache and validate the native pixel pointer before copying, and dispose the destination bitmap if preview-buffer conversion fails. Added exception-safe disposal to perceptual-hash normalization as well.
+
+- Removed the preview provider's unbounded `SKBitmap.Decode(stream)` fallback. If BGRA scaled decode is rejected, the provider retries through `SKCodec.GetPixels` using RGBA output at the same bounded dimensions; the result is then normalized back to canonical BGRA premultiplied pixels.
+- Added a shared decode-output ceiling of 4096 pixels per dimension and 4,194,304 pixels total. This also protects callers that accidentally request very large preview bounds; no source image is upscaled.
+- Capped each preview provider's concurrent decode slots at four (default remains two), even if a caller supplies a larger value.
+- Added tests for the global pixel budget and bounded RGBA fallback normalization. They are authored but not executed.

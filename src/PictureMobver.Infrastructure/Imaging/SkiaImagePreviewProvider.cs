@@ -15,8 +15,9 @@ public sealed class SkiaImagePreviewProvider : IImagePreviewProvider
 
     public SkiaImagePreviewProvider(IImageSourceProvider source, int maxConcurrentDecodes = 2)
     {
+        ArgumentNullException.ThrowIfNull(source);
         _source = source;
-        _decodeSlots = new SemaphoreSlim(Math.Max(1, maxConcurrentDecodes));
+        _decodeSlots = new SemaphoreSlim(Math.Clamp(maxConcurrentDecodes, 1, 4));
     }
 
     public async Task<ImagePreview> LoadAsync(ImageAsset asset, int maxWidth, int maxHeight, CancellationToken cancellationToken = default)
@@ -31,24 +32,29 @@ public sealed class SkiaImagePreviewProvider : IImagePreviewProvider
             // Never pass codec.Info through to the UI. Indexed, grayscale, 16-bit and
             // opaque sources are converted by the shared decoder into canonical BGRA.
             using var bitmap = SkiaBitmapDecoder.TryDecodeBounded(
-                stream, maxWidth, maxHeight, out var result, out var encodedOrigin, asset.DisplayName);
+                stream, maxWidth, maxHeight, out var result, out _, asset.DisplayName);
             if (bitmap is not null)
                 return SkiaBitmapDecoder.ToPreview(bitmap);
 
-            // A few codec/source combinations reject direct conversion to the requested
-            // output buffer. Retry through Skia's bitmap decoder and an explicit canvas
-            // conversion; this also normalizes the source alpha type before Avalonia sees it.
+            // Some codecs reject BGRA output for scaled decoding. Retry with RGBA,
+            // but keep the same bounded dimensions: never decode the full source as fallback.
             cancellationToken.ThrowIfCancellationRequested();
             await using var fallbackStream = await _source.OpenReadAsync(asset, cancellationToken).ConfigureAwait(false);
-            using var decoded = SKBitmap.Decode(fallbackStream);
-            if (decoded is null)
-                throw new InvalidDataException($"Image decode failed ({result}) and fallback decoding failed: {asset.DisplayName}");
+            using var fallbackBitmap = SkiaBitmapDecoder.TryDecodeBounded(
+                fallbackStream,
+                maxWidth,
+                maxHeight,
+                out var fallbackResult,
+                out _,
+                asset.DisplayName,
+                SKColorType.Rgba8888,
+                SKAlphaType.Premul);
+            if (fallbackBitmap is null)
+                throw new InvalidDataException(
+                    $"Image decode failed ({result}); bounded RGBA fallback failed ({fallbackResult}): {asset.DisplayName}");
 
-            using var oriented = encodedOrigin == SKEncodedOrigin.TopLeft
-                ? null
-                : SkiaImageOrientation.Apply(decoded, encodedOrigin);
             using var normalized = SkiaBitmapDecoder.ResizeAndNormalize(
-                oriented ?? decoded, maxWidth, maxHeight);
+                fallbackBitmap, maxWidth, maxHeight);
             return SkiaBitmapDecoder.ToPreview(normalized);
         }
         finally

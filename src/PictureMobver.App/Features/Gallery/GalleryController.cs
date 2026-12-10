@@ -360,6 +360,14 @@ internal sealed partial class GalleryController : IDisposable
 
     public void Dispose()
     {
+        // The ScrollViewer can outlive this presenter while the view is being torn down.
+        // Detach the event so it cannot retain or call a disposed controller.
+        if (_galleryResultsScrollViewer is not null)
+        {
+            _galleryResultsScrollViewer.ScrollChanged -= OnGalleryResultsScrollChanged;
+            _galleryResultsScrollViewer = null;
+        }
+
         // Stop the viewer before disposing the provider instances it may still be cancelling/awaiting.
         _sequentialGalleryViewer?.Close();
         _galleryPreviewCancellation?.Cancel();

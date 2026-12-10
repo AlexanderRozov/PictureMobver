@@ -40,6 +40,61 @@ public sealed class SkiaImagePreviewProviderTests
 
 
     [Fact]
+    public async Task Preview_RespectsGlobalPixelBudgetWhenRequestedBoundsAreHuge()
+    {
+        var bytes = CreatePng(
+            SKAlphaType.Opaque,
+            SKColors.White,
+            SKColors.Black,
+            width: 3000,
+            height: 2000);
+        var provider = new SkiaImagePreviewProvider(new SkiaPreviewMemoryImageSource(bytes));
+
+        var preview = await provider.LoadAsync(CreateAsset("six-megapixel.png"), 20_000, 20_000);
+
+        Assert.True((long)preview.Width * preview.Height <= SkiaBitmapDecoder.MaximumPreviewPixels);
+        Assert.True(preview.Width <= SkiaBitmapDecoder.MaximumPreviewDimension);
+        Assert.True(preview.Height <= SkiaBitmapDecoder.MaximumPreviewDimension);
+        Assert.True(preview.Width < 3000);
+        Assert.True(preview.Height < 2000);
+        Assert.Equal(preview.Width * 4, preview.RowBytes);
+    }
+
+    [Fact]
+    public void BoundedRgbaFallback_CanBeNormalizedToCanonicalPreview()
+    {
+        var bytes = CreatePng(
+            SKAlphaType.Unpremul,
+            SKColors.Transparent,
+            new SKColor(200, 100, 50, 128),
+            width: 400,
+            height: 200);
+        using var stream = new MemoryStream(bytes, writable: false);
+        using var decoded = SkiaBitmapDecoder.TryDecodeBounded(
+            stream,
+            100,
+            100,
+            out var result,
+            out _,
+            "rgba-fallback.png",
+            SKColorType.Rgba8888,
+            SKAlphaType.Premul);
+
+        Assert.NotNull(decoded);
+        Assert.Equal(SKCodecResult.Success, result);
+        Assert.Equal(100, decoded.Width);
+        Assert.Equal(50, decoded.Height);
+
+        using var normalized = SkiaBitmapDecoder.ResizeAndNormalize(decoded, 100, 100);
+        var preview = SkiaBitmapDecoder.ToPreview(normalized);
+
+        Assert.Equal(SKColorType.Bgra8888, normalized.Info.ColorType);
+        Assert.Equal(SKAlphaType.Premul, normalized.Info.AlphaType);
+        Assert.Equal(100, preview.Width);
+        Assert.Equal(50, preview.Height);
+    }
+
+    [Fact]
     public async Task Preview_KeepsRotatedImageInsideNonSquareBounds()
     {
         using var source = new SKBitmap(new SKImageInfo(400, 200, SKColorType.Bgra8888, SKAlphaType.Premul));

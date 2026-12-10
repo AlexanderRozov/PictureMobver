@@ -120,25 +120,32 @@ public sealed class ImageFileHasher
     {
         var result = new SKBitmap(new SKImageInfo(
             DctInputSize, DctInputSize, SKColorType.Bgra8888, SKAlphaType.Premul));
+        try
+        {
+            using var canvas = new SKCanvas(result);
+            canvas.Clear(SKColors.White);
 
-        using var canvas = new SKCanvas(result);
-        canvas.Clear(SKColors.White);
-
-        // Preserve the original aspect ratio. Stretching would make portrait and
-        // landscape variants of the same image produce unnecessarily different hashes.
-        var scale = Math.Min(
-            (double)DctInputSize / source.Width,
-            (double)DctInputSize / source.Height);
-        var width = (float)(source.Width * scale);
-        var height = (float)(source.Height * scale);
-        var left = (DctInputSize - width) / 2f;
-        var top = (DctInputSize - height) / 2f;
-        canvas.DrawBitmap(
-            source,
-            new SKRect(left, top, left + width, top + height),
-            SkiaBitmapDecoder.ResizeSampling);
-        canvas.Flush();
-        return result;
+            // Preserve the original aspect ratio. Stretching would make portrait and
+            // landscape variants of the same image produce unnecessarily different hashes.
+            var scale = Math.Min(
+                (double)DctInputSize / source.Width,
+                (double)DctInputSize / source.Height);
+            var width = (float)(source.Width * scale);
+            var height = (float)(source.Height * scale);
+            var left = (DctInputSize - width) / 2f;
+            var top = (DctInputSize - height) / 2f;
+            canvas.DrawBitmap(
+                source,
+                new SKRect(left, top, left + width, top + height),
+                SKSamplingOptions.Default);
+            canvas.Flush();
+            return result;
+        }
+        catch
+        {
+            result.Dispose();
+            throw;
+        }
     }
 
     private static ulong ComputeDHash(SKBitmap bitmap)

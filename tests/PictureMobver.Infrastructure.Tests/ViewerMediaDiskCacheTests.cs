@@ -53,5 +53,30 @@ public sealed class ViewerMediaDiskCacheTests
         Assert.False(File.Exists(third.Path));
     }
 
+
+    [Fact]
+    public async Task ActiveOriginalIsNotEvictedByPrefetchWhenDiskBudgetIsExceeded()
+    {
+        using var store = new ViewerCacheIsolatedMediaFileStore();
+        var active = await store.CreateStagedAsync("123456");
+        var prefetched = await store.CreateStagedAsync("abcdef");
+        var cache = new ViewerMediaDiskCache(store, capacityBytes: 8);
+        var activeKey = new ViewerMediaCacheKey("danbooru", 1, 0);
+        var prefetchedKey = new ViewerMediaCacheKey("danbooru", 2, 0);
+
+        await cache.StoreAsync(activeKey, new CachedViewerMedia(active, false, false));
+        await cache.SetActiveAsync(activeKey);
+        await cache.StoreAsync(prefetchedKey, new CachedViewerMedia(prefetched, false, false));
+
+        Assert.True(cache.TryGet(activeKey, out var cachedActive));
+        Assert.Equal(active.Path, cachedActive.File.Path);
+        Assert.False(cache.TryGet(prefetchedKey, out _));
+        Assert.True(File.Exists(active.Path));
+        Assert.False(File.Exists(prefetched.Path));
+
+        await cache.SetActiveAsync(null);
+        await cache.DisposeAsync();
+        Assert.False(File.Exists(active.Path));
+    }
     
 }

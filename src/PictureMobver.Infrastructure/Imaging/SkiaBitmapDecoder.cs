@@ -6,10 +6,14 @@ namespace PictureMobver.Infrastructure.Imaging;
 
 /// <summary>
 /// Shared bounded Skia decode policy for preview and gallery thumbnail pipelines.
-/// Returned bitmaps are caller-owned and use BGRA8888 with premultiplied alpha.
+/// Default output is BGRA8888 with premultiplied alpha; alternate decode formats
+/// are normalized before crossing the ImagePreview boundary.
 /// </summary>
 internal static class SkiaBitmapDecoder
 {
+    internal const int MaximumPreviewDimension = 4096;
+    internal const long MaximumPreviewPixels = 4_194_304;
+
     // Linear filtering avoids nearest-neighbour artifacts during thumbnail and preview downscaling.
     public static readonly SKSamplingOptions ResizeSampling = new(SKFilterMode.Linear);
 
@@ -19,7 +23,8 @@ internal static class SkiaBitmapDecoder
         int maxHeight,
         string? sourceName = null)
     {
-        var bitmap = TryDecodeBounded(stream, maxWidth, maxHeight, out var result, sourceName);
+        var bitmap = TryDecodeBounded(
+            stream, maxWidth, maxHeight, out var result, out _, sourceName);
         return bitmap ?? throw new InvalidDataException(
             $"Skia image decode failed ({result}){FormatSourceName(sourceName)}.");
     }
@@ -30,7 +35,9 @@ internal static class SkiaBitmapDecoder
         int maxHeight,
         out SKCodecResult result,
         out SKEncodedOrigin encodedOrigin,
-        string? sourceName = null)
+        string? sourceName = null,
+        SKColorType colorType = SKColorType.Bgra8888,
+        SKAlphaType alphaType = SKAlphaType.Premul)
     {
         ArgumentNullException.ThrowIfNull(stream);
         ValidateBounds(maxWidth, maxHeight);
@@ -52,11 +59,17 @@ internal static class SkiaBitmapDecoder
             sourceInfo.Width,
             sourceInfo.Height,
             swapsDimensions ? maxHeight : maxWidth,
-            swapsDimensions ? maxWidth : maxHeight);
+            swapsDimensions ? maxWidth : maxHeight,
+            colorType,
+            alphaType);
         var bitmap = new SKBitmap(targetInfo);
         try
         {
-            result = codec.GetPixels(targetInfo, bitmap.GetPixels());
+            var pixelAddress = bitmap.GetPixels();
+            if (pixelAddress == IntPtr.Zero)
+                throw new InvalidDataException("Skia could not allocate the bounded decode pixel buffer.");
+
+            result = codec.GetPixels(targetInfo, pixelAddress);
             if (result is not (SKCodecResult.Success or SKCodecResult.IncompleteInput))
             {
                 bitmap.Dispose();
@@ -89,7 +102,8 @@ internal static class SkiaBitmapDecoder
             throw new InvalidDataException("The source bitmap has invalid dimensions.");
 
         var targetInfo = CreateTargetInfo(
-            source.Width, source.Height, maxWidth, maxHeight);
+            source.Width, source.Height, maxWidth, maxHeight,
+            SKColorType.Bgra8888, SKAlphaType.Premul);
         var normalized = new SKBitmap(targetInfo);
         try
         {
@@ -112,16 +126,17 @@ internal static class SkiaBitmapDecoder
     public static ImagePreview ToPreview(SKBitmap bitmap)
     {
         ArgumentNullException.ThrowIfNull(bitmap);
+        var pixelAddress = bitmap.GetPixels();
         if (bitmap.Width <= 0 || bitmap.Height <= 0 ||
             bitmap.Info.ColorType != SKColorType.Bgra8888 ||
             bitmap.Info.AlphaType != SKAlphaType.Premul ||
             bitmap.RowBytes < checked(bitmap.Width * 4) ||
-            bitmap.GetPixels() == IntPtr.Zero)
+            pixelAddress == IntPtr.Zero)
             throw new InvalidDataException("The decoded bitmap is not canonical BGRA premultiplied data.");
 
         var byteCount = checked(bitmap.RowBytes * bitmap.Height);
         var pixels = new byte[byteCount];
-        Marshal.Copy(bitmap.GetPixels(), pixels, 0, byteCount);
+        Marshal.Copy(pixelAddress, pixels, 0, byteCount);
         return new ImagePreview(bitmap.Width, bitmap.Height, bitmap.RowBytes, pixels);
     }
 
@@ -137,13 +152,17 @@ internal static class SkiaBitmapDecoder
             preview.Width, preview.Height, SKColorType.Bgra8888, SKAlphaType.Premul));
         try
         {
+            var pixelAddress = bitmap.GetPixels();
+            if (pixelAddress == IntPtr.Zero)
+                throw new InvalidDataException("Skia could not allocate the preview bitmap pixel buffer.");
+
             var rowLength = checked(preview.Width * 4);
             for (var y = 0; y < preview.Height; y++)
             {
                 Marshal.Copy(
                     preview.Pixels,
                     y * preview.RowBytes,
-                    IntPtr.Add(bitmap.GetPixels(), y * bitmap.RowBytes),
+                    IntPtr.Add(pixelAddress, y * bitmap.RowBytes),
                     rowLength);
             }
             return bitmap;
@@ -159,22 +178,31 @@ internal static class SkiaBitmapDecoder
         int sourceWidth,
         int sourceHeight,
         int maxWidth,
-        int maxHeight)
+        int maxHeight,
+        SKColorType colorType,
+        SKAlphaType alphaType)
     {
+        var scaleForPixelBudget = Math.Sqrt(
+            MaximumPreviewPixels / ((double)sourceWidth * sourceHeight));
         var scale = Math.Min(
             1d,
-            Math.Min((double)maxWidth / sourceWidth, (double)maxHeight / sourceHeight));
-        var width = Math.Max(1, (int)Math.Round(sourceWidth * scale));
-        var height = Math.Max(1, (int)Math.Round(sourceHeight * scale));
-        return new SKImageInfo(
-            width, height, SKColorType.Bgra8888, SKAlphaType.Premul);
+            Math.Min(
+                Math.Min((double)maxWidth / sourceWidth, (double)maxHeight / sourceHeight),
+                Math.Min(
+                    Math.Min((double)MaximumPreviewDimension / sourceWidth,
+                        (double)MaximumPreviewDimension / sourceHeight),
+                    scaleForPixelBudget)));
+        var width = Math.Max(1, (int)Math.Floor(sourceWidth * scale));
+        var height = Math.Max(1, (int)Math.Floor(sourceHeight * scale));
+        return new SKImageInfo(width, height, colorType, alphaType);
     }
 
     private static void ValidateBounds(int maxWidth, int maxHeight)
     {
-        if (maxWidth <= 0 || maxHeight <= 0)
-            throw new ArgumentOutOfRangeException(
-                nameof(maxWidth), "Maximum image dimensions must be positive.");
+        if (maxWidth <= 0)
+            throw new ArgumentOutOfRangeException(nameof(maxWidth), "Maximum image width must be positive.");
+        if (maxHeight <= 0)
+            throw new ArgumentOutOfRangeException(nameof(maxHeight), "Maximum image height must be positive.");
     }
 
     private static string FormatSourceName(string? sourceName) =>
