@@ -9,7 +9,8 @@ public sealed class PinterestWebViewGalleryProviderTests
     [Fact]
     public async Task Captured_pin_is_normalized_and_deduplicated()
     {
-        using var provider = new PinterestWebViewGalleryProvider(new HttpClient(new StubHandler()));
+        using var client = new HttpClient(new StubHandler());
+        using var provider = new PinterestWebViewGalleryProvider(client);
         const string payload = """
         [{
           "pinId":"123456789",
