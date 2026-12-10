@@ -37,7 +37,6 @@ public sealed class GalleryViewerSequentialSessionTests
 
                 return GalleryViewerSequentialMediaResult.Success(null, isSample: false);
             },
-            positionChanged: (_, _, _) => { },
             statusChanged: _ => { });
 
         try
@@ -97,7 +96,6 @@ public sealed class GalleryViewerSequentialSessionTests
 
                 return GalleryViewerSequentialMediaResult.Success(null, isSample: false);
             },
-            positionChanged: (_, _, _) => { },
             statusChanged: _ => { });
 
         try
@@ -136,7 +134,6 @@ public sealed class GalleryViewerSequentialSessionTests
                 callbackInvoked = true;
                 return Task.FromResult(GalleryViewerSequentialMediaResult.Success(null, false));
             },
-            positionChanged: (_, _, _) => { },
             statusChanged: _ => { });
 
         try

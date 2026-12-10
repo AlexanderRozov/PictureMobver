@@ -13,7 +13,6 @@ internal sealed class GalleryViewerSequentialSession : IAsyncDisposable
     private readonly GallerySourceProviderRegistry _providers;
     private readonly GalleryDownloadOutcomeJournal? _outcomeJournal;
     private readonly Func<GalleryPost, int, int, CancellationToken, Task<GalleryViewerSequentialMediaResult>> _processMediaAsync;
-    private readonly Action<int, int, int> _positionChanged;
     private readonly Action<string> _statusChanged;
     private readonly CancellationTokenSource _cancellation = new();
     private readonly object _pauseSync = new();
@@ -33,14 +32,12 @@ internal sealed class GalleryViewerSequentialSession : IAsyncDisposable
         GallerySourceProviderRegistry providers,
         GalleryDownloadOutcomeJournal? outcomeJournal,
         Func<GalleryPost, int, int, CancellationToken, Task<GalleryViewerSequentialMediaResult>> processMediaAsync,
-        Action<int, int, int> positionChanged,
         Action<string> statusChanged)
     {
         _posts = posts ?? throw new ArgumentNullException(nameof(posts));
         _providers = providers ?? throw new ArgumentNullException(nameof(providers));
         _outcomeJournal = outcomeJournal;
         _processMediaAsync = processMediaAsync ?? throw new ArgumentNullException(nameof(processMediaAsync));
-        _positionChanged = positionChanged ?? throw new ArgumentNullException(nameof(positionChanged));
         _statusChanged = statusChanged ?? throw new ArgumentNullException(nameof(statusChanged));
     }
 
@@ -119,7 +116,6 @@ internal sealed class GalleryViewerSequentialSession : IAsyncDisposable
                 cancellationToken.ThrowIfCancellationRequested();
 
                 var post = _posts[_postIndex];
-                _positionChanged(_postIndex, _mediaIndex, 0);
 
                 int mediaCount;
                 try
@@ -141,14 +137,12 @@ internal sealed class GalleryViewerSequentialSession : IAsyncDisposable
                     continue;
                 }
 
-                _positionChanged(_postIndex, _mediaIndex, mediaCount);
                 for (var mediaIndex = _mediaIndex; mediaIndex < mediaCount; mediaIndex++)
                 {
                     await WaitUntilResumedAsync(cancellationToken);
                     cancellationToken.ThrowIfCancellationRequested();
 
                     _mediaIndex = mediaIndex;
-                    _positionChanged(_postIndex, mediaIndex, mediaCount);
 
                     GalleryViewerSequentialMediaResult result;
                     try
@@ -210,8 +204,6 @@ internal sealed class GalleryViewerSequentialSession : IAsyncDisposable
     {
         _postIndex++;
         _mediaIndex = 0;
-        if (_postIndex < _posts.Count)
-            _positionChanged(_postIndex, 0, 0);
     }
 
     private async Task RecordOutcomeAsync(

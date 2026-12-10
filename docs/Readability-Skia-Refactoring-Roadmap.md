@@ -393,3 +393,25 @@ No build, tests or CI were run, as requested.
 - Added pixel-coordinate regression tests for all eight orientations and a semi-transparent pixel preservation test.
 - This is a CPU-side Skia raster operation; it does not introduce a GPU context or change image decoding.
 - Build and tests were not run.
+
+## Gallery Viewer load coordination follow-up
+
+- Propagated the `CancellationToken` supplied by `GalleryViewerViewModel` through `LoadMediaForViewModelAsync` into the window's load operation and its linked load token. Previously the callback discarded that token and called `LoadCurrentAsync()` without it.
+- Replaced the mutable `_lastLoadOutOfRange` side channel with an explicit `GalleryViewerLoadResult` return from the window load boundary. Provider out-of-range errors now return `OutOfRange`; successful loads and ordinary failures return their corresponding enum values.
+- The active-load shutdown handle now tracks `Task<GalleryViewerLoadResult>`.
+- External cancellation is rethrown to the ViewModel, which already owns the cancelled status transition. Cancellation caused by superseding an internal load returns `Failed` without being misreported as an external cancellation.
+- Made `GalleryViewerViewModel.Status` the sole status state. The window's existing `PropertyChanged` handler renders it, and the window's `SetStatus` no longer writes the TextBlock directly.
+- Kept sequential loading behavior: it still awaits the same window load boundary and validates the resulting staged media before saving.
+- No new class or navigation abstraction was introduced.
+- Build, tests and CI were not run.
+
+
+### Gallery Viewer sequential cursor and load phases — step 2
+
+- Removed the position-change callback from `GalleryViewerSequentialSession`. The session retains the authoritative traversal cursor internally and passes the exact post/media indices to the per-item processing callback; it no longer pushes a mirrored cursor into the ViewModel.
+- The window no longer exposes cursor aliases backed by the ViewModel. Manual navigation loads from the ViewModel navigator position, while sequential processing calls the same load boundary with explicit indices supplied by the sequential session.
+- Sequential media count is kept as a load-local value for the displayed title and saved-media metadata. It is published to the ViewModel only for manual navigation, where the navigator needs it to plan next/previous media actions.
+- Split loading into preparation, original acquisition, preview decoding and result publication methods. The window still owns Avalonia presentation and staged-file lifetime; the media session remains responsible for cache and original-file acquisition.
+- Sequential save verification continues to compare the loaded media against the exact post and media index supplied by the session; output naming, journal records, pause/resume and stop semantics are unchanged.
+- When sequential processing completes or is stopped from the main panel, the window synchronizes the ViewModel navigator once from the currently loaded media. This preserves the correct selected post/media and next/previous navigation after sequential mode ends without mirroring the live traversal cursor on every step.
+- No build, tests or CI were run. The branch remains isolated from `main`.

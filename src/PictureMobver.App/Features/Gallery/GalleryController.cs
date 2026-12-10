@@ -153,6 +153,7 @@ internal sealed partial class GalleryController : IDisposable
         };
         _view.GalleryResultsList.DoubleTapped += async (_, _) => await OpenGalleryImageViewerAsync();
         _view.GallerySearchButton.Click += async (_, _) => await HandleGallerySearchActionAsync();
+        _view.GalleryResetFiltersButton.Click += (_, _) => ResetGallerySearchFilters();
         _view.GalleryLoadingPauseButton.Click += (_, _) => ToggleGalleryLoadingPause();
         _view.GalleryLargeResultThumbnailsCheckBox.IsChecked = _galleryBrowserState.AllowLargeResultThumbnails;
         _view.GalleryBackgroundThumbnailsCheckBox.IsChecked = _galleryBrowserState.BackgroundThumbnailLoading;
