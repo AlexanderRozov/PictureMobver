@@ -92,7 +92,7 @@ internal sealed partial class GalleryController
                     {
                         pageBatch = await Task.WhenAll(pageNumbers.Select(pageNumber =>
                             SearchGalleryPageWithRetriesAsync(
-                                provider, new GallerySearchRequest(query, pageNumber, pageSize, Cursor: providerCursor))));
+                                provider, new GallerySearchRequest(query, pageNumber, pageSize) { Cursor = providerCursor })));
                     }
                     catch (Exception ex)
                     {
