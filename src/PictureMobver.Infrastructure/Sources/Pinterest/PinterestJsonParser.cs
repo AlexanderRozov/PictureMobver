@@ -10,10 +10,8 @@ internal static class PinterestJsonParser
     public static bool TryMapPin(JsonElement pin, out GalleryPost post)
     {
         post = null!;
-        var idText = ReadString(pin, "id");
-        if (string.IsNullOrWhiteSpace(idText) ||
-            !long.TryParse(idText, NumberStyles.None, CultureInfo.InvariantCulture, out var id) ||
-            id <= 0)
+        var id = ReadLong(pin, "id");
+        if (id is null or <= 0)
             return false;
 
         var images = GetObject(GetObject(pin, "media"), "images");
@@ -50,10 +48,10 @@ internal static class PinterestJsonParser
 
         var description = ReadString(pin, "description");
         var title = ReadString(pin, "title");
-        var sourceUrl = $"https://www.pinterest.com/pin/{id.ToString(CultureInfo.InvariantCulture)}/";
+        var sourceUrl = $"https://www.pinterest.com/pin/{id.Value.ToString(CultureInfo.InvariantCulture)}/";
         post = new GalleryPost(
             "pinterest",
-            id,
+            id.Value,
             previewUri.AbsoluteUri,
             originalUri.AbsoluteUri,
             Array.Empty<string>(),
@@ -94,6 +92,17 @@ internal static class PinterestJsonParser
         element.ValueKind == JsonValueKind.Object &&
         element.TryGetProperty(name, out var value) &&
         value.ValueKind == JsonValueKind.String ? value.GetString() : null;
+
+    private static long? ReadLong(JsonElement element, string name)
+    {
+        if (element.ValueKind != JsonValueKind.Object || !element.TryGetProperty(name, out var value))
+            return null;
+        if (value.ValueKind == JsonValueKind.Number && value.TryGetInt64(out var number))
+            return number;
+        return value.ValueKind == JsonValueKind.String &&
+            long.TryParse(value.GetString(), NumberStyles.None, CultureInfo.InvariantCulture, out number)
+                ? number : null;
+    }
 
     private static int? ReadInt(JsonElement element, string name)
     {
