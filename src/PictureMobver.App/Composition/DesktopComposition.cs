@@ -49,6 +49,7 @@ public sealed class DesktopComposition : IDisposable
         Rule34GalleryProvider rule34Provider,
         PixivGalleryProvider pixivProvider,
         PinterestGalleryProvider pinterestProvider,
+        PinterestWebViewGalleryProvider pinterestWebViewProvider,
         ZerochanGalleryProvider zerochanProvider,
         IFileSortService fileSortService,
         GalleryProviderSettingsStore providerSettingsStore,
@@ -75,6 +76,7 @@ public sealed class DesktopComposition : IDisposable
         Rule34Provider = rule34Provider;
         PixivProvider = pixivProvider;
         PinterestProvider = pinterestProvider;
+        PinterestWebViewProvider = pinterestWebViewProvider;
         ZerochanProvider = zerochanProvider;
         FileSortService = fileSortService;
         ProviderSettingsStore = providerSettingsStore;
@@ -110,6 +112,7 @@ public sealed class DesktopComposition : IDisposable
     public Rule34GalleryProvider Rule34Provider { get; }
     public PixivGalleryProvider PixivProvider { get; }
     public PinterestGalleryProvider PinterestProvider { get; }
+    public PinterestWebViewGalleryProvider PinterestWebViewProvider { get; }
     public ZerochanGalleryProvider ZerochanProvider { get; }
     public IFileSortService FileSortService { get; }
     public GalleryProviderSettingsStore ProviderSettingsStore { get; }
@@ -188,6 +191,7 @@ public sealed class DesktopComposition : IDisposable
         var wallhaven = new WallhavenGalleryProvider();
         var pixiv = new PixivGalleryProvider(sessionId: providerSettings.PixivSessionId);
         var pinterest = new PinterestGalleryProvider(accessToken: providerSettings.PinterestAccessToken);
+        var pinterestWebView = new PinterestWebViewGalleryProvider();
         var zerochan = new ZerochanGalleryProvider(userName: providerSettings.ZerochanUserName);
 
         IGallerySourceProvider[] providers =
@@ -204,6 +208,7 @@ public sealed class DesktopComposition : IDisposable
             wallhaven,
             pixiv,
             pinterest,
+            pinterestWebView,
             zerochan
         ];
 
@@ -231,6 +236,7 @@ public sealed class DesktopComposition : IDisposable
             rule34,
             pixiv,
             pinterest,
+            pinterestWebView,
             zerochan,
             new FileSortService(),
             providerSettingsStore,
