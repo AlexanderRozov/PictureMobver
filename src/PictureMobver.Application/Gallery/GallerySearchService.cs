@@ -274,6 +274,13 @@ public sealed class GallerySearchService
                         var providerStillHasPages = page.TotalPages.HasValue && page.Page < page.TotalPages.Value;
                         if (page.Posts.Count == 0)
                         {
+                            if (requiresCursorPages && page.NextCursor is not null)
+                            {
+                                // A Pinterest page can contain only unsupported media types
+                                // (for example video Pins). Keep following its bookmark.
+                                nextPageToMerge++;
+                                continue;
+                            }
                             if (providerStillHasPages)
                                 earlyTerminationReason =
                                     $"page {page.Page} was empty although the source reports {page.TotalPages:N0} pages";
