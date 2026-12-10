@@ -583,31 +583,51 @@ internal sealed partial class GalleryController
 
     private void ResetGallerySearchFilters()
     {
-        // This is a UI/search-state reset only. It never assigns, removes or imports tags
-        // and does not access the media/tag repositories.
+        if (_downloadAllRunning)
+        {
+            _view.GalleryStatusLabel.Text = "Stop Download all before resetting the gallery";
+            return;
+        }
+
+        // Cancel the previous search and discard its result/thumbnail session.
+        _gallerySearchCancellation?.Cancel();
+        _galleryTagSuggestionCancellation?.Cancel();
+        _galleryNegativeTagSuggestionCancellation?.Cancel();
+
         _criteria = GallerySearchCriteria.Empty;
         _view.GalleryTagInput.Text = string.Empty;
         _view.GalleryNegativeTagInput.Text = string.Empty;
         _view.GallerySearchBox.Text = string.Empty;
-
-        _galleryTagSuggestionCancellation?.Cancel();
-        _galleryNegativeTagSuggestionCancellation?.Cancel();
         _view.GalleryTagSuggestions.ItemsSource = null;
         _view.GalleryTagSuggestions.IsVisible = false;
         _view.GalleryNegativeTagSuggestions.ItemsSource = null;
         _view.GalleryNegativeTagSuggestions.IsVisible = false;
 
+        // This releases all in-memory thumbnails and old result previews. It does not
+        // delete downloaded source files or modify any tag/media database records.
+        ResetGalleryResultsPipeline();
+        _galleryRestoreThumbnailCursor = null;
+        _galleryRestoreScrollOffset = 0;
+        _galleryPage = 1;
+        _view.GalleryPageLabel.Text = "Page 1";
+        _view.GalleryResultsList.SelectedItem = null;
+        if (_galleryResultsScrollViewer is not null)
+            _galleryResultsScrollViewer.Offset = new Vector(_galleryResultsScrollViewer.Offset.X, 0);
+
         RenderGallerySelectedTags();
-        ApplyGalleryFiltersToCurrentResults();
+        _view.GallerySourceStatsPanel.Children.Clear();
+        _view.GalleryMetadataLabel.Text = "Results: 0 posts";
+        _view.GallerySearchProgressBar.IsVisible = false;
+        _view.GallerySearchProgressBar.IsIndeterminate = false;
+        _view.GallerySearchProgressBar.Value = 0;
+        UpdateGalleryThumbnailCounters();
 
-        if (_view.GalleryResultsList.SelectedItem is GalleryPostPreview selected)
-            RenderGalleryPostTags(selected.Post);
-
-        _view.GalleryStatusLabel.Text = _gallerySearchInProgress
-            ? "Tag filters cleared · current provider query will finish; the cleared advanced query applies on the next search"
-            : $"Search filters cleared · showing all {_galleryDiscoveredPosts.Count:N0} loaded posts";
-        // Session state is stored in the browser settings file, not the media/tag database.
+        // Persist an empty browser session so the previous run's thumbnail cursor,
+        // loaded/error counters and scroll position are not restored next time.
         SaveGalleryBrowserState();
+        _view.GalleryStatusLabel.Text = _gallerySearchInProgress
+            ? "Previous search canceled · filters and previous thumbnails cleared"
+            : "Filters and thumbnails from the previous session cleared · press Search to load posts";
     }
 
     private void RemoveGalleryTag(string tag, bool negative = false)
