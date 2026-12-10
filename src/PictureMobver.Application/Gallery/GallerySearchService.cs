@@ -187,7 +187,7 @@ public sealed class GallerySearchService
                     {
                         var page = await _searchPage.ExecuteAsync(
                             provider.SourceId,
-                            new GallerySearchRequest(activeQuery, pageNumber, options.NormalizedPageSize, Cursor: providerCursor),
+                            new GallerySearchRequest(activeQuery, pageNumber, options.NormalizedPageSize) { Cursor = providerCursor },
                             cancellationToken);
                         return (PageNumber: pageNumber, Page: page, Error: (Exception?)null);
                     }
