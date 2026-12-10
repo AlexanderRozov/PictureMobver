@@ -6,4 +6,5 @@ public sealed record GallerySearchPage(
     bool HasMore,
     long? TotalCount = null,
     bool IsTotalCountExact = true,
-    int? TotalPages = null);
+    int? TotalPages = null,
+    string? NextCursor = null);
