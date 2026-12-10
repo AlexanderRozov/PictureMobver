@@ -3,7 +3,6 @@ using System.Globalization;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Text.Json;
-using System.Text.RegularExpressions;
 using PictureMobver.Application.Gallery;
 using PictureMobver.Core.Abstractions;
 using PictureMobver.Core.Models;
@@ -79,8 +78,10 @@ public sealed class PinterestGalleryProvider : IGallerySourceProvider, IDisposab
         var pageNumber = Math.Max(1, request.Page);
         var pageSize = Math.Clamp(request.PageSize, 1, 250);
         var cursor = request.Cursor;
-        if (cursor is null && pageNumber > 1)
-            _pageCursors.TryGetValue((boardId, pageNumber), out cursor);
+        if (cursor is null && pageNumber > 1 &&
+            !_pageCursors.TryGetValue((boardId, pageNumber), out cursor))
+            throw new InvalidOperationException(
+                "Pinterest bookmark for this page is not available. Restart the Board search from page 1.");
 
         var query = $"boards/{Uri.EscapeDataString(boardId)}/pins?page_size={pageSize.ToString(CultureInfo.InvariantCulture)}";
         if (!string.IsNullOrWhiteSpace(cursor))
