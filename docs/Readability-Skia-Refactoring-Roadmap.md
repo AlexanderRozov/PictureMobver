@@ -138,6 +138,24 @@ These are App-level presentation policies, not yet Application use cases. Keep t
 - No build, test or CI run was performed.
 - Build, tests and CI remain deferred until explicitly requested.
 
+### Gallery viewer animation player — step 1
+
+- Added `GalleryViewerAnimationPlayer` to own animated GIF/WebP metadata, encoded-byte retention, frame durations, repeat counters, playback timer, pause/replay and frame decoding.
+- The player uses `GalleryViewerImagePresenter` to create Avalonia bitmaps and emits completed frames to the window. The window remains the owner of the displayed bitmap and handles image assignment, zoom and disposal of replaced frames.
+- Moved animated-file metadata probing and encoded-byte loading into the player. Unsupported or non-animated variants continue through the regular file-backed image presenter path; the existing original-only save policy for GIF and supported animations is preserved.
+- Playback cancellation is scoped to the loaded animation. Stopping/replacing an animation cancels frame work; decoded frames that lose the race with cancellation are disposed rather than published.
+- The window no longer owns frame counters, encoded animation buffers, playback timer or frame-advance logic. It only wires player events to the UI and forwards the play/pause command.
+- No build, tests or CI were run. Validation remains deferred until explicitly requested.
+
+### Gallery viewer image presenter — step 1
+
+- Added an App-level `GalleryViewerImagePresenter` for decoding staged still-image files and PNG animation frames into Avalonia `Bitmap` instances.
+- Moved the 4096-pixel preview-width policy and decode work off the window into the presenter. File streams and frame-memory streams are created and disposed on the decode worker.
+- The presenter checks cancellation after native bitmap creation and disposes a just-created bitmap if the request was cancelled before ownership could be returned.
+- The window still owns the displayed bitmap, assigns it to the Avalonia `Image`, applies fit/zoom, and disposes replaced/current bitmaps. Animation timing, frame selection, encoded-byte retention and playback controls remain window responsibilities.
+- No Core/Application contracts, Skia ownership, original staging, disk-cache policy, save behavior or sequential workflow were changed.
+- No build, tests or CI were run. Validation remains deferred until explicitly requested.
+
 ### Gallery viewer media session — step 2
 
 - Moved viewer disk-cache ownership into `GalleryViewerMediaSession`: cache lookup, storage, active-key pinning, cache-hit reporting and async disposal now go through the session.
@@ -251,3 +269,29 @@ SkiaSharp remains an Infrastructure implementation detail. Never expose native S
 - Added a shared decode-output ceiling of 4096 pixels per dimension and 4,194,304 pixels total. This also protects callers that accidentally request very large preview bounds; no source image is upscaled.
 - Capped each preview provider's concurrent decode slots at four (default remains two), even if a caller supplies a larger value.
 - Added tests for the global pixel budget and bounded RGBA fallback normalization. They are authored but not executed.
+
+### Gallery viewer save and conversion audit — analysis only
+
+- `SaveCurrentCoreAsync` currently owns four concerns: choosing the output format, showing the Avalonia save picker, converting image pixels with Skia, and writing the resulting bytes. The picker/status/selected destination belong to the window; pixel conversion does not.
+- There is no existing general-purpose viewer converter to reuse. `Infrastructure/Compression/SkiaImageCompressor` is related but has different semantics: it writes a compressed sibling file, applies an explicit 128 MiB decoded-image budget and EXIF orientation, handles animated inputs as skipped, and uses temporary-file finalization. Reusing it directly for Save As would change behavior. Reuse its proven decode/orientation safeguards when designing a narrow conversion path, not its whole compression workflow.
+- The viewer currently calls `SKBitmap.Decode` and `SKImage.Encode` directly from App. This bypasses the Infrastructure decode/orientation policy and makes App own a Skia implementation detail. The conversion path does not explicitly apply `SkiaImageOrientation`; verify EXIF-rotated JPEG output before changing it.
+- Conversion currently materializes a full decoded `SKBitmap`, an encoded `SKData`, and a managed `byte[]` copy. The staged source can be up to 512 MiB; there is no viewer-conversion decoded-pixel budget. Do not silently apply the preview's 4,194,304-pixel cap to full-resolution exports: choose an export-specific safety policy that preserves expected output dimensions.
+- The conversion runs on `Task.Run`, so it does not block the UI thread, but it has no cancellation token. Window shutdown waits for the active save before releasing the staged original; retain that lifetime guarantee if conversion is moved.
+- The two output paths intentionally differ today: Save to configured folder uses `IMediaFileStore.SaveAtomicallyAsync` with output length and SHA-256; Save As writes directly to the `IStorageFile` returned by Avalonia's picker. Preserve this distinction unless atomic replacement semantics for picker-backed storage are explicitly designed.
+- The picker call is outside the save method's `try` block. A picker exception can escape the save workflow instead of being translated into the existing status message. This is a focused error-handling issue, not a reason to move dialogs into an exporter.
+- `SaveCurrentAsync` re-enables both save buttons in `finally` whenever `_loadedMedia` is non-null, without checking `_sequentialMode`. Since sequential processing calls this same method, the buttons can become enabled during sequential operation even though `LoadCurrentAsync` initially disables them. Preserve sequential mode's disabled-control policy when correcting this.
+- The original-only format guard compares `extension` with `gif` although `GetImageExtensionAsync` returns dotted extensions such as `.gif`. Supported GIF animation is protected by `isSupportedAnimation`; a GIF that falls back from animation decoding may therefore expose conversion options unexpectedly. Verify and cover this fallback case.
+- The selected format controls the encoded bytes, while the Save As picker allows all image extensions. If a user manually changes the suggested extension, the filename can disagree with the actual encoded format. Decide whether to constrain the picker or normalize the extension as part of a behavior-focused follow-up.
+- No code or behavior was changed during this audit. Recommended extraction boundary: keep save dialogs, destination selection, status and sequential outcome accounting in `GalleryImageViewerWindow`; move only still-image decode/orientation/encode into a narrow Infrastructure conversion operation. Keep output stream/file finalization at the caller initially, so the existing atomic-folder-save and picker-save contracts remain unchanged. Introduce a Core port only if the composition boundary needs it; do not create a generic export framework.
+- Before extraction, add focused tests/fixtures for PNG/JPEG/WebP output, EXIF-rotated JPEG, alpha-to-JPEG behavior, unsupported/animated GIF fallback, dimensions above the export safety threshold, and output hash/length. Author tests but do not run them until explicitly requested. Build, tests and CI remain deferred.
+
+### Gallery viewer Skia conversion extraction — step 1
+
+- Added `Infrastructure/Imaging/SkiaImageConverter` and moved still-image decoding, EXIF orientation, PNG/JPEG/WebP encoding and SHA-256 calculation out of `GalleryImageViewerWindow`.
+- The export policy is independent of preview decoding: maximum dimension 32,768 px and maximum decoded working bitmap set 128 MiB. For EXIF orientations that require a second bitmap, both source and oriented buffers count toward that 128 MiB peak. This permits full-resolution exports well above the 4,194,304-pixel preview cap while bounding native bitmap memory.
+- The converter runs on a worker task, checks cancellation between native processing stages, rejects multi-frame inputs in the still-image path, and disposes codec/bitmap/image/encoded Skia objects deterministically. The source file is opened read-only and never modified.
+- JPEG quality remains 95; PNG and WebP quality remain 100. The returned byte array and SHA-256 are passed to the existing save flow.
+- `DesktopComposition` owns the converter instance and passes it to both regular and sequential viewer construction paths.
+- Save dialogs, format selection, suggested filenames, direct `IStorageFile` writing, atomic folder writing, output-length/hash handoff and sequential outcome accounting remain in `GalleryImageViewerWindow` unchanged.
+- Added Infrastructure tests for all three output formats, SHA-256 consistency, EXIF rotation and rejection above the export working-set budget. Tests are authored but not run.
+- No build, tests or CI were run. The current limit bounds decoded native bitmap working memory; encoded `SKData` plus the returned managed byte array still add output-size-dependent memory. A future streaming encoder would be a separate change and is not part of this extraction.

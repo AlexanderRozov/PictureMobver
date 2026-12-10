@@ -5,16 +5,14 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform.Storage;
-using Avalonia.Threading;
 using PictureMobver.Application.Gallery;
 using PictureMobver.Application.Sources;
 using PictureMobver.Core.Abstractions;
 using PictureMobver.Core.Models;
-using PictureMobver.Infrastructure.Imaging;
 using PictureMobver.Infrastructure.Caching;
 using Microsoft.Extensions.Logging;
-using SkiaSharp;
 using PictureMobver.Infrastructure.Gallery;
+using PictureMobver.Infrastructure.Imaging;
 
 namespace PictureMobver.App;
 
@@ -33,16 +31,6 @@ public sealed class GalleryImageViewerWindow : Window
     private readonly Button _nextButton;
     private readonly Button _animationButton;
     private Bitmap? _bitmap;
-    private DispatcherTimer? _animationTimer;
-    private byte[]? _animationEncodedBytes;
-    private int _animationEncodedLength;
-    private int[] _animationFrameDurations = [];
-    private int _animationFrameIndex;
-    private int _animationRepeatCount;
-    private int _animationCompletedLoops;
-    private bool _animationFrameLoading;
-    private bool _animationFinished;
-    private string _animationFormat = string.Empty;
     private CancellationTokenSource? _loadCancellation;
     private CancellationTokenSource? _prefetchCancellation;
     private Task _prefetchTask = Task.CompletedTask;
@@ -51,8 +39,6 @@ public sealed class GalleryImageViewerWindow : Window
     private bool _isSaving;
     private bool _isClosing;
     private readonly GalleryViewerViewModel _viewModel;
-    // The sequential workflow needs a terminal cursor equal to PostCount; the VM keeps only valid viewer positions.
-    private int _sequentialPostIndex;
     private int _index { get => _viewModel.PostIndex; set => _viewModel.SetPostIndex(value); }
     private int _currentMediaIndex { get => _viewModel.MediaIndex; set => _viewModel.SetMediaIndex(value); }
     private int _currentMediaCount { get => _viewModel.MediaCount; set => _viewModel.SetMediaCount(value); }
@@ -62,20 +48,19 @@ public sealed class GalleryImageViewerWindow : Window
     private LoadedMedia? _loadedMedia;
     private readonly IMediaFileStore _mediaFileStore;
     private readonly GalleryViewerMediaSession _mediaSession;
+    private readonly GalleryViewerImagePresenter _imagePresenter = new();
+    private readonly GalleryViewerAnimationPlayer _animationPlayer;
+    private readonly SkiaImageConverter _imageConverter;
     private readonly ILogger<GalleryImageViewerWindow> _logger;
-    private readonly GalleryDownloadOutcomeJournal? _outcomeJournal;
     private string? _lastSavedPath;
     private bool _preserveOriginalOnly;
+    private readonly GalleryViewerSequentialSession? _sequentialSession;
     private readonly ComboBox _saveFormatSelector;
     private readonly Button _saveToFolderButton;
     private readonly Button _saveAsButton;
     private readonly Button _sequentialPauseButton;
     private bool _sequentialMode;
-    private bool _sequentialPaused;
-    private bool _sequentialAdvancing;
     private bool _lastSaveSucceeded;
-    private int _sequentialSaved;
-    private int _sequentialFailed;
 
     public GalleryImageViewerWindow(
         GallerySourceProviderRegistry providers,
@@ -88,20 +73,36 @@ public sealed class GalleryImageViewerWindow : Window
         IMediaFileStore? mediaFileStore = null,
         ViewerMediaDiskCache? viewerMediaCache = null,
         ILogger<GalleryImageViewerWindow>? logger = null,
-        GalleryDownloadOutcomeJournal? outcomeJournal = null)
+        GalleryDownloadOutcomeJournal? outcomeJournal = null,
+        SkiaImageConverter? imageConverter = null)
     {
         _providers = providers;
         _mediaFileStore = mediaFileStore ?? throw new ArgumentNullException(nameof(mediaFileStore));
         var mediaCache = viewerMediaCache ?? throw new ArgumentNullException(nameof(viewerMediaCache));
         _mediaSession = new GalleryViewerMediaSession(_providers, _mediaFileStore, mediaCache);
+        _animationPlayer = new GalleryViewerAnimationPlayer(_imagePresenter);
+        _animationPlayer.FrameReady += OnAnimationFrameReady;
+        _animationPlayer.StateChanged += OnAnimationStateChanged;
+        _animationPlayer.PlaybackFailed += ex => SetStatus($"Animation playback stopped: {ex.Message}");
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
-        _outcomeJournal = outcomeJournal;
+        _imageConverter = imageConverter ?? new SkiaImageConverter();
         _posts = posts;
         _viewModel = new GalleryViewerViewModel(posts, selectedIndex, LoadMediaForViewModelAsync);
-        _sequentialPostIndex = _viewModel.PostIndex;
         _localFiles = localFiles ?? new Dictionary<(string SourceId, long Id), LocalGalleryFile>();
         _destinationDirectory = destinationDirectory;
         _sequentialMode = sequentialMode;
+        if (sequentialMode)
+        {
+            _sequentialSession = new GalleryViewerSequentialSession(
+                posts, providers, outcomeJournal, ProcessSequentialMediaAsync,
+                (postIndex, mediaIndex, mediaCount) =>
+                {
+                    _index = postIndex;
+                    _currentMediaIndex = mediaIndex;
+                    if (mediaCount > 0) _viewModel.SetMediaCount(mediaCount);
+                },
+                SetStatus);
+        }
 
         Title = "PictureMobver · Full-size viewer";
         Width = 1200;
@@ -143,11 +144,19 @@ public sealed class GalleryImageViewerWindow : Window
         _saveToFolderButton.IsEnabled = false;
         _saveAsButton.IsEnabled = false;
         _saveFormatSelector.IsEnabled = false;
-        _sequentialPauseButton.Click += async (_, _) =>
+        _sequentialPauseButton.Click += (_, _) =>
         {
-            _sequentialPaused = !_sequentialPaused;
-            _sequentialPauseButton.Content = _sequentialPaused ? "Resume sequential" : "Pause sequential";
-            if (!_sequentialPaused) await ProcessSequentialCurrentAsync();
+            if (_sequentialSession is null) return;
+            if (_sequentialSession.IsPaused)
+            {
+                _sequentialSession.Resume();
+                _sequentialPauseButton.Content = "Pause sequential";
+            }
+            else
+            {
+                _sequentialSession.Pause();
+                _sequentialPauseButton.Content = "Resume sequential";
+            }
         };
         Closed += (_, _) =>
         {
@@ -204,8 +213,22 @@ public sealed class GalleryImageViewerWindow : Window
 
         Opened += async (_, _) =>
         {
-            if (_sequentialMode) await ProcessSequentialCurrentAsync();
-            else await _viewModel.LoadCurrentAsync();
+            if (_sequentialSession is not null)
+            {
+                await _sequentialSession.StartAsync(_viewModel.PostIndex);
+                if (_sequentialSession.IsCompleted)
+                {
+                    _sequentialMode = false;
+                    _sequentialPauseButton.IsEnabled = false;
+                    _saveToFolderButton.IsEnabled = _loadedMedia is not null;
+                    _saveAsButton.IsEnabled = _loadedMedia is not null;
+                    UpdateNavigationButtons();
+                }
+            }
+            else
+            {
+                await _viewModel.LoadCurrentAsync();
+            }
         };
         KeyDown += async (_, e) =>
         {
@@ -233,9 +256,12 @@ public sealed class GalleryImageViewerWindow : Window
         Closed += async (_, _) =>
         {
             _isClosing = true;
+            _sequentialSession?.Stop();
             StopAnimation();
             _loadCancellation?.Cancel();
             _prefetchCancellation?.Cancel();
+            if (_sequentialSession is not null)
+                await _sequentialSession.StopAsync();
             try { await _activeLoadTask; }
             catch (OperationCanceledException) { }
             catch (Exception ex) { _logger.LogDebug(ex, "Viewer load ended during window shutdown."); }
@@ -253,6 +279,9 @@ public sealed class GalleryImageViewerWindow : Window
             _loadedMedia = null;
             _bitmap?.Dispose();
             _bitmap = null;
+            _animationPlayer.FrameReady -= OnAnimationFrameReady;
+            _animationPlayer.StateChanged -= OnAnimationStateChanged;
+            _animationPlayer.Dispose();
             await _mediaSession.DisposeAsync();
         };
         UpdateNavigationButtons();
@@ -271,14 +300,14 @@ public sealed class GalleryImageViewerWindow : Window
             : _lastLoadOutOfRange ? GalleryViewerLoadResult.OutOfRange : GalleryViewerLoadResult.Failed;
     }
 
-    private Task<bool> LoadCurrentAsync()
+    private Task<bool> LoadCurrentAsync(CancellationToken cancellationToken = default)
     {
-        var task = LoadCurrentCoreAsync();
+        var task = LoadCurrentCoreAsync(cancellationToken);
         _activeLoadTask = task;
         return task;
     }
 
-    private async Task<bool> LoadCurrentCoreAsync()
+    private async Task<bool> LoadCurrentCoreAsync(CancellationToken externalCancellationToken)
     {
         if (_posts.Count == 0) return false;
         _lastLoadOutOfRange = false;
@@ -294,7 +323,9 @@ public sealed class GalleryImageViewerWindow : Window
         StopAnimation();
         _loadCancellation?.Cancel();
         _loadCancellation?.Dispose();
-        _loadCancellation = new CancellationTokenSource();
+        _loadCancellation = externalCancellationToken.CanBeCanceled
+            ? CancellationTokenSource.CreateLinkedTokenSource(externalCancellationToken)
+            : new CancellationTokenSource();
         var token = _loadCancellation.Token;
         if (_sequentialMode && _loadedMedia is { } previousMedia)
             await _mediaFileStore.DeleteStagedAsync(previousMedia.StagedFilePath);
@@ -348,55 +379,23 @@ public sealed class GalleryImageViewerWindow : Window
                 stagedMedia.Path, stagedMedia.ByteLength, stagedMedia.Sha256, extension.TrimStart('.'), isSample);
             var isGifOrWebp = extension.Equals(".gif", StringComparison.OrdinalIgnoreCase) ||
                               extension.Equals(".webp", StringComparison.OrdinalIgnoreCase);
-            byte[]? animationBytes = null;
-            var animationLength = 0;
-            AnimatedImageMetadata? animationMetadata = null;
+            GalleryViewerAnimationLoadResult? animation = null;
             if (isGifOrWebp)
             {
                 try
                 {
-                    await using var metadataStream = new FileStream(stagedMedia.Path, FileMode.Open, FileAccess.Read,
-                        FileShare.Read, 64 * 1024, FileOptions.Asynchronous | FileOptions.SequentialScan);
-                    animationMetadata = await Task.Run(
-                        () => AnimatedImageDecoder.TryGetMetadata(metadataStream), token);
-                    if (animationMetadata is not null)
-                    {
-                        // Only animated GIF/WebP retain encoded bytes for frame playback.
-                        animationBytes = await File.ReadAllBytesAsync(stagedMedia.Path, token);
-                        animationLength = animationBytes.Length;
-                    }
+                    animation = await _animationPlayer.TryLoadAsync(stagedMedia.Path, token);
                 }
                 catch (InvalidDataException)
                 {
                     // Keep the regular file-backed Avalonia path as a fallback for unsupported variants.
                 }
             }
-            var isSupportedAnimation = animationMetadata is not null &&
-                (animationMetadata.Format.Equals("Gif", StringComparison.OrdinalIgnoreCase) ||
-                 animationMetadata.Format.Equals("Webp", StringComparison.OrdinalIgnoreCase));
 
+            var isSupportedAnimation = animation is not null;
             _preserveOriginalOnly = isSupportedAnimation || extension.Equals("gif", StringComparison.OrdinalIgnoreCase);
-            Bitmap bitmap;
-            if (isSupportedAnimation)
-            {
-                _animationEncodedBytes = animationBytes;
-                _animationEncodedLength = animationLength;
-                _animationFrameDurations = animationMetadata!.Frames
-                    .Select(frame => frame.DurationMilliseconds)
-                    .ToArray();
-                _animationRepeatCount = animationMetadata.RepetitionCount;
-                _animationFormat = animationMetadata.Format;
-                var firstFramePng = await Task.Run(
-                    () => AnimatedImageDecoder.DecodeFrameToPng(animationBytes!, animationLength, 0), token);
-                using var firstFrameStream = new MemoryStream(firstFramePng, writable: false);
-                bitmap = await Task.Run(() => Bitmap.DecodeToWidth(firstFrameStream, 4096), token);
-            }
-            else
-            {
-                await using var previewStream = new FileStream(stagedMedia.Path, FileMode.Open, FileAccess.Read,
-                    FileShare.Read, 128 * 1024, FileOptions.Asynchronous | FileOptions.SequentialScan);
-                bitmap = await Task.Run(() => Bitmap.DecodeToWidth(previewStream, 4096), token);
-            }
+            var bitmap = animation?.FirstFrame ??
+                await _imagePresenter.DecodeFileAsync(stagedMedia.Path, token);
 
             if (token.IsCancellationRequested) { bitmap.Dispose(); return false; }
             _bitmap = bitmap;
@@ -413,13 +412,12 @@ public sealed class GalleryImageViewerWindow : Window
                     : " · local original"
                 : string.Empty;
             SetStatus(isSupportedAnimation
-                ? $"{bitmap.PixelSize.Width:N0} × {bitmap.PixelSize.Height:N0} · {_animationFormat} · {_animationFrameDurations.Length} frames · {stagedMedia.ByteLength / 1024d / 1024d:N1} MB · {_index + 1}/{_posts.Count}{localSuffix}"
+                ? $"{bitmap.PixelSize.Width:N0} × {bitmap.PixelSize.Height:N0} · {animation!.Format} · {animation.FrameCount} frames · {stagedMedia.ByteLength / 1024d / 1024d:N1} MB · {_index + 1}/{_posts.Count}{localSuffix}"
                 : $"{bitmap.PixelSize.Width:N0} × {bitmap.PixelSize.Height:N0} · {stagedMedia.ByteLength / 1024d / 1024d:N1} MB · {_index + 1}/{_posts.Count}{localSuffix}");
 
             if (isSupportedAnimation)
             {
-                _animationButton.IsEnabled = true;
-                StartAnimation();
+                _animationPlayer.Start();
             }
             _logger.LogDebug("Viewer media opened. Source={SourceId} PostId={PostId} MediaIndex={MediaIndex} Bytes={Bytes} CacheHit={CacheHit}",
                 post.SourceId, post.Id, _currentMediaIndex, stagedMedia.ByteLength, original.CacheHit);
@@ -499,123 +497,24 @@ public sealed class GalleryImageViewerWindow : Window
         (error is InvalidDataException &&
          error.Message.Contains("no image at index", StringComparison.OrdinalIgnoreCase));
 
-    private void StartAnimation()
+    private void OnAnimationFrameReady(Bitmap frameBitmap)
     {
-        if (_animationEncodedBytes is null || _animationFrameDurations.Length < 2)
-            return;
-
-        _animationTimer?.Stop();
-        _animationTimer = new DispatcherTimer
-        {
-            Interval = TimeSpan.FromMilliseconds(_animationFrameDurations[_animationFrameIndex])
-        };
-        _animationTimer.Tick += OnAnimationTimerTick;
-        _animationTimer.Start();
-        _animationButton.Content = "Pause animation";
-    }
-
-    private async Task ToggleAnimationAsync()
-    {
-        if (_animationTimer?.IsEnabled == true)
-        {
-            _animationTimer.Stop();
-            _animationButton.Content = "Play animation";
-            return;
-        }
-
-        if (_animationEncodedBytes is null) return;
-        if (_animationFinished)
-        {
-            _animationFinished = false;
-            _animationCompletedLoops = 0;
-            await DisplayAnimationFrameAsync(0);
-        }
-        StartAnimation();
-    }
-
-    private async void OnAnimationTimerTick(object? sender, EventArgs e)
-    {
-        if (_animationFrameLoading || _animationEncodedBytes is null)
-            return;
-
-        var nextFrame = _animationFrameIndex + 1;
-        if (nextFrame >= _animationFrameDurations.Length)
-        {
-            if (_animationRepeatCount >= 0 && _animationCompletedLoops >= _animationRepeatCount)
-            {
-                _animationTimer?.Stop();
-                _animationFinished = true;
-                _animationButton.Content = "Replay animation";
-                return;
-            }
-
-            _animationCompletedLoops++;
-            nextFrame = 0;
-        }
-
-        _animationFrameLoading = true;
-        try
-        {
-            await DisplayAnimationFrameAsync(nextFrame);
-        }
-        catch (OperationCanceledException) { }
-        catch (Exception ex)
-        {
-            _animationTimer?.Stop();
-            _animationButton.Content = "Play animation";
-            SetStatus($"Animation playback stopped: {ex.Message}");
-        }
-        finally
-        {
-            _animationFrameLoading = false;
-        }
-    }
-
-    private async Task DisplayAnimationFrameAsync(int frameIndex)
-    {
-        var encodedBytes = _animationEncodedBytes;
-        if (encodedBytes is null) return;
-        var encodedLength = _animationEncodedLength;
-        var token = _loadCancellation?.Token ?? CancellationToken.None;
-        var pngBytes = await Task.Run(
-            () => AnimatedImageDecoder.DecodeFrameToPng(encodedBytes, encodedLength, frameIndex), token);
-        token.ThrowIfCancellationRequested();
-        if (!ReferenceEquals(encodedBytes, _animationEncodedBytes)) return;
-
-        using var frameStream = new MemoryStream(pngBytes, writable: false);
-        var frameBitmap = new Bitmap(frameStream);
         var previousBitmap = _bitmap;
         _bitmap = frameBitmap;
         _image.Source = frameBitmap;
         previousBitmap?.Dispose();
-        _animationFrameIndex = frameIndex;
         ApplyZoom();
-
-        if (_animationTimer is not null)
-            _animationTimer.Interval = TimeSpan.FromMilliseconds(_animationFrameDurations[frameIndex]);
     }
 
-    private void StopAnimation()
+    private void OnAnimationStateChanged(string label, bool canPlay)
     {
-        if (_animationTimer is not null)
-        {
-            _animationTimer.Stop();
-            _animationTimer.Tick -= OnAnimationTimerTick;
-            _animationTimer = null;
-        }
-
-        _animationEncodedBytes = null;
-        _animationEncodedLength = 0;
-        _animationFrameDurations = [];
-        _animationFrameIndex = 0;
-        _animationRepeatCount = 0;
-        _animationCompletedLoops = 0;
-        _animationFrameLoading = false;
-        _animationFinished = false;
-        _animationFormat = string.Empty;
-        _animationButton.IsEnabled = false;
-        _animationButton.Content = "Play animation";
+        _animationButton.Content = label;
+        _animationButton.IsEnabled = canPlay;
     }
+
+    private Task ToggleAnimationAsync() => _animationPlayer.ToggleAsync();
+
+    private void StopAnimation() => _animationPlayer.Stop();
 
     private void ApplyZoom()
     {
@@ -626,7 +525,7 @@ public sealed class GalleryImageViewerWindow : Window
         _zoomLabel.Text = $"{_zoomSlider.Value:0}%";
     }
 
-    private async Task SaveCurrentAsync(bool useDestination)
+    private async Task SaveCurrentAsync(bool useDestination, CancellationToken cancellationToken = default)
     {
         if (_isSaving) return;
 
@@ -634,7 +533,7 @@ public sealed class GalleryImageViewerWindow : Window
         _saveToFolderButton.IsEnabled = false;
         _saveAsButton.IsEnabled = false;
         UpdateNavigationButtons();
-        _activeSaveTask = SaveCurrentCoreAsync(useDestination);
+        _activeSaveTask = SaveCurrentCoreAsync(useDestination, cancellationToken);
         try
         {
             await _activeSaveTask;
@@ -642,14 +541,14 @@ public sealed class GalleryImageViewerWindow : Window
         finally
         {
             _isSaving = false;
-            var hasLoadedMedia = _loadedMedia is not null;
-            _saveToFolderButton.IsEnabled = hasLoadedMedia;
-            _saveAsButton.IsEnabled = hasLoadedMedia;
+            var canSave = _loadedMedia is not null && !_sequentialMode;
+            _saveToFolderButton.IsEnabled = canSave;
+            _saveAsButton.IsEnabled = canSave;
             UpdateNavigationButtons();
         }
     }
 
-    private async Task SaveCurrentCoreAsync(bool useDestination)
+    private async Task SaveCurrentCoreAsync(bool useDestination, CancellationToken cancellationToken)
     {
         var loadedMedia = _loadedMedia;
         if (loadedMedia is null) return;
@@ -707,28 +606,17 @@ public sealed class GalleryImageViewerWindow : Window
             string? convertedHash = null;
             if (format != "Original")
             {
-                // Skia decoding/encoding and hashing can take noticeable time for large
-                // originals. Keep all of it off the Avalonia UI thread.
-                var converted = await Task.Run(() =>
+                var conversionFormat = format switch
                 {
-                    using var bitmap = SKBitmap.Decode(loadedMedia.StagedFilePath)
-                        ?? throw new InvalidDataException("The loaded image cannot be decoded for conversion.");
-                    using var image = SKImage.FromBitmap(bitmap);
-                    var encodedFormat = format switch
-                    {
-                        "PNG" => SKEncodedImageFormat.Png,
-                        "JPEG" => SKEncodedImageFormat.Jpeg,
-                        "WebP" => SKEncodedImageFormat.Webp,
-                        _ => throw new InvalidOperationException("Unsupported output format.")
-                    };
-                    using var data = image.Encode(encodedFormat, format == "JPEG" ? 95 : 100)
-                        ?? throw new InvalidDataException($"Could not encode image as {format}.");
-                    var bytes = data.ToArray();
-                    var hash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes));
-                    return (Bytes: bytes, Hash: hash);
-                });
+                    "PNG" => ImageConversionFormat.Png,
+                    "JPEG" => ImageConversionFormat.Jpeg,
+                    "WebP" => ImageConversionFormat.WebP,
+                    _ => throw new InvalidOperationException("Unsupported output format.")
+                };
+                var converted = await _imageConverter.ConvertAsync(
+                    loadedMedia.StagedFilePath, conversionFormat, cancellationToken);
                 convertedBytes = converted.Bytes;
-                convertedHash = converted.Hash;
+                convertedHash = converted.Sha256;
             }
 
             var outputHash = format == "Original" ? loadedMedia.Sha256 : convertedHash!;
@@ -740,10 +628,10 @@ public sealed class GalleryImageViewerWindow : Window
                 {
                     await using var original = new FileStream(loadedMedia.StagedFilePath, FileMode.Open, FileAccess.Read,
                         FileShare.Read, 128 * 1024, FileOptions.Asynchronous | FileOptions.SequentialScan);
-                    await original.CopyToAsync(output);
+                    await original.CopyToAsync(output, cancellationToken);
                 }
-                else await output.WriteAsync(convertedBytes!);
-                await output.FlushAsync();
+                else await output.WriteAsync(convertedBytes!, cancellationToken);
+                await output.FlushAsync(cancellationToken);
                 SetStatus($"Saved: {pickedFile.Name}");
                 _lastSavedPath = null;
             }
@@ -754,12 +642,17 @@ public sealed class GalleryImageViewerWindow : Window
                         128 * 1024, FileOptions.Asynchronous | FileOptions.SequentialScan)
                     : new MemoryStream(convertedBytes!, writable: false);
                 var finalPath = await _mediaFileStore.SaveAtomicallyAsync(
-                    destinationPath!, source, outputLength, outputHash, CancellationToken.None);
+                    destinationPath!, source, outputLength, outputHash, cancellationToken);
                 SetStatus($"Saved: {finalPath}");
                 _lastSavedPath = finalPath;
             }
 
             _lastSaveSucceeded = true;
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            _lastSaveSucceeded = false;
+            throw;
         }
         catch (Exception ex)
         {
@@ -772,124 +665,44 @@ public sealed class GalleryImageViewerWindow : Window
     {
         if (!_sequentialMode) return;
         _sequentialModeStop();
-        SetStatus($"Sequential loading stopped · {_sequentialSaved} saved · {_sequentialFailed} failed");
+        var session = _sequentialSession;
+        SetStatus($"Sequential loading stopped · {session?.SavedCount ?? 0} saved · {session?.FailedCount ?? 0} failed");
     }
 
     private void _sequentialModeStop()
     {
         _sequentialMode = false;
-        _sequentialPaused = false;
+        _sequentialSession?.Stop();
         _loadCancellation?.Cancel();
-        _saveToFolderButton.IsEnabled = _loadedMedia is not null;
-        _saveAsButton.IsEnabled = _loadedMedia is not null;
+        _sequentialPauseButton.IsEnabled = false;
+        var canSave = _loadedMedia is not null && !_isSaving;
+        _saveToFolderButton.IsEnabled = canSave;
+        _saveAsButton.IsEnabled = canSave;
         UpdateNavigationButtons();
     }
 
-    private async Task ProcessSequentialCurrentAsync()
+    private async Task<GalleryViewerSequentialMediaResult> ProcessSequentialMediaAsync(
+        GalleryPost post, int postIndex, int mediaIndex, CancellationToken cancellationToken)
     {
-        if (!_sequentialMode || _sequentialPaused || _sequentialAdvancing) return;
+        _index = postIndex;
+        _currentMediaIndex = mediaIndex;
+        await LoadCurrentAsync(cancellationToken);
+        cancellationToken.ThrowIfCancellationRequested();
 
-        _sequentialAdvancing = true;
-        try
+        var loadedMedia = _loadedMedia;
+        if (loadedMedia is null ||
+            loadedMedia.Post.SourceId != post.SourceId ||
+            loadedMedia.Post.Id != post.Id ||
+            loadedMedia.MediaIndex != mediaIndex)
         {
-            while (_sequentialMode && !_sequentialPaused && _sequentialPostIndex < _posts.Count)
-            {
-                _index = _sequentialPostIndex;
-                var post = _posts[_sequentialPostIndex];
-                var provider = _providers.GetRequired(post.SourceId);
-                int mediaCount;
-                try
-                {
-                    mediaCount = Math.Max(1, await provider.GetViewerMediaCountOrSingleAsync(
-                        post, _loadCancellation?.Token ?? CancellationToken.None) ?? 1);
-                }
-                catch (OperationCanceledException) when (_loadCancellation?.IsCancellationRequested == true)
-                {
-                    throw;
-                }
-                catch (Exception ex)
-                {
-                    _sequentialFailed++;
-                    SetStatus($"Could not enumerate {post.SourceId} #{post.Id}: {ex.Message}");
-                    await RecordSequentialOutcomeAsync(post, 0, null,
-                        GalleryDownloadOutcomeStatus.Failed, ex.Message);
-                    _sequentialPostIndex++;
-                    if (_sequentialPostIndex < _posts.Count) _index = _sequentialPostIndex;
-                    _currentMediaIndex = 0;
-                    continue;
-                }
-
-                _viewModel.SetMediaCount(mediaCount);
-                for (var mediaIndex = _currentMediaIndex; mediaIndex < mediaCount; mediaIndex++)
-                {
-                    if (!_sequentialMode || _sequentialPaused) break;
-                    _currentMediaIndex = mediaIndex;
-                    await LoadCurrentAsync();
-                    if (!_sequentialMode || _sequentialPaused) break;
-
-                    var loadedMedia = _loadedMedia;
-                    if (loadedMedia is not null &&
-                        loadedMedia.Post.SourceId == post.SourceId &&
-                        loadedMedia.Post.Id == post.Id &&
-                        loadedMedia.MediaIndex == mediaIndex)
-                    {
-                        await SaveCurrentAsync(useDestination: true);
-                        if (_lastSaveSucceeded)
-                        {
-                            _sequentialSaved++;
-                            await RecordSequentialOutcomeAsync(post, mediaIndex,
-                                _lastSavedPath, loadedMedia.IsSample
-                                    ? GalleryDownloadOutcomeStatus.Reduced
-                                    : GalleryDownloadOutcomeStatus.Success, null);
-                        }
-                        else
-                        {
-                            _sequentialFailed++;
-                            await RecordSequentialOutcomeAsync(post, mediaIndex, null,
-                                GalleryDownloadOutcomeStatus.Failed, "The verified media could not be saved.");
-                        }
-                    }
-                    else
-                    {
-                        _sequentialFailed++;
-                        await RecordSequentialOutcomeAsync(post, mediaIndex, null,
-                            GalleryDownloadOutcomeStatus.Failed, "Media could not be loaded or verified.");
-                    }
-                    _currentMediaIndex = mediaIndex + 1;
-                }
-
-                if (!_sequentialMode || _sequentialPaused) break;
-                _sequentialPostIndex++;
-                if (_sequentialPostIndex < _posts.Count) _index = _sequentialPostIndex;
-                _currentMediaIndex = 0;
-            }
-
-            if (_sequentialMode && !_sequentialPaused && _sequentialPostIndex >= _posts.Count)
-            {
-                _sequentialModeStop();
-                SetStatus($"Sequential loading finished · {_sequentialSaved} saved · {_sequentialFailed} failed");
-            }
+            return GalleryViewerSequentialMediaResult.Failed("Media could not be loaded or verified.");
         }
-        finally
-        {
-            _sequentialAdvancing = false;
-        }
-    }
 
-    private async Task RecordSequentialOutcomeAsync(
-        GalleryPost post, int mediaIndex, string? path,
-        GalleryDownloadOutcomeStatus status, string? error)
-    {
-        if (_outcomeJournal is null) return;
-        try
-        {
-            await _outcomeJournal.RecordAsync(post.SourceId, post.Id, mediaIndex,
-                status, path, error, CancellationToken.None);
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException)
-        {
-            SetStatus($"Outcome journal warning: {ex.Message}");
-        }
+        await SaveCurrentAsync(useDestination: true, cancellationToken);
+        cancellationToken.ThrowIfCancellationRequested();
+        return _lastSaveSucceeded
+            ? GalleryViewerSequentialMediaResult.Success(_lastSavedPath, loadedMedia.IsSample)
+            : GalleryViewerSequentialMediaResult.Failed("The verified media could not be saved.");
     }
 
     private static async Task<string> GetImageExtensionAsync(string path, string? fallback, CancellationToken cancellationToken)

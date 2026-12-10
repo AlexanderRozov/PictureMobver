@@ -28,6 +28,7 @@ public sealed class DesktopComposition : IDisposable
 {
     private readonly IDisposable[] _ownedProviders;
     private bool _disposed;
+    public SkiaImageConverter ImageConverter { get; } = new();
 
     private DesktopComposition(
         GallerySourceProviderRegistry galleryProviders,
