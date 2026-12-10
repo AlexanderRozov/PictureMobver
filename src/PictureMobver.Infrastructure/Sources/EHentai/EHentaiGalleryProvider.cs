@@ -17,10 +17,8 @@ namespace PictureMobver.Infrastructure.Sources.EHentai;
 /// </summary>
 public sealed class EHentaiGalleryProvider(HttpClient? client = null)
     : BooruGalleryProviderBase("e-hentai", "E-Hentai", "https://e-hentai.org", client),
-      // Re-list the inherited capability so this provider's indexed overrides are used in the interface map.
-      IViewerMediaProvider,
-      IGallerySingleImageProvider,
-      IGalleryArchiveCompletionProvider
+      IViewerMediaProvider
+
 {
     private readonly ConcurrentDictionary<string, ConcurrentDictionary<int, string>> _searchPageUrls = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, ConcurrentDictionary<int, SearchPageCacheEntry>> _searchPageHtml = new(StringComparer.Ordinal);
@@ -40,7 +38,12 @@ public sealed class EHentaiGalleryProvider(HttpClient? client = null)
         _logger.LogDebug("{Stage} {Details}", stage, details);
     }
 
-    public override bool SupportsResumableTransfer => false;
+    public override ProviderCapabilities Capabilities => base.Capabilities with
+    {
+        SupportsResumableDownloads = false,
+        SupportsSingleImageDownload = true,
+        SupportsArchiveCompletion = true
+    };
 
     public bool IsArchiveDownloadComplete(GalleryPost post, string destinationDirectory)
     {

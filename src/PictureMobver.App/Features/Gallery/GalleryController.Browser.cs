@@ -11,7 +11,6 @@ using PictureMobver.Application.Gallery;
 using PictureMobver.Core.Abstractions;
 using PictureMobver.Core.Models;
 using PictureMobver.Infrastructure.Caching;
-using PictureMobver.Infrastructure.Gallery;
 using PictureMobver.Infrastructure.Imaging;
 
 namespace PictureMobver.App.Features.Gallery;
@@ -189,8 +188,7 @@ internal sealed partial class GalleryController
 
         if (!_downloadAllRunning)
             _downloadAllSearchCancellationRequested = false;
-        if (resetPage)
-            _galleryPage = 1;
+        _galleryPage = _browserNavigation.BeginSearch(resetPage);
 
         _criteria = _criteria.WithAdvancedQuery(_view.GallerySearchBox.Text);
         ResetGalleryResultsPipeline();
@@ -241,8 +239,8 @@ internal sealed partial class GalleryController
                     OnGalleryPostDiscoveredAsync(post, page, cancellationToken),
                 HasReachedImageLimit = () => _downloadAllRunning &&
                     _downloadAllImageLimit > 0 &&
-                    _downloadAllPipelineState is { } state &&
-                    Volatile.Read(ref state.Total) >= _downloadAllImageLimit
+                    _downloadAllRun is { } run &&
+                    run.Total >= _downloadAllImageLimit
             };
 
             var outcome = await _searchService.SearchAsync(
@@ -257,7 +255,7 @@ internal sealed partial class GalleryController
         }
         catch (Exception ex)
         {
-            if (_downloadAllDiscoveryChannel is not null)
+            if (_downloadAllRun is not null)
                 _downloadAllDiscoveryFailed = true;
             _view.GalleryStatusLabel.Text = $"Search failed: {ex.Message}";
             if (!resetPage && fallbackPage.HasValue)
@@ -268,7 +266,7 @@ internal sealed partial class GalleryController
         {
             _gallerySearchInProgress = false;
             if (!_downloadAllSeedingExistingPosts)
-                _downloadAllDiscoveryChannel?.Writer.TryComplete();
+                _downloadAllRun?.CompleteDiscovery(failed: _downloadAllDiscoveryFailed);
             SetGallerySearchUiState(isLoading: false);
             UpdateGalleryLoadingPauseButton();
         }
@@ -308,7 +306,6 @@ internal sealed partial class GalleryController
         Interlocked.Exchange(ref _galleryThumbnailLoadedCount, 0);
         Interlocked.Exchange(ref _galleryThumbnailErrorCount, 0);
         Interlocked.Exchange(ref _galleryThumbnailSettledCount, 0);
-        _galleryThumbnailViewportPrioritySeen.Clear();
         _galleryThumbnailBitmapCache.Clear();
         foreach (var oldItem in _galleryDiscoveredPosts)
         {
@@ -325,9 +322,11 @@ internal sealed partial class GalleryController
         {
             var estimatedTotal = page.TotalCount ??
                 (page.TotalPages is int totalPages ? (long)totalPages * pageSize : 0);
-            if (_view.GalleryLargeResultThumbnailsCheckBox.IsChecked != true &&
-                (estimatedTotal > LargeGalleryThumbnailThreshold ||
-                 _galleryPosts.Count + page.Posts.Count > LargeGalleryThumbnailThreshold))
+            if (_thumbnailScheduler.ShouldSuppressForLargeResult(
+                    _view.GalleryLargeResultThumbnailsCheckBox.IsChecked == true,
+                    estimatedTotal,
+                    _galleryPosts.Count,
+                    page.Posts.Count))
             {
                 SuppressGalleryThumbnailsForLargeResult(
                     Math.Max(estimatedTotal, _galleryPosts.Count + page.Posts.Count));
@@ -379,7 +378,7 @@ internal sealed partial class GalleryController
                 _ = RestoreVisibleGalleryThumbnailWindowAsync();
             }
 
-            if (_downloadAllDiscoveryChannel is not null)
+            if (_downloadAllRun is not null)
                 await QueueDiscoveredDownloadAsync(preview, page);
         }
 
@@ -391,7 +390,7 @@ internal sealed partial class GalleryController
         GallerySearchOutcome outcome,
         IReadOnlyList<IGallerySourceProvider> selectedProviders)
     {
-        _galleryHasMore = outcome.HasMore;
+        _browserNavigation.ApplySearchOutcome(outcome.Page, outcome.HasMore);
         _view.GallerySourceStatsPanel.Children.Clear();
         _liveGallerySourceProgress.Clear();
         foreach (var (page, index) in outcome.Sources.Select((value, index) => (value, index)))
@@ -550,8 +549,8 @@ internal sealed partial class GalleryController
     private void UpdateGalleryQueueControlState()
     {
         var hasPendingItems = _galleryQueueViewModel.Items.Any(item =>
-            item.Status is Infrastructure.Gallery.GalleryDownloadStatus.Pending
-                or Infrastructure.Gallery.GalleryDownloadStatus.Downloading);
+            item.Status is GalleryDownloadStatus.Pending
+                or GalleryDownloadStatus.Downloading);
 
         _view.GalleryQueuePauseButton.IsEnabled = _galleryDownloadRunning;
         _view.GalleryQueueResumeButton.IsEnabled =
@@ -608,7 +607,7 @@ internal sealed partial class GalleryController
         ResetGalleryResultsPipeline();
         _galleryRestoreThumbnailCursor = null;
         _galleryRestoreScrollOffset = 0;
-        _galleryPage = 1;
+        _browserNavigation.ResetPage();
         _view.GalleryPageLabel.Text = "Page 1";
         _view.GalleryResultsList.SelectedItem = null;
         if (_galleryResultsScrollViewer is not null)
@@ -698,31 +697,24 @@ internal sealed partial class GalleryController
 
     private void SaveGalleryBrowserState()
     {
-        if (_browserStateStore is null)
-            return;
-
-        var state = new GalleryBrowserSessionState
-        {
-            SelectedSources = _selectedGallerySourceIds
-                .OrderBy(value => value, StringComparer.OrdinalIgnoreCase).ToList(),
-            IncludedTags = _criteria.IncludedTags.ToList(),
-            ExcludedTags = _criteria.ExcludedTags.ToList(),
-            AdvancedQuery = _view.GallerySearchBox.Text ?? string.Empty,
-            Page = _galleryPage,
-            ThumbnailNextIndex = _galleryThumbnailNextIndex,
-            ScrollOffset = _galleryResultsScrollViewer?.Offset.Y ?? _galleryBrowserState.ScrollOffset,
-            AllowLargeResultThumbnails = _view.GalleryLargeResultThumbnailsCheckBox.IsChecked == true,
-            BackgroundThumbnailLoading = _view.GalleryBackgroundThumbnailsCheckBox.IsChecked == true,
-            ThumbnailConcurrency = GetGalleryThumbnailConcurrency(),
-            IsPaused = _galleryLoadingPauseGate.IsPaused,
-            LoadedThumbnailCount = Volatile.Read(ref _galleryThumbnailLoadedCount),
-            ThumbnailErrorCount = Volatile.Read(ref _galleryThumbnailErrorCount)
-        };
+        var state = _services.BrowserSession.Capture(
+            _browserNavigation.SelectedSourceIds,
+            _criteria,
+            _view.GallerySearchBox.Text,
+            _galleryPage,
+            _galleryThumbnailNextIndex,
+            _galleryResultsScrollViewer?.Offset.Y ?? _galleryBrowserState.ScrollOffset,
+            _view.GalleryLargeResultThumbnailsCheckBox.IsChecked == true,
+            _view.GalleryBackgroundThumbnailsCheckBox.IsChecked == true,
+            GetGalleryThumbnailConcurrency(),
+            _galleryLoadingPauseGate.IsPaused,
+            Volatile.Read(ref _galleryThumbnailLoadedCount),
+            Volatile.Read(ref _galleryThumbnailErrorCount));
 
         _galleryBrowserState = state;
         try
         {
-            _browserStateStore.Save(state);
+            _services.BrowserSession.Save(state);
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
@@ -733,11 +725,10 @@ internal sealed partial class GalleryController
     private async Task RestoreGalleryBrowserSessionAsync()
     {
         var state = _galleryBrowserState;
-        if (string.IsNullOrWhiteSpace(state.AdvancedQuery) &&
-            state.IncludedTags.Count == 0 && state.ExcludedTags.Count == 0)
+        if (!_services.BrowserSession.HasRestorableSearch(state))
             return;
 
-        _criteria = new GallerySearchCriteria(state.IncludedTags, state.ExcludedTags, state.AdvancedQuery);
+        _criteria = _services.BrowserSession.CreateSearchCriteria(state);
         _view.GallerySearchBox.Text = state.AdvancedQuery;
         _galleryPage = Math.Max(1, state.Page);
         _galleryRestoreThumbnailCursor = Math.Max(0, state.ThumbnailNextIndex);
@@ -935,7 +926,7 @@ internal sealed partial class GalleryController
         }
 
         _localGalleryIndexBuildingDirectory = directory;
-        var refreshTask = Task.Run(() => LocalGalleryFileIndex.Build(directory));
+        var refreshTask = Task.Run(() => _services.LocalGalleryFileIndexFactory.Build(directory));
         _localGalleryIndexRefreshTask = refreshTask;
         try
         {
@@ -945,13 +936,16 @@ internal sealed partial class GalleryController
                 !string.Equals(_galleryDestination, directory, StringComparison.OrdinalIgnoreCase))
                 return;
 
-            var previousLocalPaths = _galleryPosts.ToDictionary(preview => preview, preview => preview.LocalFilePath);
+            var previousLocalPaths = _galleryPosts
+                .Select(preview => (Preview: preview, LocalFilePath: preview.LocalFilePath))
+                .ToArray();
             _localGalleryFileIndex = index;
             _localGalleryIndexedDirectory = directory;
             foreach (var preview in _galleryPosts)
                 ApplyLocalGalleryFile(preview);
-            var localAssignmentsChanged = _galleryPosts.Any(preview =>
-                !string.Equals(previousLocalPaths[preview], preview.LocalFilePath, StringComparison.OrdinalIgnoreCase));
+            var localAssignmentsChanged = previousLocalPaths.Any(previous =>
+                !string.Equals(previous.LocalFilePath, previous.Preview.LocalFilePath,
+                    StringComparison.OrdinalIgnoreCase));
             if (reloadThumbnails && localAssignmentsChanged)
                 RestartGalleryThumbnailPipeline();
         }
@@ -984,8 +978,8 @@ internal sealed partial class GalleryController
     {
         var stem = $"{preview.Post.SourceId}_{preview.Post.Id}";
         _localGalleryFileIndex.Remove(preview.Post.SourceId, preview.Post.Id);
-        _downloadAllExistingTargets?.Remove(stem);
-        _downloadAllExistingTargets?.Remove(stem + GalleryFileNaming.SampleSuffix);
+        _downloadAllRun?.RemoveExistingTarget(stem);
+        _downloadAllRun?.RemoveExistingTarget(stem + GalleryFileNaming.SampleSuffix);
         preview.SetLocalFile(null);
         preview.SetDownloadState(GalleryDownloadState.None);
     }

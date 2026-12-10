@@ -12,6 +12,51 @@ namespace PictureMobver.App.Tests;
 public sealed class GalleryViewerMediaSessionTests
 {
     [Fact]
+    public async Task LoadOriginalPreservesUnknownProviderMediaCount()
+    {
+        using var store = new TemporaryMediaFileStore();
+        var provider = new StubGalleryProvider { MediaCount = null };
+        var session = new GalleryViewerMediaSession(
+            new GallerySourceProviderRegistry([provider]), store,
+            new ViewerMediaDiskCache(store, capacityBytes: 1024));
+        var post = new GalleryPost(
+            "test", 43, "https://example.test/preview.jpg", "https://example.test/original.jpg",
+            [], 640, 480, 123, null, ".jpg");
+
+        var result = await session.LoadOriginalAsync(
+            post, 0, new Dictionary<(string SourceId, long Id), LocalGalleryFile>(),
+            useCache: true, cancellationToken: CancellationToken.None);
+
+        Assert.Null(result.MediaCount);
+        Assert.NotNull(result.Original);
+        await session.DisposeAsync();
+    }
+
+    [Fact]
+    public async Task LoadOriginalReturnsOutOfRangeAsAcquisitionOutcome()
+    {
+        using var store = new TemporaryMediaFileStore();
+        var provider = new StubGalleryProvider
+        {
+            ReadError = new InvalidDataException("No image at index 2.")
+        };
+        var session = new GalleryViewerMediaSession(
+            new GallerySourceProviderRegistry([provider]), store,
+            new ViewerMediaDiskCache(store, capacityBytes: 1024));
+        var post = new GalleryPost(
+            "test", 44, "https://example.test/preview.jpg", "https://example.test/original.jpg",
+            [], 640, 480, 123, null, ".jpg");
+
+        var result = await session.LoadOriginalAsync(
+            post, 2, new Dictionary<(string SourceId, long Id), LocalGalleryFile>(),
+            useCache: true, cancellationToken: CancellationToken.None);
+
+        Assert.Null(result.Original);
+        Assert.True(result.IsOutOfRange);
+        await session.DisposeAsync();
+    }
+
+    [Fact]
     public async Task PrefetchIsReusedByLoadAndDisposedWithSession()
     {
         using var store = new TemporaryMediaFileStore();
@@ -24,16 +69,18 @@ public sealed class GalleryViewerMediaSessionTests
             [], 640, 480, 123, null, ".jpg");
         var localFiles = new Dictionary<(string SourceId, long Id), LocalGalleryFile>();
 
-        var prefetched = await session.PrefetchNextAsync(post, 0, localFiles, CancellationToken.None);
+        var prefetched = await session.StartPrefetchNextAsync(post, 0, localFiles);
         Assert.NotNull(prefetched);
         Assert.Equal(1, provider.OpenCount);
 
         var loaded = await session.LoadOriginalAsync(
             post, 0, localFiles, useCache: true, cancellationToken: CancellationToken.None);
 
-        Assert.True(loaded.CacheHit);
-        Assert.True(loaded.IsCached);
-        Assert.Equal(prefetched!.Path, loaded.File.Path);
+        Assert.Equal<int?>(1, loaded.MediaCount);
+        Assert.NotNull(loaded.Original);
+        Assert.True(loaded.Original!.CacheHit);
+        Assert.True(loaded.Original.IsCached);
+        Assert.Equal(prefetched!.Path, loaded.Original.File.Path);
         Assert.Equal(1, provider.OpenCount);
 
         await session.DisposeAsync();
@@ -46,13 +93,17 @@ public sealed class GalleryViewerMediaSessionTests
         public string SourceId => "test";
         public string DisplayName => "Test";
         public int OpenCount { get; private set; }
+        public int? MediaCount { get; init; } = 1;
+        public Exception? ReadError { get; init; }
 
         public Task<int?> GetViewerMediaCountAsync(GalleryPost post, CancellationToken cancellationToken = default) =>
-            Task.FromResult<int?>(1);
+            Task.FromResult(MediaCount);
 
         public Task<Stream> OpenViewerReadAsync(GalleryPost post, int mediaIndex, CancellationToken cancellationToken = default)
         {
             OpenCount++;
+            if (ReadError is not null)
+                throw ReadError;
             return Task.FromResult<Stream>(new MemoryStream(Payload, writable: false));
         }
 

@@ -3,9 +3,9 @@ using Avalonia.Controls;
 using Avalonia.Media.Imaging;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using PictureMobver.Application.Gallery;
 using PictureMobver.Core.Models;
 using PictureMobver.Infrastructure.Imaging;
-using System.Threading.Channels;
 
 namespace PictureMobver.App.Features.Gallery;
 
@@ -35,7 +35,7 @@ internal sealed partial class GalleryController
         Interlocked.Exchange(ref _galleryThumbnailLoadedCount, 0);
         Interlocked.Exchange(ref _galleryThumbnailErrorCount, 0);
         Interlocked.Exchange(ref _galleryThumbnailSettledCount, 0);
-        _galleryThumbnailViewportPrioritySeen.Clear();
+        _thumbnailScheduler.Reset();
         if (_view.GalleryBackgroundThumbnailsCheckBox.IsChecked == true)
             _ = LoadNextGalleryThumbnailBatchAsync();
         else
@@ -71,29 +71,22 @@ internal sealed partial class GalleryController
         await RestoreVisibleGalleryThumbnailWindowAsync();
     }
 
-    private GalleryPostPreview[] GetVisibleGalleryThumbnailWindow()
+    private int[] GetVisibleGalleryThumbnailIndexes()
     {
-        if (_galleryResultsScrollViewer is null ||
-            _galleryResultsScrollViewer.Viewport.Height <= 0 ||
-            _galleryThumbnailItems.Count == 0)
+        if (_galleryResultsScrollViewer is null || _galleryThumbnailItems.Count == 0)
             return [];
 
-        // Keep the estimate aligned with the VirtualizingWrapPanel's configured item size.
-        const double itemWidth = 182d;
-        const double itemHeight = 226d;
-        var columns = Math.Max(1, (int)(_galleryResultsScrollViewer.Viewport.Width / itemWidth));
-        var firstVisibleRow = Math.Max(0, (int)(_galleryResultsScrollViewer.Offset.Y / itemHeight));
-        var visibleRows = Math.Max(1, (int)Math.Ceiling(_galleryResultsScrollViewer.Viewport.Height / itemHeight));
-        var firstIndex = Math.Max(0, (firstVisibleRow - 2) * columns);
-        var itemCount = Math.Min(_galleryThumbnailItems.Count - firstIndex, (visibleRows + 4) * columns);
-        if (itemCount <= 0)
-            return [];
-
-        var window = new GalleryPostPreview[itemCount];
-        for (var i = 0; i < itemCount; i++)
-            window[i] = _galleryThumbnailItems[firstIndex + i];
-        return window;
+        return _thumbnailScheduler.GetVisibleIndexes(
+            _galleryThumbnailItems.Count,
+            _galleryResultsScrollViewer.Viewport.Width,
+            _galleryResultsScrollViewer.Viewport.Height,
+            _galleryResultsScrollViewer.Offset.Y);
     }
+
+    private GalleryPostPreview[] GetVisibleGalleryThumbnailWindow() =>
+        GetVisibleGalleryThumbnailIndexes()
+            .Select(index => _galleryThumbnailItems[index])
+            .ToArray();
 
     private void SuppressGalleryThumbnailsForLargeResult(long estimatedTotal)
     {
@@ -166,40 +159,18 @@ internal sealed partial class GalleryController
                 if (generation != _galleryThumbnailGeneration)
                     return;
 
-                // Promote newly visible, not-yet-fetched items ahead of the sequential
-                // background cursor. The same bounded worker pool handles both priorities.
-                var visiblePriority = GetVisibleGalleryThumbnailWindow()
-                    .Where(item => item.Thumbnail is null &&
-                                   !item.ThumbnailFailed &&
-                                   _galleryThumbnailViewportPrioritySeen.Add(item))
-                    .Take(Math.Min(24, GalleryThumbnailBatchSize))
+                var itemStates = items
+                    .Select(item => new GalleryThumbnailItemState(item.ThumbnailLoaded, item.ThumbnailFailed))
                     .ToArray();
-                var prioritized = visiblePriority.ToHashSet();
-                var background = new List<GalleryPostPreview>(
-                    GalleryThumbnailBatchSize - visiblePriority.Length);
-                for (var i = _galleryThumbnailNextIndex;
-                     i < items.Count && background.Count < GalleryThumbnailBatchSize - visiblePriority.Length;
-                     i++)
-                {
-                    var candidate = items[i];
-                    if (!prioritized.Contains(candidate) &&
-                        !candidate.ThumbnailLoaded && !candidate.ThumbnailFailed)
-                        background.Add(candidate);
-                }
-                var batch = visiblePriority.Concat(background).Distinct().ToArray();
+                var batchIndexes = _thumbnailScheduler.CreateNextBatch(
+                    itemStates,
+                    GetVisibleGalleryThumbnailIndexes(),
+                    GalleryThumbnailBatchSize,
+                    maximumVisiblePriority: Math.Min(24, GalleryThumbnailBatchSize));
+                if (batchIndexes.Length == 0)
+                    break;
 
-                if (batch.Length == 0)
-                {
-                    while (_galleryThumbnailNextIndex < items.Count &&
-                           (items[_galleryThumbnailNextIndex].ThumbnailLoaded ||
-                            items[_galleryThumbnailNextIndex].ThumbnailFailed))
-                        _galleryThumbnailNextIndex++;
-                    if (_galleryThumbnailNextIndex >= items.Count)
-                        break;
-
-                    // A non-settled item remains at the cursor; do not silently skip it.
-                    batch = [items[_galleryThumbnailNextIndex]];
-                }
+                var batch = batchIndexes.Select(index => items[index]).ToArray();
 
                 await LoadGalleryThumbnailsAsync(batch, token);
 
@@ -209,10 +180,10 @@ internal sealed partial class GalleryController
                 if (!batchSettled)
                     break;
 
-                while (_galleryThumbnailNextIndex < items.Count &&
-                       (items[_galleryThumbnailNextIndex].ThumbnailLoaded ||
-                        items[_galleryThumbnailNextIndex].ThumbnailFailed))
-                    _galleryThumbnailNextIndex++;
+                itemStates = items
+                    .Select(item => new GalleryThumbnailItemState(item.ThumbnailLoaded, item.ThumbnailFailed))
+                    .ToArray();
+                _thumbnailScheduler.AdvanceCursorPastSettled(itemStates);
             }
         }
         catch (OperationCanceledException)
@@ -250,113 +221,61 @@ internal sealed partial class GalleryController
         IReadOnlyList<GalleryPostPreview> posts,
         CancellationToken token)
     {
-        if (_galleryThumbnailsSuppressedForLargeResult)
+        if (_galleryThumbnailsSuppressedForLargeResult || posts.Count == 0)
             return;
 
-        // All batches and viewport restoration share the gallery-scoped token.
-        // Starting a visible-window restore must not cancel the background pipeline.
-        // _galleryThumbnailSettledCount is maintained incrementally. Re-scanning the
-        // complete result set for every batch would become quadratic for huge galleries.
-        var concurrency = GetGalleryThumbnailConcurrency();
-        var channel = Channel.CreateBounded<GalleryPostPreview>(
-            new BoundedChannelOptions(concurrency * 2)
-            {
-                FullMode = BoundedChannelFullMode.Wait,
-                SingleWriter = true,
-                SingleReader = false
-            });
+        var pending = posts.Where(item => item.Thumbnail is null).ToArray();
+        if (pending.Length == 0)
+            return;
 
-        async Task ProduceAsync()
-        {
-            try
-            {
-                foreach (var item in posts)
-                {
-                    token.ThrowIfCancellationRequested();
-                    await _galleryLoadingPauseGate.WaitAsync(token);
-                    if (item.Thumbnail is null)
-                        await channel.Writer.WriteAsync(item, token);
-                }
-            }
-            catch (OperationCanceledException)
-            {
-            }
-            finally
-            {
-                channel.Writer.TryComplete();
-            }
-        }
+        var previewByKey = pending
+            .GroupBy(item => (item.Post.SourceId, item.Post.Id))
+            .ToDictionary(group => group.Key, group => group.First());
+        var galleryPosts = previewByKey.Values.Select(item => item.Post).ToArray();
 
-        async Task ConsumeAsync()
-        {
-            try
+        await _thumbnailCoordinator.LoadAsync(
+            galleryPosts,
+            GetGalleryThumbnailConcurrency(),
+            async (post, cancellationToken) =>
             {
-                await foreach (var item in channel.Reader.ReadAllAsync(token))
+                var item = previewByKey[(post.SourceId, post.Id)];
+                await _galleryLoadingPauseGate.WaitAsync(cancellationToken);
+                return await TryLoadThumbnailAsync(item, cancellationToken);
+            },
+            async (post, bitmap, cancellationToken) =>
+            {
+                var item = previewByKey[(post.SourceId, post.Id)];
+                await Dispatcher.UIThread.InvokeAsync(() =>
                 {
-                    for (var attempt = 1; attempt <= GalleryPreviewMaxAttempts; attempt++)
+                    if (cancellationToken.IsCancellationRequested)
                     {
-                        token.ThrowIfCancellationRequested();
-                        await _galleryLoadingPauseGate.WaitAsync(token);
-                        try
-                        {
-                            var bitmap = await TryLoadThumbnailAsync(item, token);
-                            await Dispatcher.UIThread.InvokeAsync(() =>
-                            {
-                                if (token.IsCancellationRequested)
-                                {
-                                    bitmap.Dispose();
-                                }
-                                else
-                                {
-                                    var wasSettled = item.ThumbnailLoaded || item.ThumbnailFailed;
-                                    item.Thumbnail = bitmap;
-                                    item.ThumbnailLoaded = true;
-                                    _galleryThumbnailBitmapCache.Touch(item);
-                                    if (!wasSettled)
-                                        ReportGalleryThumbnailProgress(_galleryThumbnailItems.Count, failed: false);
-                                }
-                            });
-                            break;
-                        }
-                        catch (OperationCanceledException)
-                        {
-                            throw;
-                        }
-                        catch (Exception) when (attempt < GalleryPreviewMaxAttempts)
-                        {
-                            await Task.Delay(TimeSpan.FromMilliseconds(500 * attempt), token);
-                        }
-                        catch (Exception)
-                        {
-                            // Keep the result usable even if its thumbnail is unavailable.
-                            await Dispatcher.UIThread.InvokeAsync(() =>
-                            {
-                                var wasSettled = item.ThumbnailLoaded || item.ThumbnailFailed;
-                                item.ThumbnailFailed = true;
-                                if (!wasSettled)
-                                    ReportGalleryThumbnailProgress(_galleryThumbnailItems.Count, failed: true);
-                            });
-                        }
+                        bitmap.Dispose();
+                        return;
                     }
-                }
-            }
-            catch (OperationCanceledException)
+
+                    var wasSettled = item.ThumbnailLoaded || item.ThumbnailFailed;
+                    item.Thumbnail = bitmap;
+                    item.ThumbnailLoaded = true;
+                    _galleryThumbnailBitmapCache.Touch(item);
+                    if (!wasSettled)
+                        ReportGalleryThumbnailProgress(_galleryThumbnailItems.Count, failed: false);
+                });
+            },
+            async (post, exception, cancellationToken) =>
             {
-            }
-        }
+                var item = previewByKey[(post.SourceId, post.Id)];
+                await Dispatcher.UIThread.InvokeAsync(() =>
+                {
+                    if (cancellationToken.IsCancellationRequested)
+                        return;
 
-        var producer = ProduceAsync();
-        var consumers = Enumerable.Range(0, concurrency)
-            .Select(_ => ConsumeAsync())
-            .ToArray();
-
-        try
-        {
-            await Task.WhenAll(consumers.Append(producer));
-        }
-        catch (OperationCanceledException)
-        {
-        }
+                    var wasSettled = item.ThumbnailLoaded || item.ThumbnailFailed;
+                    item.ThumbnailFailed = true;
+                    if (!wasSettled)
+                        ReportGalleryThumbnailProgress(_galleryThumbnailItems.Count, failed: true);
+                });
+            },
+            token);
     }
 
     private int GetGalleryThumbnailConcurrency() =>
@@ -421,59 +340,14 @@ internal sealed partial class GalleryController
             }
         }
 
-        byte[]? imageBytes = null;
-        Exception? lastThumbnailError = null;
-        var sourceId = item.Post.SourceId;
-        // Never fall back to FileUrl for a thumbnail: it can be the full-size original.
-        // The full-size URL is reserved for the image viewer and the download pipeline.
-        var thumbnailCandidates = new[] { item.Post.PreviewUrl }
-            .Where(url => !string.IsNullOrWhiteSpace(url))
-            .Distinct(StringComparer.OrdinalIgnoreCase);
-
-        foreach (var candidateUrl in thumbnailCandidates)
+        var candidateUrl = item.Post.PreviewUrl;
+        if (!_galleryThumbnailCache.TryGet(candidateUrl, out var imageBytes))
         {
-            if (_galleryThumbnailCache.TryGet(candidateUrl, out imageBytes))
-                break;
-
-            try
-            {
-                if (!Uri.TryCreate(candidateUrl, UriKind.Absolute, out var thumbnailUri) ||
-                    thumbnailUri.Scheme != Uri.UriSchemeHttps)
-                    throw new InvalidDataException("Invalid thumbnail URL.");
-
-                await using var requestPermit =
-                    await _galleryQueueViewModel.AcquireProviderRequestAsync(sourceId, token);
-                await using var stream = await _galleryProviders.GetRequired(sourceId)
-                    .OpenReadAsync(thumbnailUri, token);
-                var candidateBytes = await ReadGalleryImageBytesAsync(stream, 4 * 1024 * 1024, token);
-                if (LooksLikeHtmlResponse(candidateBytes))
-                    throw new InvalidDataException("The source returned HTML instead of a thumbnail.");
-
-                imageBytes = candidateBytes;
-                _galleryQueueViewModel.ReportProviderRequestSuccess(sourceId);
-
-                // Bounded in-memory cache: used for back/forward navigation and by the large preview.
-                if (imageBytes.Length <= 512 * 1024)
-                    _galleryThumbnailCache.Set(candidateUrl, imageBytes, imageBytes.Length);
-                break;
-            }
-            catch (OperationCanceledException)
-            {
-                throw;
-            }
-            catch (Exception ex)
-            {
-                lastThumbnailError = ex;
-                if (ex is HttpRequestException httpError && IsTransientGalleryHttpFailure(httpError))
-                    _galleryQueueViewModel.ReportProviderRequestFailure(sourceId,
-                        httpError.StatusCode == System.Net.HttpStatusCode.TooManyRequests);
-                else if (ex is InvalidDataException or IOException)
-                    _galleryQueueViewModel.ReportProviderRequestFailure(sourceId);
-            }
+            // Provider HTTP, bounded response validation and adaptive-gate feedback live in Application.
+            imageBytes = await _thumbnailAcquisition.LoadPreviewBytesAsync(item.Post, token);
+            if (imageBytes.Length <= 512 * 1024)
+                _galleryThumbnailCache.Set(candidateUrl, imageBytes, imageBytes.Length);
         }
-
-        if (imageBytes is null)
-            throw lastThumbnailError ?? new InvalidDataException("No usable thumbnail URL.");
 
         using var bitmapStream = new MemoryStream(imageBytes, writable: false);
         return await Task.Run(() =>

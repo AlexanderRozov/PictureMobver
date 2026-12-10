@@ -3,12 +3,9 @@ using System.Runtime.CompilerServices;
 
 namespace PictureMobver.Application.Gallery;
 
-/// <summary>Application state and commands for the live Download All pipeline.</summary>
+/// <summary>Observable presentation-state projection for the live Download All pipeline.</summary>
 public sealed class DownloadAllViewModel : INotifyPropertyChanged
 {
-    private readonly Func<Task> _toggle;
-    private readonly Action _pause;
-    private readonly Action _stop;
     private bool _isRunning;
     private bool _isNavigating;
     private bool _stopRequested;
@@ -26,29 +23,9 @@ public sealed class DownloadAllViewModel : INotifyPropertyChanged
     private int _failedCount;
     private string _status = string.Empty;
 
-    public DownloadAllViewModel(Func<Task> toggle, Action pause, Action stop)
-    {
-        _toggle = toggle ?? throw new ArgumentNullException(nameof(toggle));
-        _pause = pause ?? throw new ArgumentNullException(nameof(pause));
-        _stop = stop ?? throw new ArgumentNullException(nameof(stop));
-        ToggleCommand = new AsyncCommand(_ => _toggle());
-        PauseCommand = new AsyncCommand(_ =>
-        {
-            _pause();
-            return Task.CompletedTask;
-        }, () => IsRunning);
-        StopCommand = new AsyncCommand(_ =>
-        {
-            _stop();
-            return Task.CompletedTask;
-        });
-    }
+    public DownloadAllViewModel() { }
 
     public event PropertyChangedEventHandler? PropertyChanged;
-
-    public AsyncCommand ToggleCommand { get; }
-    public AsyncCommand PauseCommand { get; }
-    public AsyncCommand StopCommand { get; }
 
     public bool IsRunning { get => _isRunning; set => SetField(ref _isRunning, value); }
     public bool IsNavigating { get => _isNavigating; set => SetField(ref _isNavigating, value); }
@@ -108,8 +85,6 @@ public sealed class DownloadAllViewModel : INotifyPropertyChanged
         if (EqualityComparer<T>.Default.Equals(field, value)) return false;
         field = value;
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));
-        if (propertyName == nameof(IsRunning))
-            PauseCommand.NotifyCanExecuteChanged();
         return true;
     }
 }

@@ -12,7 +12,7 @@ namespace PictureMobver.Infrastructure.Sources.Danboru;
 /// remaining terms are applied locally, following the post-filter approach used by Grabber.
 /// Search pages are cached so navigating forward/backward does not repeat API calls.
 /// </summary>
-public sealed class DanbooruGalleryProvider : IGalleryProgressSourceProvider, IResumableGalleryDownloadProvider, IDisposable
+public sealed class DanbooruGalleryProvider : IGalleryProgressSourceProvider, IDisposable
 {
     private const int ApiPageSize = 200;
     // Unauthenticated and Member accounts are limited to 1,000 search pages by Danbooru.
@@ -46,7 +46,10 @@ public sealed class DanbooruGalleryProvider : IGalleryProgressSourceProvider, IR
 
     public string SourceId => "danbooru";
     public string DisplayName => "Danbooru";
-    public bool SupportsResumableTransfer => true;
+    public ProviderCapabilities Capabilities => ProviderCapabilities.Legacy with
+    {
+        SupportsResumableDownloads = true
+    };
 
     public string GetDownloadFileName(GalleryPost post) =>
         $"danbooru_{post.Id}{NormalizeExtension(post.FileExtension)}";

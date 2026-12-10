@@ -1,9 +1,9 @@
+using PictureMobver.Application.Gallery;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media;
 using PictureMobver.Core.Abstractions;
 using PictureMobver.Core.Models;
-using PictureMobver.Infrastructure.Gallery;
 
 namespace PictureMobver.App.Features.Gallery;
 
@@ -13,7 +13,7 @@ internal sealed partial class GalleryController
         IGallerySourceProvider provider,
         GallerySearchRequest request,
         CancellationToken cancellationToken = default) =>
-        _composition.SearchGalleryPage.ExecuteAsync(provider.SourceId, request, cancellationToken);
+        _services.SearchGalleryPage.ExecuteAsync(provider.SourceId, request, cancellationToken);
 
     private async Task EnqueueGalleryResultsAsync()
     {

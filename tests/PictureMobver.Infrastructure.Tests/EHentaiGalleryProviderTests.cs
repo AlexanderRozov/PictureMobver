@@ -9,6 +9,18 @@ namespace PictureMobver.Infrastructure.Tests;
 public sealed class EHentaiGalleryProviderTests
 {
     [Fact]
+    public void Declares_its_non_resumable_single_image_and_archive_capabilities()
+    {
+        using var client = new HttpClient(new EHentaiTestHttpMessageHandler(_ =>
+            new HttpResponseMessage(HttpStatusCode.OK)));
+        using var provider = new EHentaiGalleryProvider(client);
+
+        Assert.False(provider.Capabilities.SupportsResumableDownloads);
+        Assert.True(provider.Capabilities.SupportsSingleImageDownload);
+        Assert.True(provider.Capabilities.SupportsArchiveCompletion);
+    }
+
+    [Fact]
     public async Task Search_follows_next_page_and_parses_gallery_link()
     {
         var requested = new List<string>();

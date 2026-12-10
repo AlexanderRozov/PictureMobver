@@ -14,5 +14,7 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\src\PictureMobver.App\PictureMobver.App.csproj" />
+    <ProjectReference Include="..\..\src\PictureMobver.Application\PictureMobver.Application.csproj" />
+    <ProjectReference Include="..\..\src\PictureMobver.Infrastructure\PictureMobver.Infrastructure.csproj" />
   </ItemGroup>
 </Project>

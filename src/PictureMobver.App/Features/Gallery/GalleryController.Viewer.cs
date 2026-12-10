@@ -1,4 +1,5 @@
 using Avalonia.Controls;
+using PictureMobver.Application.Gallery;
 using PictureMobver.Core.Abstractions;
 
 namespace PictureMobver.App.Features.Gallery;
@@ -42,9 +43,9 @@ internal sealed partial class GalleryController
         var viewer = new GalleryImageViewerWindow(
             _galleryProviders, posts, index, localFiles, _galleryDestination,
             sequentialMode: true, sequentialFormat: format, mediaFileStore: _mediaFileStore,
-            viewerMediaCache: _composition.CreateViewerMediaCache(),
-            logger: _composition.CreateLogger<GalleryImageViewerWindow>(), outcomeJournal: _outcomeJournal,
-            imageConverter: _composition.ImageConverter);
+            viewerMediaCache: _services.CreateViewerMediaCache(),
+            logger: _services.ViewerLogger, outcomeRecorder: _outcomeJournal,
+            imageConverter: _services.ImageConverter);
         _sequentialGalleryViewer = viewer;
         _view.GallerySequentialButton.IsEnabled = false;
         _view.GallerySequentialStopButton.IsEnabled = true;
@@ -85,9 +86,9 @@ internal sealed partial class GalleryController
                 localFiles.TryAdd((preview.Post.SourceId, preview.Post.Id), localFile);
         }
         var viewer = new GalleryImageViewerWindow(_galleryProviders, posts, index, localFiles, _galleryDestination,
-            mediaFileStore: _mediaFileStore, viewerMediaCache: _composition.CreateViewerMediaCache(),
-            logger: _composition.CreateLogger<GalleryImageViewerWindow>(), outcomeJournal: _outcomeJournal,
-            imageConverter: _composition.ImageConverter);
+            mediaFileStore: _mediaFileStore, viewerMediaCache: _services.CreateViewerMediaCache(),
+            logger: _services.ViewerLogger, outcomeRecorder: _outcomeJournal,
+            imageConverter: _services.ImageConverter);
         await viewer.ShowDialog(_owner);
     }
 }

@@ -12,25 +12,22 @@ using PictureMobver.Infrastructure.Downloads;
 namespace PictureMobver.Infrastructure.Gallery;
 
 /// <summary>
-/// SQLite-backed durable download queue. State transitions are committed individually,
-/// so a large queue does not require rewriting a JSON document after every file.
+/// SQLite-backed queue state adapter. Application's GalleryDownloadQueueProcessor owns
+/// worker scheduling and retry policy; this class owns durable state and filesystem checks.
 /// </summary>
-public sealed class GalleryDownloadQueue
+public sealed class GalleryDownloadQueue : IGalleryDownloadQueue, IGalleryDownloadQueueState
 {
     private readonly string _databasePath;
     private readonly string? _legacyJsonPath;
-    private readonly GalleryDownloadOutcomeJournal _outcomeJournal;
+    private readonly IGalleryDownloadOutcomeRecorder _outcomeJournal;
+    private readonly GalleryDownloadQueueProcessor _processor;
     private readonly IGalleryDownloadQueuePersistence _persistence;
     private readonly IGalleryFileHashService _fileHashService;
-    private static readonly GalleryDownloadProviderAdapter ProviderAdapter = new();
     private readonly ILogger<GalleryDownloadQueue> _logger = PictureMobverLogging.CreateLogger<GalleryDownloadQueue>();
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly ConcurrentDictionary<(string SourceId, long PostId), GalleryDownloadQueueItem> _items = new();
     private readonly Dictionary<string, Queue<(string SourceId, long PostId)>> _pendingBySource = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, string> _contentHashPaths = new(StringComparer.OrdinalIgnoreCase);
-    private readonly Dictionary<string, AdaptiveConcurrencyController> _controllers = new(StringComparer.OrdinalIgnoreCase);
-    // One application-wide cap; per-provider workers must not multiply the download slots.
-    private readonly AdaptiveConcurrencyController _globalDownloadController = new(initialLimit: 3, maximumLimit: 3);
     private bool _initialized;
     private GalleryDownloadOrder _queueOrder = GalleryDownloadOrder.OldestFirst;
 
@@ -39,7 +36,8 @@ public sealed class GalleryDownloadQueue
     public GalleryDownloadQueue(
         string? storagePath = null,
         IGalleryDownloadQueuePersistence? persistence = null,
-        IGalleryFileHashService? fileHashService = null)
+        IGalleryFileHashService? fileHashService = null,
+        IGalleryDownloadOutcomeRecorder? outcomeRecorder = null)
     {
         var defaultDirectory = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "PictureMobver");
@@ -59,16 +57,19 @@ public sealed class GalleryDownloadQueue
             _legacyJsonPath = storagePath + ".json";
         }
 
-        _outcomeJournal = new GalleryDownloadOutcomeJournal(_databasePath);
+        _outcomeJournal = outcomeRecorder ?? new GalleryDownloadOutcomeJournal(_databasePath);
         var connectionString = new SqliteConnectionStringBuilder
         {
             DataSource = _databasePath,
             Mode = SqliteOpenMode.ReadWriteCreate,
             Cache = SqliteCacheMode.Shared,
-            Pooling = true
+            // Avoid retaining file handles after each operation; callers and tests may replace/remove the database.
+            Pooling = false
         }.ToString();
         _persistence = persistence ?? new SqliteGalleryDownloadQueuePersistence(connectionString);
         _fileHashService = fileHashService ?? new GalleryFileHashService();
+        _processor = new GalleryDownloadQueueProcessor(
+            this, _fileHashService, _outcomeJournal, new GalleryDownloadProviderAdapter(), _logger);
     }
 
     public IReadOnlyList<GalleryDownloadQueueItem> Items => _items.Values
@@ -413,320 +414,27 @@ public sealed class GalleryDownloadQueue
         finally { _gate.Release(); }
     }
 
-    public async Task ProcessPendingAsync(
+    public Task ProcessPendingAsync(
         IGallerySourceProvider provider,
         CancellationToken cancellationToken = default,
-        IProgress<GalleryDownloadProgress>? progress = null)
-    {
-        if (!_initialized) await LoadAsync(cancellationToken);
-        var controller = GetController(provider.SourceId);
+        IProgress<GalleryDownloadProgress>? progress = null) =>
+        _processor.ProcessPendingAsync(provider, cancellationToken, progress);
 
-        // Each provider has up to three workers, but the shared global gate limits the
-        // entire application to three active file downloads across all providers.
-        // Retries happen per item; permanent 404s are not requeued.
-        const int workerCount = 3;
-        var pendingAtStart = _items.Values.Count(item =>
-            item.SourceId.Equals(provider.SourceId, StringComparison.OrdinalIgnoreCase) &&
-            item.Status is GalleryDownloadStatus.Pending or GalleryDownloadStatus.Downloading);
-        _logger.LogInformation("Gallery queue processing started. Source={SourceId} Pending={PendingCount}",
-            provider.SourceId, pendingAtStart);
-        try
-        {
-            await Task.WhenAll(Enumerable.Range(0, workerCount)
-                .Select(_ => ProcessPendingWorkerAsync(provider, controller, cancellationToken, progress)));
-            var completed = _items.Values.Count(item =>
-                item.SourceId.Equals(provider.SourceId, StringComparison.OrdinalIgnoreCase) &&
-                item.Status == GalleryDownloadStatus.Completed);
-            var failed = _items.Values.Count(item =>
-                item.SourceId.Equals(provider.SourceId, StringComparison.OrdinalIgnoreCase) &&
-                item.Status is GalleryDownloadStatus.Failed or GalleryDownloadStatus.Unavailable);
-            _logger.LogInformation("Gallery queue processing finished. Source={SourceId} Completed={CompletedCount} Failed={FailedCount}",
-                provider.SourceId, completed, failed);
-        }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-        {
-            _logger.LogInformation("Gallery queue processing paused. Source={SourceId}", provider.SourceId);
-            throw;
-        }
-    }
-
-    public (int Current, int Maximum, int Active) GetConcurrencyStatus(string sourceId)
-    {
-        // The UI reports the real application-wide limit, not the per-source waiting budget.
-        return (_globalDownloadController.CurrentLimit,
-            _globalDownloadController.MaximumLimit,
-            _globalDownloadController.ActiveCount);
-    }
+    public (int Current, int Maximum, int Active) GetConcurrencyStatus(string sourceId) =>
+        _processor.GetConcurrencyStatus();
 
     /// <summary>Shares the provider's adaptive request budget with previews and thumbnails.</summary>
     public ValueTask<IAsyncDisposable> AcquireProviderRequestAsync(
         string sourceId, CancellationToken cancellationToken = default) =>
-        GetController(sourceId).AcquireAsync(cancellationToken);
+        _processor.AcquireProviderRequestAsync(sourceId, cancellationToken);
 
     public void ReportProviderRequestSuccess(string sourceId) =>
-        GetController(sourceId).ReportSuccess();
+        _processor.ReportProviderRequestSuccess(sourceId);
 
     public void ReportProviderRequestFailure(string sourceId, bool rateLimited = false) =>
-        GetController(sourceId).ReportFailure(rateLimited);
+        _processor.ReportProviderRequestFailure(sourceId, rateLimited);
 
-    private async Task ProcessPendingWorkerAsync(
-        IGallerySourceProvider provider,
-        AdaptiveConcurrencyController controller,
-        CancellationToken cancellationToken,
-        IProgress<GalleryDownloadProgress>? progress)
-    {
-        while (true)
-        {
-            GalleryDownloadQueueItem? item;
-            await _gate.WaitAsync(cancellationToken);
-            try
-            {
-                var pendingItem = DequeuePending(provider.SourceId);
-                if (pendingItem is null) return;
-
-                var downloadingItem = pendingItem with
-                {
-                    Status = GalleryDownloadStatus.Downloading,
-                    Error = null
-                };
-                var persistResult = await PersistItemAsync(downloadingItem, cancellationToken);
-                if (persistResult.IsFailure)
-                {
-                    _items[(pendingItem.SourceId, pendingItem.PostId)] = pendingItem with
-                    {
-                        Error = persistResult.Error!.Message
-                    };
-                    RebuildPendingQueues();
-                    _logger.LogError(
-                        "Could not persist the downloading state; provider request was not started. Source={SourceId} PostId={PostId} ErrorCode={ErrorCode} Error={Error}",
-                        pendingItem.SourceId, pendingItem.PostId,
-                        persistResult.Error.Code, persistResult.Error.Message);
-                    return;
-                }
-
-                _items[(downloadingItem.SourceId, downloadingItem.PostId)] = downloadingItem;
-                item = downloadingItem;
-            }
-            finally { _gate.Release(); }
-
-            using var logScope = _logger.BeginScope(new Dictionary<string, object?>
-            {
-                ["CorrelationId"] = Guid.NewGuid().ToString("N"),
-                ["SourceId"] = item.SourceId,
-                ["PostId"] = item.PostId
-            });
-            try
-            {
-                var existingPathResult = FindExistingDownloadedPath(provider, item);
-                if (existingPathResult.IsFailure)
-                {
-                    var localFileError = existingPathResult.Error!;
-                    var failureUpdate = await UpdateAsync(
-                        item,
-                        current => current with
-                        {
-                            Status = GalleryDownloadStatus.Failed,
-                            Error = localFileError.Message
-                        },
-                        CancellationToken.None);
-                    if (failureUpdate.IsFailure)
-                    {
-                        _logger.LogError(
-                            "Could not persist local file check failure. Source={SourceId} PostId={PostId} ErrorCode={ErrorCode}",
-                            item.SourceId, item.PostId, failureUpdate.Error!.Code);
-                        return;
-                    }
-
-                    await RecordOutcomeSafelyAsync(
-                        item, null, GalleryDownloadOutcomeStatus.Failed,
-                        localFileError.Message, CancellationToken.None);
-                    _logger.LogError(
-                        "Could not inspect an existing gallery file; provider download was not started. Source={SourceId} PostId={PostId} ErrorCode={ErrorCode} Error={Error}",
-                        item.SourceId, item.PostId, localFileError.Code, localFileError.Message);
-                    continue;
-                }
-
-                var existingPath = existingPathResult.Value;
-                if (existingPath is not null)
-                {
-                    var updateResult_first = await UpdateAsync(item, current => current with
-                    {
-                        Status = GalleryDownloadStatus.Completed,
-                        DownloadedPath = existingPath,
-                        Error = "Already present in destination; reused local file."
-                    }, cancellationToken);
-                    if (updateResult_first.IsFailure)
-                    {
-                        _logger.LogError(
-                            "Could not persist reused gallery file state. Source={SourceId} PostId={PostId} ErrorCode={ErrorCode} Error={Error}",
-                            item.SourceId, item.PostId, updateResult_first.Error!.Code, updateResult_first.Error.Message);
-                        return;
-                    }
-
-                    await RecordOutcomeSafelyAsync(item, existingPath,
-                        GalleryFileNaming.IsSampleFile(existingPath)
-                            ? GalleryDownloadOutcomeStatus.Reduced
-                            : GalleryDownloadOutcomeStatus.Success, null, cancellationToken);
-                    progress?.Report(new GalleryDownloadProgress(
-                        item.Post.FileSize ?? 0, item.Post.FileSize, 0, item.SourceId, item.PostId, true));
-                    continue;
-                }
-
-                progress?.Report(new GalleryDownloadProgress(0, item.Post.FileSize, 0, item.SourceId, item.PostId));
-                var downloadResult = await DownloadWithRetriesAsync(provider, item, controller, progress, cancellationToken);
-                if (downloadResult.IsFailure)
-                {
-                    var failure = downloadResult.Error!;
-                    var unavailable = failure.Kind == ErrorKind.NotFound;
-                    var message = unavailable
-                        ? $"Remote media is unavailable: {failure.Message}. URL: {item.Post.FileUrl}"
-                        : failure.Message;
-
-                    var updateFailureResult = await UpdateAsync(item, current => current with
-                    {
-                        Status = unavailable ? GalleryDownloadStatus.Unavailable : GalleryDownloadStatus.Failed,
-                        Error = message
-                    }, CancellationToken.None);
-                    if (updateFailureResult.IsFailure)
-                    {
-                        _logger.LogError(
-                            "Could not persist gallery download failure state. Source={SourceId} PostId={PostId} ErrorCode={ErrorCode} Error={Error}",
-                            item.SourceId, item.PostId, updateFailureResult.Error!.Code, updateFailureResult.Error.Message);
-                        return;
-                    }
-
-                    await RecordOutcomeSafelyAsync(item, null, GalleryDownloadOutcomeStatus.Failed,
-                        message, CancellationToken.None);
-
-                    if (unavailable)
-                    {
-                        _logger.LogWarning("Gallery media unavailable. Source={SourceId} PostId={PostId} ErrorCode={ErrorCode}",
-                            item.SourceId, item.PostId, failure.Code);
-                    }
-                    else
-                    {
-                        _logger.LogError("Gallery media download failed. Source={SourceId} PostId={PostId} ErrorCode={ErrorCode} Error={Error}",
-                            item.SourceId, item.PostId, failure.Code, failure.Message);
-                    }
-
-                    continue;
-                }
-
-                var path = downloadResult.Value!;
-                var hashResult = await _fileHashService.ComputeSha256Async(path, cancellationToken);
-                var hash = hashResult.IsSuccess ? hashResult.Value : null;
-                string? duplicateOfPath = null;
-
-                if (hash is not null)
-                {
-                    await _gate.WaitAsync(cancellationToken);
-                    try
-                    {
-                        duplicateOfPath = _contentHashPaths.TryGetValue(hash, out existingPath) &&
-                            !string.Equals(existingPath, path, StringComparison.OrdinalIgnoreCase) &&
-                            TryGetPathAttributes(existingPath) is not null
-                                ? existingPath
-                                : null;
-                        if (duplicateOfPath is null)
-                            _contentHashPaths[hash] = path;
-                    }
-                    finally { _gate.Release(); }
-                }
-                else
-                {
-                    _logger.LogWarning(
-                        "Downloaded file is present, but its content hash could not be calculated. Source={SourceId} PostId={PostId} ErrorCode={ErrorCode} Error={Error}",
-                        item.SourceId, item.PostId, hashResult.Error!.Code, hashResult.Error.Message);
-                }
-
-                // A local hash/read failure must not invalidate a completed network transfer.
-                // Keep both physical files. A content match is metadata, not permission
-                // to delete a newly downloaded file or an entire gallery directory.
-                var updateResult = await UpdateAsync(item, current => current with
-                {
-                    Status = GalleryDownloadStatus.Completed,
-                    DownloadedPath = path,
-                    Error = hash is null
-                        ? $"Downloaded; local integrity check failed: {hashResult.Error!.Message}"
-                        : duplicateOfPath is null
-                            ? null
-                            : $"Duplicate content of {Path.GetFileName(duplicateOfPath)}; both files were retained."
-                }, cancellationToken);
-                if (updateResult.IsFailure)
-                {
-                    _logger.LogError(
-                        "Downloaded file is present, but queue state could not be persisted. Source={SourceId} PostId={PostId} ErrorCode={ErrorCode} Error={Error}",
-                        item.SourceId, item.PostId, updateResult.Error!.Code, updateResult.Error.Message);
-                    return;
-                }
-
-                if (hash is not null)
-                {
-                    var hashPersistenceResult = await PersistHashAsync(
-                        hash, _contentHashPaths[hash], cancellationToken);
-                    if (hashPersistenceResult.IsFailure)
-                    {
-                        _logger.LogWarning(
-                            "Could not persist gallery content hash; it will be rebuilt during queue recovery. Source={SourceId} PostId={PostId} ErrorCode={ErrorCode} Error={Error}",
-                            item.SourceId, item.PostId,
-                            hashPersistenceResult.Error!.Code, hashPersistenceResult.Error.Message);
-                    }
-
-                    await RecordOutcomeSafelyAsync(item, path,
-                        GalleryFileNaming.IsSampleFile(path)
-                            ? GalleryDownloadOutcomeStatus.Reduced
-                            : GalleryDownloadOutcomeStatus.Success, null, cancellationToken);
-                }
-                progress?.Report(new GalleryDownloadProgress(item.Post.FileSize ?? 0,
-                    item.Post.FileSize, 0, item.SourceId, item.PostId, true));
-            }
-            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-            {
-                var pauseResult = await UpdateAsync(
-                    item, x => x with { Status = GalleryDownloadStatus.Pending, Error = "Paused." },
-                    CancellationToken.None);
-                if (pauseResult.IsFailure)
-                    _logger.LogError(
-                        "Could not persist paused gallery queue state. Source={SourceId} PostId={PostId} Error={Error}",
-                        item.SourceId, item.PostId, pauseResult.Error!.Message);
-                throw;
-            }
-            catch (Exception ex)
-            {
-                var failureUpdate = await UpdateAsync(
-                    item, x => x with { Status = GalleryDownloadStatus.Failed, Error = ex.Message },
-                    CancellationToken.None);
-                if (failureUpdate.IsFailure)
-                {
-                    _logger.LogError(
-                        "Could not persist gallery queue failure state. Source={SourceId} PostId={PostId} Error={Error}",
-                        item.SourceId, item.PostId, failureUpdate.Error!.Message);
-                    return;
-                }
-
-                await RecordOutcomeSafelyAsync(item, null, GalleryDownloadOutcomeStatus.Failed, ex.Message, CancellationToken.None);
-                _logger.LogError(ex, "Gallery queue processing failed. Source={SourceId} PostId={PostId}",
-                    item.SourceId, item.PostId);
-            }
-        }
-    }
-
-    private async Task RecordOutcomeSafelyAsync(
-        GalleryDownloadQueueItem item, string? path, GalleryDownloadOutcomeStatus status,
-        string? error, CancellationToken cancellationToken)
-    {
-        var result = await _outcomeJournal.RecordResultAsync(
-            item.SourceId, item.PostId, 0, status, path, error, cancellationToken);
-        if (result.IsFailure)
-        {
-            _logger.LogWarning(
-                "Could not write gallery download outcome. Source={SourceId} PostId={PostId} ErrorCode={ErrorCode} Error={Error}",
-                item.SourceId, item.PostId, result.Error!.Code, result.Error.Message);
-            // The queue's own durable state remains authoritative if integrity journaling fails.
-        }
-    }
-
-    private static Result<string?> FindExistingDownloadedPath(
+    Result<string?> IGalleryDownloadQueueState.FindExistingDownloadedPath(
         IGallerySourceProvider provider,
         GalleryDownloadQueueItem item)
     {
@@ -745,9 +453,9 @@ public sealed class GalleryDownloadQueue
             if (extension.Length is < 2 or > 12 || !extension[1..].All(char.IsAsciiLetterOrDigit))
                 extension = ".jpg";
 
-            if (provider is IResumableGalleryDownloadProvider resumable)
+            if (provider.Capabilities.SupportsResumableDownloads)
             {
-                var providerFileName = resumable.GetDownloadFileName(item.Post);
+                var providerFileName = provider.GetDownloadFileName(item.Post);
                 var providerStem = Path.GetFileNameWithoutExtension(providerFileName);
                 if (providerStem.EndsWith(GalleryFileNaming.SampleSuffix, StringComparison.OrdinalIgnoreCase))
                     providerStem = providerStem[..^GalleryFileNaming.SampleSuffix.Length];
@@ -784,8 +492,8 @@ public sealed class GalleryDownloadQueue
             }
 
             var galleryDirectory = Path.Combine(item.DestinationDirectory, baseStem);
-            if (provider is IGalleryArchiveCompletionProvider archiveProvider)
-                return archiveProvider.IsArchiveDownloadComplete(item.Post, item.DestinationDirectory)
+            if (provider.Capabilities.SupportsArchiveCompletion)
+                return provider.IsArchiveDownloadComplete(item.Post, item.DestinationDirectory)
                     ? Result<string?>.Success(galleryDirectory) : Result<string?>.Success(null);
 
             var galleryAttributes = TryGetPathAttributes(galleryDirectory);
@@ -842,46 +550,83 @@ public sealed class GalleryDownloadQueue
         };
     }
 
-    private async Task<Result<string>> DownloadWithRetriesAsync(
-        IGallerySourceProvider provider,
-        GalleryDownloadQueueItem item,
-        AdaptiveConcurrencyController controller,
-        IProgress<GalleryDownloadProgress>? progress,
+    async Task<GalleryDownloadQueueItem?> IGalleryDownloadQueueState.DequeueNextAsync(
+        string sourceId,
         CancellationToken cancellationToken)
     {
-        const int maxAttempts = 3;
-        for (var attempt = 1; attempt <= maxAttempts; attempt++)
+        if (!_initialized)
+            await LoadAsync(cancellationToken);
+
+        await _gate.WaitAsync(cancellationToken);
+        try
         {
-            await using var lease = await controller.AcquireAsync(cancellationToken);
-            await using var globalLease = await _globalDownloadController.AcquireAsync(cancellationToken);
-            var downloadAttempt = await ProviderAdapter.DownloadAsync(
-                provider, item.Post, item.DestinationDirectory, progress, cancellationToken);
-            if (downloadAttempt.Result.IsSuccess)
+            var pendingItem = DequeuePending(sourceId);
+            if (pendingItem is null)
+                return null;
+
+            var downloadingItem = pendingItem with
             {
-                controller.ReportSuccess();
-                return downloadAttempt.Result;
+                Status = GalleryDownloadStatus.Downloading,
+                Error = null
+            };
+            var persistResult = await PersistItemAsync(downloadingItem, cancellationToken);
+            if (persistResult.IsFailure)
+            {
+                _items[(pendingItem.SourceId, pendingItem.PostId)] = pendingItem with
+                {
+                    Error = persistResult.Error!.Message
+                };
+                RebuildPendingQueues();
+                _logger.LogError(
+                    "Could not persist the downloading state; provider request was not started. Source={SourceId} PostId={PostId} ErrorCode={ErrorCode} Error={Error}",
+                    pendingItem.SourceId, pendingItem.PostId,
+                    persistResult.Error.Code, persistResult.Error.Message);
+                return null;
             }
 
-            var failure = downloadAttempt.FailureInfo!;
-            if (!failure.IsRetryable || attempt == maxAttempts)
-            {
-                if (failure.IsRetryable)
-                    controller.ReportFailure(failure.Category == DownloadFailureCategory.RateLimited);
-                return downloadAttempt.Result;
-            }
-
-            controller.ReportFailure(failure.Category == DownloadFailureCategory.RateLimited);
-            // Release both concurrency slots while waiting for the shared retry policy.
-            await globalLease.DisposeAsync();
-            await lease.DisposeAsync();
-            var fallbackDelay = GetRetryDelay(attempt, downloadAttempt.StatusCode);
-            var delay = failure.GetRetryDelay(fallbackDelay, DateTimeOffset.UtcNow);
-            if (delay > TimeSpan.Zero)
-                await Task.Delay(delay, cancellationToken);
+            _items[(downloadingItem.SourceId, downloadingItem.PostId)] = downloadingItem;
+            return downloadingItem;
         }
-
-        return Result<string>.Failure(Error.Transient("download.retry_exhausted", "Download retry loop exited without a result."));
+        finally
+        {
+            _gate.Release();
+        }
     }
+
+    async Task<string?> IGalleryDownloadQueueState.RegisterContentHashAsync(
+        string hash,
+        string path,
+        CancellationToken cancellationToken)
+    {
+        await _gate.WaitAsync(cancellationToken);
+        try
+        {
+            var duplicatePath = _contentHashPaths.TryGetValue(hash, out var existingPath) &&
+                !string.Equals(existingPath, path, StringComparison.OrdinalIgnoreCase) &&
+                TryGetPathAttributes(existingPath) is not null
+                    ? existingPath
+                    : null;
+            if (duplicatePath is null)
+                _contentHashPaths[hash] = path;
+            return duplicatePath;
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    Task<OperationResult> IGalleryDownloadQueueState.UpdateAsync(
+        GalleryDownloadQueueItem original,
+        Func<GalleryDownloadQueueItem, GalleryDownloadQueueItem> update,
+        CancellationToken cancellationToken) =>
+        UpdateAsync(original, update, cancellationToken);
+
+    Task<OperationResult> IGalleryDownloadQueueState.PersistHashAsync(
+        string hash,
+        string path,
+        CancellationToken cancellationToken) =>
+        PersistHashAsync(hash, path, cancellationToken);
 
     private async Task<OperationResult> UpdateAsync(
         GalleryDownloadQueueItem original,
@@ -946,37 +691,6 @@ public sealed class GalleryDownloadQueue
                 return item;
         }
         return null;
-    }
-
-    private static bool IsRetryable(HttpRequestException exception)
-    {
-        if (exception.StatusCode is null) return true;
-        var statusCode = (int)exception.StatusCode.Value;
-        // Do not retry 404: resolve alternate media URLs in the provider instead.
-        return statusCode is 408 or 429 or 500 or 502 or 503 or 504 or 509;
-    }
-
-    private static TimeSpan GetRetryDelay(int attempt, System.Net.HttpStatusCode? statusCode)
-    {
-        // Respect throttling with a longer delay; ordinary transient server errors
-        // use a short bounded exponential backoff.
-        var seconds = statusCode == System.Net.HttpStatusCode.TooManyRequests
-            ? Math.Min(2 * (1 << Math.Min(attempt - 1, 3)), 15)
-            : Math.Min(1 * (1 << Math.Min(attempt - 1, 3)), 8);
-        return TimeSpan.FromSeconds(seconds);
-    }
-
-    private AdaptiveConcurrencyController GetController(string sourceId)
-    {
-        lock (_controllers)
-        {
-            if (_controllers.TryGetValue(sourceId, out var existing)) return existing;
-            // Keep a conservative, predictable limit: three active downloads per source.
-            // Per-item retries handle transient failures without replaying permanent 404s.
-            const int maximum = 3;
-            const int initial = 3;
-            return _controllers[sourceId] = new AdaptiveConcurrencyController(initial, maximum);
-        }
     }
 
     private Task<OperationResult> PersistHashAsync(

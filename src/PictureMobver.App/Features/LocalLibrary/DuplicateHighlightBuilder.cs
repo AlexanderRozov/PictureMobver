@@ -18,8 +18,9 @@ internal static class DuplicateHighlightBuilder
         foreach (var file in result.Files)
             labels[NormalizePath(file.FullPath)] = "UNIQUE · scanned, no duplicate match";
 
+        // Visual groups replace the initial UNIQUE label, while exact groups have highest priority.
+        AddGroupLabels(result.VisualGroups, "VISUAL MATCH", labels, overwrite: true);
         AddGroupLabels(result.ExactGroups, "EXACT DUPLICATE", labels, overwrite: true);
-        AddGroupLabels(result.VisualGroups, "VISUAL MATCH", labels, overwrite: false);
 
         return labels;
     }

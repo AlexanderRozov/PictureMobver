@@ -1,8 +1,8 @@
 using PictureMobver.Core.Models;
-using PictureMobver.Infrastructure.Sources;
 using System.Net;
 using System.Text;
-
+using PictureMobver.Infrastructure.Sources.Safeboru;
+using PictureMobver.Infrastructure.Sources.Konchan;
 namespace PictureMobver.Infrastructure.Tests;
 
 public sealed class KonachanSafebooruProviderTests

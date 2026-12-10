@@ -1,3 +1,4 @@
+using PictureMobver.Application.Gallery;
 using PictureMobver.Application.Results;
 using PictureMobver.Infrastructure.Gallery;
 

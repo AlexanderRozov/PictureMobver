@@ -2,9 +2,21 @@ using PictureMobver.Core.Abstractions;
 using PictureMobver.Core.Models;
 using PictureMobver.Infrastructure.Sources;
 using PictureMobver.Infrastructure.Sources.EHentai;
+using PictureMobver.Infrastructure.Sources.Safeboru;
+using PictureMobver.Infrastructure.Sources.WallHeaven;
 using PictureMobver.Infrastructure.Sources.XProvider;
+using PictureMobver.Infrastructure.Sources.Yandere;
+using PictureMobver.Infrastructure.Sources.Zerochan;
+using PictureMobver.Infrastructure.Sources.Gelboru;
+using PictureMobver.Infrastructure.Sources.Rule34;
+
+
 using System.Net;
 using System.Text;
+using PictureMobver.Infrastructure.Sources.Pixiv;
+using PictureMobver.Infrastructure.Sources.Konchan;
+using PictureMobver.Infrastructure.Sources.E621;
+using PictureMobver.Infrastructure.Sources.Danboru;
 
 namespace PictureMobver.Infrastructure.Tests;
 
@@ -45,7 +57,7 @@ public sealed class GalleryViewerProviderContractTests
             isMediaRequest: uri =>
                 uri.Host.Equals("konachan.com", StringComparison.OrdinalIgnoreCase) &&
                 uri.AbsolutePath.StartsWith("/image/", StringComparison.Ordinal)),
-        CreateCase("e621", client => new E621GalleryProvider(client),
+        CreateCase("e621", static client => new E621GalleryProvider(client),
             "e621", 601, "static1.e621.net",
             """{"posts":[{"id":601,"file":{"url":"https://static1.e621.net/data/601.jpg","width":1200,"height":800,"size":1024,"ext":"jpg"},"preview":{"url":"https://static1.e621.net/data/preview/601.jpg"},"sample":{"url":"https://static1.e621.net/data/sample/601.jpg"},"tags":{"general":["contract"]},"rating":"s"}]}""",
             request => request.RequestUri!.AbsolutePath.EndsWith("/posts/count.json", StringComparison.Ordinal)

@@ -8,6 +8,7 @@ internal class FakeProvider : IGallerySourceProvider
     public int Calls { get; protected set; }
     public string SourceId => "fake";
     public string DisplayName => "Fake";
+    public virtual ProviderCapabilities Capabilities => ProviderCapabilities.Legacy;
 
     public Task<GallerySearchPage> SearchAsync(GallerySearchRequest request, CancellationToken cancellationToken = default) =>
         throw new NotSupportedException();

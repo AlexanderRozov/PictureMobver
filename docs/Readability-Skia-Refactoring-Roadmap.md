@@ -4,7 +4,7 @@
 
 - Base branch: `main`
 - Baseline commit: `2a85a141a8da79ea07f3631da1d03590de210845`
-- Working branch: `feature/readable-architecture-skia`
+- Working branch for the current continuation: `refactor/provider-contract`
 - Target runtime: .NET 10, Avalonia 12, SkiaSharp 4.159
 - This is an incremental refactoring plan. Existing user-visible behavior and persisted data formats must remain compatible unless a migration is explicitly designed and tested.
 
@@ -118,23 +118,23 @@ These are App-level presentation policies, not yet Application use cases. Keep t
 
 ### Gallery image viewer audit
 
-- The viewer already delegates navigation, selected position, loading state and command availability to the Application `GalleryViewerViewModel`. Keep that boundary; do not introduce a second navigation controller.
-- The remaining `GalleryImageViewerWindow` still combines Avalonia presentation with media staging/retry, disk-cache coordination, prefetch, bitmap decoding, animation playback, save/convert and sequential-download orchestration. These are distinct responsibilities, but should be extracted in small slices rather than another broad rewrite.
+- The viewer now uses an App-layer `GalleryViewerController` and presentation-only `GalleryViewerState`. Navigation policy remains in the pure Application `GalleryViewerNavigator`; do not reintroduce ViewModel commands.
+- `GalleryImageViewerWindow` now retains Avalonia presentation, bitmap decoding/ownership, animation, zoom, save/convert and sequential UI integration. Original acquisition, provider count lookup, local/provider selection, retry/fallback, disk-cache coordination and prefetch lifecycle are delegated to `GalleryViewerMediaSession` and `GalleryViewerMediaAcquisitionService`.
 - Found and fixed an ownership bug in the viewer-scoped disk LRU: prefetching the next original could evict the currently displayed original when their combined size exceeded the 768 MiB cache budget. The active cache key is now pinned; trimming evicts the oldest non-active entry first. If the active original alone exceeds the budget, it remains available until it is no longer active.
-- The viewer releases the previous active key only after cancelling and awaiting its prefetch, then pins the newly loaded cache entry before starting the next prefetch. Sequential mode continues to own its staged file directly and does not use the disk cache.
-- Window shutdown now cancels and awaits the active media load as well as prefetch before disposing the viewer cache. This prevents in-flight staging/cache operations from racing cache disposal and staged-file cleanup.
+- `GalleryViewerMediaSession` cancels and awaits its previous prefetch before changing the active cache key, pins the newly loaded cache entry, and owns the next prefetch task. Sequential mode continues to own its staged file directly and bypasses the disk cache.
+- Window shutdown cancels and awaits the active media load; disposing `GalleryViewerMediaSession` cancels and awaits its prefetch before disposing the viewer cache. This prevents in-flight staging/cache operations from racing cache disposal and staged-file cleanup.
 - Save operations now hold navigation stable: previous/next buttons and keyboard navigation are disabled while saving, save buttons are disabled to prevent overlapping writes, and window shutdown awaits the active save before staged-file/cache cleanup. This closes the race where navigation could unpin and evict the original while save/conversion still reads its staged path. Save-task tracking is UI-owned for now and should move with the future media-session extraction only if that session becomes the owner of save-file lifetime.
 - Added a focused disk-cache test proving that a prefetched item is evicted rather than the active original when the cache budget is exceeded. The test is authored but has not been run.
 - Memory note: still images are staged to disk; animated GIF/WebP additionally retain the complete encoded file in a managed byte array while playing. The decoder caps each animation frame at 256 MiB decoded, but the encoded animation buffer can still be as large as the viewer's 512 MiB staged-file limit. Keep this as a separate future memory-policy decision; do not silently lower accepted file sizes without a product decision.
-- Next extraction candidate: move media staging/retry/cache/prefetch coordination into one App-level `GalleryViewerMediaSession`, leaving the window to own Avalonia bitmap presentation, animation controls and save dialogs. Keep Skia native objects inside Infrastructure and do not expose them through Application/Core.
+- [x] Media staging/retry/cache/prefetch coordination now lives behind the App-level `GalleryViewerMediaSession`; the window no longer owns provider count lookup, original-source selection, acquisition retries, cache pinning or prefetch cancellation/task state. Skia native objects remain outside Application/Core.
 
 ### Gallery viewer media session — step 1
 
 - Added the App-level `GalleryViewerMediaSession` and moved on-demand original acquisition into it: local indexed-file staging, provider stream opening, the 512 MiB transfer limit, retry delays and alternate-URL fallback.
-- The session returns a small result containing the verified staged file and its local/sample origin flags. It does not expose Avalonia or Skia types.
-- `GalleryImageViewerWindow` still owns cache lookup/storage, active-key pinning, prefetch, preview decoding, animation and save operations. This is intentional: the first slice isolates only original acquisition and keeps the existing cache/prefetch lifecycle unchanged.
+- The session returns a small result containing the verified staged file and its local/sample origin flags. The follow-up also moved provider media-count lookup (preserving unknown counts) and acquisition error classification into this session. It does not expose Avalonia or Skia types.
+- At this first slice the window still owned cache lookup/storage and prefetch; those responsibilities were moved in the follow-up step below. Preview decoding, animation and save operations remain presentation concerns.
 - Sequential downloads use the same staging path as interactive viewing, preserving the existing original bytes and SHA-256 result.
-- The next slice will move cache coordination and prefetch into the same session, with explicit staged-file lifetime ownership. Before doing so, review save/load/prefetch overlap and retain the active-original protection and shutdown awaits.
+- The follow-up slice moved cache coordination and prefetch into the same session. The window retains ownership of the currently presented staged-file reference because save/convert reads it; cache-owned files are released by cache disposal.
 - No build, test or CI run was performed.
 - Build, tests and CI remain deferred until explicitly requested.
 
@@ -161,9 +161,9 @@ These are App-level presentation policies, not yet Application use cases. Keep t
 - Moved viewer disk-cache ownership into `GalleryViewerMediaSession`: cache lookup, storage, active-key pinning, cache-hit reporting and async disposal now go through the session.
 - Moved next-item prefetch into the session as well. It checks the provider's known media count, reuses an existing cache entry, stages through the same local/provider acquisition path, and stores the verified original in the disk LRU.
 - Prefetch now shares retry and alternate-original URL handling with on-demand loading rather than maintaining a second, simpler network acquisition path.
-- The window retains only the prefetch cancellation source/task so it can cancel and await the operation during navigation and shutdown. It no longer knows how to stage or insert a prefetched file.
-- Added a closing-state guard so a load that completes while the window is closing cannot start a fresh prefetch after the close handler has already cancelled the previous one. Shutdown then awaits the active load, the final prefetch task and any active save before disposing the session/cache.
-- The active cache key remains pinned after a cache hit or newly staged load. Navigation first cancels and awaits prefetch, then clears the active key; the next load pins its own key before another prefetch starts. The existing LRU policy still evicts non-active entries first.
+- The session now owns the prefetch cancellation source/task and cancels/awaits it before on-demand acquisition or disposal. `GalleryViewerController` selects the next navigator position after a successful load; the window's small adapter passes that position and the local-file index to the session.
+- The session ignores new prefetch requests after disposal begins. Shutdown awaits the active load and save in the window, then session disposal awaits the final prefetch before disposing the cache.
+- The active cache key remains pinned after a cache hit or newly staged load. On-demand acquisition first cancels and awaits prefetch, then clears the active key; the next load pins its own key before another prefetch starts. The existing LRU policy still evicts non-active entries first.
 - Save/navigation lifetime remains guarded in the window: navigation buttons and keyboard navigation are disabled during save, and shutdown awaits the active save before disposing the session/cache. Sequential mode continues to own its staged file directly and bypasses the cache.
 - Added an App test covering prefetch-to-load cache reuse, ensuring the provider is called once and the cached staged file is removed when the session is disposed. Existing Infrastructure coverage continues to verify active-entry protection when the disk budget is exceeded. Tests are authored but not run.
 - No build, tests or CI were run, as requested.
@@ -317,7 +317,7 @@ SkiaSharp remains an Infrastructure implementation detail. Never expose native S
 
 No code was changed during this audit. The current responsibility split is:
 
-- `GalleryViewerViewModel` / `GalleryViewerNavigator` own UI-independent post/media navigation, command availability and navigation result handling. Keep navigation policy in Application.
+- `GalleryViewerController` owns UI interaction sequencing; `GalleryViewerState` owns only the visible projection; `GalleryViewerNavigator` owns pure post/media navigation rules in Application.
 - `GalleryViewerMediaSession` owns original acquisition, local/provider fallback, retry, disk-cache residency and prefetch. This boundary is already appropriate.
 - `GalleryViewerImagePresenter` owns conversion of staged files / animation PNG frames into Avalonia `Bitmap` instances. The window remains the bitmap owner and disposes replaced/current images.
 - `GalleryViewerAnimationPlayer` owns GIF/WebP frame decoding and playback state.
@@ -415,3 +415,38 @@ No build, tests or CI were run, as requested.
 - Sequential save verification continues to compare the loaded media against the exact post and media index supplied by the session; output naming, journal records, pause/resume and stop semantics are unchanged.
 - When sequential processing completes or is stopped from the main panel, the window synchronizes the ViewModel navigator once from the currently loaded media. This preserves the correct selected post/media and next/previous navigation after sequential mode ends without mirroring the live traversal cursor on every step.
 - No build, tests or CI were run. The branch remains isolated from `main`.
+
+
+## Local Library controller refactoring — implementation progress
+
+Working branch: `refactor/provider-contract`
+
+### Completed implementation slices
+
+- [x] Extracted `LocalLibraryState` to own the master/visible image collections, source identity, selected index, destinations and sort-in-progress state. The controller retains small compatibility accessors while call sites are migrated incrementally.
+- [x] Extracted local directory enumeration into `LocalLibraryLoader`. It consumes the existing `StreamImageCatalog` and emits bounded batches (128 records by default); it does not know about Avalonia controls, tag filters or preview selection.
+- [x] Extracted tag metadata hydration and filter delegation into `LocalLibraryFilter`. It reuses `LocalLibrarySearch` and the existing `ITagRepository`; no parallel matching implementation was introduced.
+- [x] Kept positive and negative tag semantics unchanged: every non-empty included filter must match, and any excluded-filter match rejects the image. Local Browser partial-tag matching remains owned by `LocalLibrarySearch`.
+- [x] Extracted file-sort execution and undo history into `LocalLibrarySortingService`. The presenter now coordinates the visible collection updates after sort/undo rather than owning the filesystem operation or undo stack.
+- [x] Preserved the existing tag-editing components and Application use cases. Local tags are assigned/removed through `AssignTagsUseCase` / `RemoveTagsUseCase`; image selection rehydrates persisted assignments through the repository. The existing path identity freshness check remains in place so a replaced file is registered as a new asset.
+- [x] Preserved SQLite repositories and existing tag-origin separation (Local vs Provider). No schema or persisted format changes were made.
+
+### Deferred verification and remaining work
+
+- [ ] Build and run tests — intentionally deferred at the user's request; the user will verify after the implementation pass.
+- [ ] Verify manually that local tags survive closing and restarting the application, including a file whose contents changed while its path stayed the same.
+- [ ] Verify combined positive/negative filters, clearing each filter set independently, and tag changes refreshing the visible result set.
+- [ ] Review the remaining presenter methods for any cohesive workflow that should be extracted without creating another abstraction layer. UI event wiring, Avalonia bitmap handoff, selection and status rendering should remain in App.
+- [ ] Update this section after user verification; do not mark runtime persistence or regression testing complete before that verification.
+
+No build, tests or CI were run during this implementation pass.
+
+
+## Large local PNG preview decode — 4194×6000 regression
+
+- Reproduced the failure path from the reported dimensions: 4194×6000 is 25,164,000 pixels (about 25.2 MP), which exceeded the previous 16,777,216-pixel native-decode ceiling. When the PNG codec does not support the requested scaled decode, `SkiaBitmapDecoder` returned `InvalidScale` before producing a preview. The RGBA retry followed the same policy and therefore could not help.
+- Increased the bounded native-decode ceiling to 32,000,000 pixels. This allows this 25.2 MP source to be decoded at native size and then resized to the existing preview target; the published preview remains limited by `MaximumPreviewPixels` (4,194,304 pixels) and the requested dimensions.
+- This is a bounded compatibility fallback, not an unbounded full-resolution decode. A 4194×6000 32-bit working bitmap is approximately 96 MiB (before row-stride/alignment and temporary allocations), so peak memory during concurrent preview loads remains a consideration.
+- [ ] Verify locally that Danbooru post 7388236 opens in Local Browser and that transparency/orientation remain correct.
+- [ ] Build and run the focused `SkiaImagePreviewProviderTests` plus the full test suite when the user authorizes validation.
+- No build, tests or CI were run for this change.

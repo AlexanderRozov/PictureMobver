@@ -15,6 +15,7 @@ using PictureMobver.Core.Media;
 using PictureMobver.Infrastructure.Files;
 using PictureMobver.Infrastructure.Sources;
 using PictureMobver.App.Configuration;
+using PictureMobver.App.Features.Gallery;
 using PictureMobver.Infrastructure.Diagnostics;
 using Microsoft.Extensions.Logging;
 using PictureMobver.Infrastructure.Sources.XProvider;
@@ -58,10 +59,14 @@ public sealed class DesktopComposition : IDisposable
         IMediaAssetRegistrar mediaAssetRegistrar,
         SqliteTagRepository tagRepository,
         SqliteMediaSearchRepository mediaSearchRepository,
-        GalleryDownloadQueue galleryQueue,
-        GalleryDownloadOutcomeJournal galleryOutcomeJournal,
+        IGalleryDownloadQueue galleryQueue,
+        IGalleryDownloadOutcomeRecorder galleryOutcomeJournal,
         IMediaFileStore mediaFileStore,
-        SequentialPostDownloader postDownloader,
+        GalleryPostDownloadService postDownloader,
+        DownloadAllCoordinator downloadAllCoordinator,
+        IDownloadAllSettingsStore downloadAllSettingsStore,
+        ILocalGalleryFileIndexFactory localGalleryFileIndexFactory,
+        GalleryThumbnailCoordinator galleryThumbnailCoordinator,
         IDuplicateScanner duplicateScanner)
     {
         GalleryProviders = galleryProviders;
@@ -80,6 +85,7 @@ public sealed class DesktopComposition : IDisposable
         MediaLibraryRepository = mediaLibraryRepository;
         MediaAssetRegistrar = mediaAssetRegistrar;
         TagRepository = tagRepository;
+        GalleryTags = new GalleryLocalTagService(mediaLibraryRepository, mediaAssetRegistrar, tagRepository);
         AssignTags = new AssignTagsUseCase(tagRepository);
         RemoveTags = new RemoveTagsUseCase(tagRepository);
         SearchTags = new SearchTagsUseCase(tagRepository);
@@ -89,6 +95,11 @@ public sealed class DesktopComposition : IDisposable
         GalleryOutcomeJournal = galleryOutcomeJournal;
         MediaFileStore = mediaFileStore;
         PostDownloader = postDownloader;
+        DownloadAllCoordinator = downloadAllCoordinator;
+        DownloadAllSettingsStore = downloadAllSettingsStore;
+        LocalGalleryFileIndexFactory = localGalleryFileIndexFactory;
+        GalleryThumbnailCoordinator = galleryThumbnailCoordinator;
+        GalleryThumbnailAcquisition = new GalleryThumbnailAcquisitionService(galleryProviders, galleryQueue);
         DuplicateScanner = duplicateScanner;
     }
 
@@ -109,20 +120,49 @@ public sealed class DesktopComposition : IDisposable
     public SqliteMediaLibraryRepository MediaLibraryRepository { get; }
     public IMediaAssetRegistrar MediaAssetRegistrar { get; }
     public SqliteTagRepository TagRepository { get; }
+    public GalleryLocalTagService GalleryTags { get; }
     public AssignTagsUseCase AssignTags { get; }
     public RemoveTagsUseCase RemoveTags { get; }
     public SearchTagsUseCase SearchTags { get; }
     public GetOrCreateTagUseCase GetOrCreateTag { get; }
     public SqliteMediaSearchRepository MediaSearchRepository { get; }
-    public GalleryDownloadQueue GalleryQueue { get; }
-    public GalleryDownloadOutcomeJournal GalleryOutcomeJournal { get; }
+    public IGalleryDownloadQueue GalleryQueue { get; }
+    public IGalleryDownloadOutcomeRecorder GalleryOutcomeJournal { get; }
     public IMediaFileStore MediaFileStore { get; }
-    public SequentialPostDownloader PostDownloader { get; }
+    public GalleryPostDownloadService PostDownloader { get; }
+    public DownloadAllCoordinator DownloadAllCoordinator { get; }
+    public IDownloadAllSettingsStore DownloadAllSettingsStore { get; }
+    public ILocalGalleryFileIndexFactory LocalGalleryFileIndexFactory { get; }
+    public GalleryThumbnailCoordinator GalleryThumbnailCoordinator { get; }
+    public GalleryThumbnailAcquisitionService GalleryThumbnailAcquisition { get; }
     public IDuplicateScanner DuplicateScanner { get; }
 
     /// <summary>Creates a viewer-scoped cache. Ownership transfers to the viewer window, which disposes it on close.</summary>
     public ViewerMediaDiskCache CreateViewerMediaCache(long capacityBytes = 768L * 1024 * 1024) =>
         new(MediaFileStore, capacityBytes);
+
+    internal GalleryControllerServices CreateGalleryControllerServices(IGalleryBrowserSessionStore browserStore) => new(
+        new GalleryBrowserSessionCoordinator(browserStore),
+        new GalleryBrowserNavigationState(),
+        ProviderSettingsStore,
+        GalleryProviders,
+        LocalGalleryFileIndexFactory,
+        GalleryQueue,
+        GalleryOutcomeJournal,
+        MediaFileStore,
+        GallerySearch,
+        SearchGalleryPage,
+        GalleryTags,
+        GalleryThumbnailCoordinator,
+        GalleryThumbnailAcquisition,
+        DownloadAllSettingsStore,
+        DownloadAllCoordinator,
+        Rule34Provider.SetCredentials,
+        PixivProvider.SetSessionId,
+        ZerochanProvider.SetUserName,
+        () => CreateViewerMediaCache(),
+        CreateLogger<GalleryImageViewerWindow>(),
+        ImageConverter);
 
     public static DesktopComposition Create(
         XWebViewGalleryProvider xProvider,
@@ -166,8 +206,14 @@ public sealed class DesktopComposition : IDisposable
         var catalog = new StreamImageCatalog(imageProviders);
         IImagePreviewProvider previewProvider = new CachedImagePreviewProvider(
             new SkiaImagePreviewProvider(sourceProvider, maxConcurrentDecodes: 2));
-        var queue = new GalleryDownloadQueue();
         var outcomeJournal = new GalleryDownloadOutcomeJournal();
+        var queue = new GalleryDownloadQueue(outcomeRecorder: outcomeJournal);
+        var failureLog = new DownloadAllFailureLog();
+        var postDownloader = new GalleryPostDownloadService();
+        var downloadAllCoordinator = new DownloadAllCoordinator(registry, postDownloader, outcomeJournal, failureLog);
+        var downloadAllSettingsStore = new JsonDownloadAllSettingsStore();
+        var localGalleryFileIndexFactory = new LocalGalleryFileIndexFactory();
+        var galleryThumbnailCoordinator = new GalleryThumbnailCoordinator();
         var duplicateRepository = new SqliteDuplicateIndexRepository();
         var mediaLibraryRepository = new SqliteMediaLibraryRepository();
         var mediaAssetRegistrar = new MediaAssetRegistrar(mediaLibraryRepository);
@@ -192,7 +238,11 @@ public sealed class DesktopComposition : IDisposable
             queue,
             outcomeJournal,
             new AtomicMediaFileStore(),
-            new SequentialPostDownloader(),
+            postDownloader,
+            downloadAllCoordinator,
+            downloadAllSettingsStore,
+            localGalleryFileIndexFactory,
+            galleryThumbnailCoordinator,
             new DuplicateScanner(repository: duplicateRepository));
     }
 

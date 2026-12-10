@@ -3,9 +3,12 @@ using PictureMobver.Core.Models;
 
 namespace PictureMobver.Infrastructure.Tests;
 
-internal sealed class SequentialTestSingleImageProvider : FakeProvider, IGallerySingleImageProvider
+internal sealed class SequentialTestSingleImageProvider : FakeProvider, IGallerySourceProvider
 {
-    public Task<string> DownloadSingleImageAsync(GalleryPost post, string destinationDirectory, CancellationToken cancellationToken = default)
+    public override ProviderCapabilities Capabilities => ProviderCapabilities.Legacy with { SupportsSingleImageDownload = true };
+
+    Task<string> IGallerySourceProvider.DownloadSingleImageAsync(
+        GalleryPost post, string destinationDirectory, CancellationToken cancellationToken)
     {
         Calls++;
         return Task.FromResult("single-image");

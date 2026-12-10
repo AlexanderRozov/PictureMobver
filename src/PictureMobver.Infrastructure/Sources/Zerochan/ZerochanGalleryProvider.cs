@@ -10,7 +10,7 @@ using System.Text.Json;
 namespace PictureMobver.Infrastructure.Sources.Zerochan;
 
 /// <summary>Zerochan read-only JSON API adapter.</summary>
-public sealed class ZerochanGalleryProvider : IResumableGalleryDownloadProvider, IDisposable
+public sealed class ZerochanGalleryProvider : IGallerySourceProvider, IDisposable
 {
     private readonly HttpClient _client;
     private readonly bool _ownsClient;
@@ -47,7 +47,6 @@ public sealed class ZerochanGalleryProvider : IResumableGalleryDownloadProvider,
 
     public string SourceId => "zerochan";
     public string DisplayName => "Zerochan";
-    public bool SupportsResumableTransfer => true;
     public ProviderCapabilities Capabilities => new(
         SupportsSearch: true,
         SupportsTagSuggestions: false,

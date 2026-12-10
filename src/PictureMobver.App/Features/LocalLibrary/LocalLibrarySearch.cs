@@ -38,11 +38,7 @@ internal static class LocalLibrarySearch
         IReadOnlyList<string> includedTags,
         IReadOnlyList<string> excludedTags)
     {
-        if (!LocalMediaTagFilter.Matches(
-                image.LocalTags,
-                image.ProviderTags,
-                includedTags,
-                excludedTags))
+        if (!MatchesExplicitTagFilters(image, includedTags, excludedTags))
             return false;
 
         if (string.IsNullOrWhiteSpace(query))
@@ -60,6 +56,41 @@ internal static class LocalLibrarySearch
 
         return true;
     }
+
+    private static bool MatchesExplicitTagFilters(
+        ImageFileRecord image,
+        IReadOnlyList<string> includedTags,
+        IReadOnlyList<string> excludedTags)
+    {
+        // The Local Library filter UI supports partial tag text (e.g. "blue"
+        // matches "blue hair"). Keep the Core tag filter's exact-match contract
+        // unchanged for callers that require exact tag identity.
+        bool ContainsTag(string expected)
+        {
+            var normalizedExpected = NormalizeTag(expected);
+            return image.LocalTags.Any(tag =>
+                       NormalizeTag(tag).Contains(normalizedExpected, StringComparison.Ordinal)) ||
+                   image.ProviderTags.Any(tag =>
+                       NormalizeTag(GetOriginalProviderTag(tag))
+                           .Contains(normalizedExpected, StringComparison.Ordinal));
+        }
+
+        return includedTags
+                   .Where(tag => !string.IsNullOrWhiteSpace(tag))
+                   .All(ContainsTag) &&
+               !excludedTags
+                   .Where(tag => !string.IsNullOrWhiteSpace(tag))
+                   .Any(ContainsTag);
+    }
+
+    private static string GetOriginalProviderTag(string displayTag)
+    {
+        var separator = displayTag.IndexOf(": ", StringComparison.Ordinal);
+        return separator > 0 ? displayTag[(separator + 2)..] : displayTag;
+    }
+
+    private static string NormalizeTag(string value) =>
+        value.Trim().Replace(' ', '_').ToLowerInvariant();
 
     private static IEnumerable<string> ParseTerms(string query) =>
         Regex.Matches(query, TermPattern)

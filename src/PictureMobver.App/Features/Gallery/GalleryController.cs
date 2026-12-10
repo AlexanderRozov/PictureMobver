@@ -4,7 +4,6 @@ using Avalonia.Input;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Threading;
-using PictureMobver.App.Composition;
 using PictureMobver.App.Configuration;
 using PictureMobver.App.ViewModels;
 using PictureMobver.Application.Gallery;
@@ -12,8 +11,6 @@ using PictureMobver.Application.Sources;
 using PictureMobver.Core.Abstractions;
 using PictureMobver.Core.Models;
 using PictureMobver.Infrastructure.Caching;
-using PictureMobver.Infrastructure.Downloads;
-using PictureMobver.Infrastructure.Gallery;
 using PictureMobver.Infrastructure.Sources.XProvider;
 using System.Collections.ObjectModel;
 
@@ -28,25 +25,24 @@ namespace PictureMobver.App.Features.Gallery;
 internal sealed partial class GalleryController : IDisposable
 {
     private const int GalleryThumbnailBatchSize = 32;
-    private const int LargeGalleryThumbnailThreshold = 10_000;
     private const int GallerySearchPageConcurrency = 4;
     private const int GallerySearchSafetyPageLimit = 2_500;
-    private const int GalleryPreviewMaxAttempts = 3;
 
     private readonly GalleryView _view;
     private readonly Window _owner;
     private readonly Func<string, Task<string?>> _pickFolder;
-    private readonly DesktopComposition _composition;
+    private readonly GalleryControllerServices _services;
     private readonly GalleryProviderSettingsStore _providerSettingsStore;
-    private readonly GalleryBrowserSessionStateStore _browserStateStore;
     private readonly XWebViewGalleryProvider _xProvider;
     private readonly GallerySearchService _searchService;
+    private readonly GalleryLocalTagService _galleryTags;
 
     private readonly GallerySourceProviderRegistry _galleryProviders;
-    private readonly GalleryDownloadQueue _galleryQueue;
-    private readonly GalleryDownloadOutcomeJournal _outcomeJournal;
+    private readonly IGalleryDownloadQueue _galleryQueue;
+    private readonly IGalleryDownloadOutcomeRecorder _outcomeJournal;
     private readonly IMediaFileStore _mediaFileStore;
-    private readonly SequentialPostDownloader _postDownloader;
+    private readonly GalleryThumbnailCoordinator _thumbnailCoordinator;
+    private readonly GalleryThumbnailAcquisitionService _thumbnailAcquisition;
     private readonly GalleryQueueViewModel _galleryQueueViewModel;
 
     private readonly ObservableCollection<GalleryPostPreview> _galleryPosts = [];
@@ -59,14 +55,13 @@ internal sealed partial class GalleryController : IDisposable
         new(64L * 1024 * 1024);
     private readonly GalleryThumbnailBitmapLru _galleryThumbnailBitmapCache =
         new(128L * 1024 * 1024);
-    private readonly HashSet<GalleryPostPreview> _galleryThumbnailViewportPrioritySeen = [];
-    private readonly HashSet<string> _selectedGallerySourceIds =
-        new(StringComparer.OrdinalIgnoreCase) { "danbooru" };
+    private readonly GalleryThumbnailScheduler _thumbnailScheduler = new();
+    private readonly GalleryBrowserNavigationState _browserNavigation;
 
     private List<GalleryPostPreview> _galleryThumbnailItems = [];
     private GallerySearchCriteria _criteria = GallerySearchCriteria.Empty;
     private GalleryBrowserSessionState _galleryBrowserState = new();
-    private LocalGalleryFileIndex _localGalleryFileIndex = new();
+    private ILocalGalleryFileIndex _localGalleryFileIndex;
     private string? _localGalleryIndexedDirectory;
     private string? _localGalleryIndexBuildingDirectory;
     private Task _localGalleryIndexRefreshTask = Task.CompletedTask;
@@ -74,14 +69,21 @@ internal sealed partial class GalleryController : IDisposable
     private ScrollViewer? _galleryResultsScrollViewer;
     private GalleryImageViewerWindow? _sequentialGalleryViewer;
     private string? _galleryDestination;
-    private int _galleryPage = 1;
-    private int _galleryThumbnailNextIndex;
+    private int _galleryPage
+    {
+        get => _browserNavigation.CurrentPage;
+        set => _browserNavigation.SetPage(value);
+    }
+    private int _galleryThumbnailNextIndex
+    {
+        get => _thumbnailScheduler.NextIndex;
+        set => _thumbnailScheduler.SetCursor(value);
+    }
     private int _galleryThumbnailGeneration;
     private bool _galleryThumbnailBatchLoading;
     private bool _galleryThumbnailRestoreLoading;
     private bool _galleryThumbnailsSuppressedForLargeResult;
     private bool _gallerySearchInProgress;
-    private bool _galleryHasMore;
     private bool _isSyncingGallerySelection;
     private bool _isApplyingQueueOrder;
     private bool _isRestoringGallerySession;
@@ -102,26 +104,28 @@ internal sealed partial class GalleryController : IDisposable
         GalleryView view,
         Window owner,
         Func<string, Task<string?>> pickFolder,
-        DesktopComposition composition,
-        GalleryBrowserSessionStateStore browserStateStore,
+        GalleryControllerServices services,
         XWebViewGalleryProvider xProvider)
     {
         _view = view ?? throw new ArgumentNullException(nameof(view));
         _owner = owner ?? throw new ArgumentNullException(nameof(owner));
         _pickFolder = pickFolder ?? throw new ArgumentNullException(nameof(pickFolder));
-        _composition = composition ?? throw new ArgumentNullException(nameof(composition));
-        _browserStateStore = browserStateStore ?? throw new ArgumentNullException(nameof(browserStateStore));
+        _services = services ?? throw new ArgumentNullException(nameof(services));
+        _browserNavigation = _services.BrowserNavigation;
         _xProvider = xProvider ?? throw new ArgumentNullException(nameof(xProvider));
 
-        _providerSettingsStore = composition.ProviderSettingsStore;
-        _galleryProviders = composition.GalleryProviders;
-        _galleryQueue = composition.GalleryQueue;
-        _outcomeJournal = composition.GalleryOutcomeJournal;
-        _mediaFileStore = composition.MediaFileStore;
-        _postDownloader = composition.PostDownloader;
-        _searchService = composition.GallerySearch;
+        _providerSettingsStore = services.ProviderSettingsStore;
+        _galleryProviders = services.Providers;
+        _localGalleryFileIndex = services.LocalGalleryFileIndexFactory.CreateEmpty();
+        _galleryQueue = services.DownloadQueue;
+        _outcomeJournal = services.OutcomeRecorder;
+        _mediaFileStore = services.MediaFileStore;
+        _thumbnailCoordinator = services.ThumbnailCoordinator;
+        _thumbnailAcquisition = services.ThumbnailAcquisition;
+        _searchService = services.SearchService;
+        _galleryTags = services.LocalTags;
         _galleryQueueViewModel = new GalleryQueueViewModel(_galleryQueue);
-        _downloadAllViewModel = new DownloadAllViewModel(ToggleDownloadAllAsync, PauseDownloadAll, StopDownloadAll);
+        _downloadAllViewModel = new DownloadAllViewModel();
 
         _view.GalleryResultsList.ItemsSource = _galleryPosts;
     }
@@ -135,13 +139,9 @@ internal sealed partial class GalleryController : IDisposable
     /// <summary>Wires every gallery control to presenter behavior. Called once by the window.</summary>
     public void Attach()
     {
-        _galleryBrowserState = _browserStateStore.Load();
+        _galleryBrowserState = _services.BrowserSession.Restore();
         if (_galleryBrowserState.SelectedSources.Count > 0)
-        {
-            _selectedGallerySourceIds.Clear();
-            foreach (var sourceId in _galleryBrowserState.SelectedSources)
-                _selectedGallerySourceIds.Add(sourceId);
-        }
+            _browserNavigation.RestoreSelectedSources(_galleryBrowserState.SelectedSources);
 
         BuildSourceSelectors();
         _view.GalleryResultsList.AttachedToVisualTree += (_, _) =>
@@ -280,10 +280,10 @@ internal sealed partial class GalleryController : IDisposable
         _view.SettingsButton2.Click += async (_, _) => await ShowGallerySettingsAsync();
         _view.GalleryDownloadCurrentButton.Click += async (_, _) => await EnqueueSelectedGalleryPostAsync();
         _view.GalleryDownloadAllButton.Click += async (_, _) => await EnqueueGalleryResultsAsync();
-        _view.GalleryDownloadAllPagesButton.Click += async (_, _) => await _downloadAllViewModel.ToggleCommand.ExecuteAsync();
+        _view.GalleryDownloadAllPagesButton.Click += async (_, _) => await ToggleDownloadAllAsync();
         _view.GallerySequentialButton.Click += async (_, _) => await StartSequentialGalleryLoadingAsync();
         _view.GallerySequentialStopButton.Click += async (_, _) => await StopSequentialGalleryLoadingFromPanelAsync();
-        _view.GalleryDownloadAllStopButton.Click += async (_, _) => await _downloadAllViewModel.StopCommand.ExecuteAsync();
+        _view.GalleryDownloadAllStopButton.Click += (_, _) => StopDownloadAll();
         _view.GalleryQueuePauseButton.Click += (_, _) => PauseGalleryDownloads();
         _view.GalleryQueueResumeButton.Click += async (_, _) => await ResumeGalleryDownloadsAsync();
         _view.GalleryQueueOrderComboBox.SelectionChanged += async (_, _) => await ChangeGalleryQueueOrderAsync();
@@ -324,21 +324,20 @@ internal sealed partial class GalleryController : IDisposable
             {
                 Content = option.Name,
                 Tag = option.Id,
-                IsChecked = _selectedGallerySourceIds.Contains(option.Id),
+                IsChecked = _browserNavigation.IsSourceSelected(option.Id),
                 Margin = new Thickness(5, 1),
                 FontSize = 11
             };
             sourceCheckBox.IsCheckedChanged += async (_, _) =>
             {
-                if (sourceCheckBox.IsChecked == true)
-                    _selectedGallerySourceIds.Add(option.Id);
-                else
-                    _selectedGallerySourceIds.Remove(option.Id);
-                _galleryPage = 1;
-                _view.GalleryFooterLabel.Text = _selectedGallerySourceIds.Count == 0
+                var selectionChanged = _browserNavigation.SetSourceSelected(
+                    option.Id, sourceCheckBox.IsChecked == true);
+                if (!selectionChanged)
+                    return;
+                _view.GalleryFooterLabel.Text = _browserNavigation.SelectedSourceIds.Count == 0
                     ? "Select at least one gallery source"
                     : $"Selected sources: {string.Join(", ", GetSelectedGalleryProviders().Select(x => x.DisplayName))}";
-                if (_galleryPosts.Count > 0 && _selectedGallerySourceIds.Count > 0)
+                if (_galleryPosts.Count > 0 && _browserNavigation.SelectedSourceIds.Count > 0)
                     await SearchGalleryAsync(true);
             };
             _view.GallerySourceSelectors.Children.Add(sourceCheckBox);
@@ -347,7 +346,7 @@ internal sealed partial class GalleryController : IDisposable
 
     private IReadOnlyList<IGallerySourceProvider> GetSelectedGalleryProviders() =>
         _galleryProviders.Providers
-            .Where(provider => _selectedGallerySourceIds.Contains(provider.SourceId))
+            .Where(provider => _browserNavigation.IsSourceSelected(provider.SourceId))
             .OrderBy(provider => provider.DisplayName, StringComparer.OrdinalIgnoreCase)
             .ToArray();
 
@@ -385,6 +384,7 @@ internal sealed partial class GalleryController : IDisposable
         _galleryPreviewBitmap?.Dispose();
         _galleryDownloadCancellation?.Cancel();
         _galleryDownloadCancellation?.Dispose();
+        _downloadAllRun?.Cancel();
         _downloadAllCancellation?.Cancel();
         _downloadAllCancellation?.Dispose();
         _galleryThumbnailCache.Clear();

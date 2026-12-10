@@ -1,7 +1,6 @@
+using PictureMobver.Application.Gallery;
 using Microsoft.Data.Sqlite;
 using PictureMobver.Application.Results;
-using PictureMobver.Core.Models;
-using PictureMobver.Infrastructure.Gallery;
 using System.Text.Json;
 
 namespace PictureMobver.Infrastructure.Downloads;
