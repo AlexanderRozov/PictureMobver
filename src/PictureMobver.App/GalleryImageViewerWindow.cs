@@ -210,6 +210,7 @@ public sealed class GalleryImageViewerWindow : Window
                 if (_sequentialSession.IsCompleted)
                 {
                     _sequentialMode = false;
+                    SynchronizeManualPositionFromLoadedMedia();
                     _sequentialPauseButton.IsEnabled = false;
                     _saveToFolderButton.IsEnabled = _loadedMedia is not null;
                     _saveAsButton.IsEnabled = _loadedMedia is not null;
@@ -715,6 +716,7 @@ public sealed class GalleryImageViewerWindow : Window
         if (_sequentialSession is not null)
             await _sequentialSession.Completion;
 
+        SynchronizeManualPositionFromLoadedMedia();
         _isSequentialStopping = false;
         var session = _sequentialSession;
         SetStatus($"Sequential loading stopped · {session?.SavedCount ?? 0} saved · {session?.FailedCount ?? 0} failed");
@@ -722,6 +724,24 @@ public sealed class GalleryImageViewerWindow : Window
         _saveToFolderButton.IsEnabled = canSave;
         _saveAsButton.IsEnabled = canSave;
         UpdateNavigationButtons();
+    }
+
+    private void SynchronizeManualPositionFromLoadedMedia()
+    {
+        if (_loadedMedia is not { } loadedMedia)
+            return;
+
+        for (var index = 0; index < _posts.Count; index++)
+        {
+            var post = _posts[index];
+            if (post.SourceId != loadedMedia.Post.SourceId || post.Id != loadedMedia.Post.Id)
+                continue;
+
+            _viewModel.SetPostIndex(index);
+            _viewModel.SetMediaIndex(loadedMedia.MediaIndex);
+            _viewModel.SetMediaCount(loadedMedia.MediaCount);
+            return;
+        }
     }
 
     private void _sequentialModeStop()
