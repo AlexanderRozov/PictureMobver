@@ -8,6 +8,7 @@ namespace PictureMobver.App.Features.Gallery;
 internal sealed partial class GalleryController
 {
     private bool _pinterestCollectionRunning;
+    private readonly SemaphoreSlim _pinterestBatchGate = new(1, 1);
 
     private const string PinterestCaptureScript = """
         (() => {
@@ -225,6 +226,7 @@ internal sealed partial class GalleryController
             RefreshPinterestCaptureStats();
             return;
         }
+        await _pinterestBatchGate.WaitAsync();
         try
         {
             await _galleryQueueInitialization;
@@ -240,6 +242,10 @@ internal sealed partial class GalleryController
         catch (Exception ex)
         {
             _view.PinterestBrowserStatusLabel.Text = $"Could not enqueue Pinterest media: {ex.Message}";
+        }
+        finally
+        {
+            _pinterestBatchGate.Release();
         }
     }
 
