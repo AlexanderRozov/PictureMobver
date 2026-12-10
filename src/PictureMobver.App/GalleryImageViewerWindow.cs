@@ -42,7 +42,7 @@ public sealed class GalleryImageViewerWindow : Window
     private int _index { get => _viewModel.PostIndex; set => _viewModel.SetPostIndex(value); }
     private int _currentMediaIndex { get => _viewModel.MediaIndex; set => _viewModel.SetMediaIndex(value); }
     private int _currentMediaCount { get => _viewModel.MediaCount; set => _viewModel.SetMediaCount(value); }
-     private double _fitScale = 1;
+    private double _fitScale = 1;
     private readonly string? _destinationDirectory;
     private LoadedMedia? _loadedMedia;
     private bool _loadedMediaIsCached;
@@ -441,8 +441,10 @@ public sealed class GalleryImageViewerWindow : Window
             var isOutOfRange = IsViewerOutOfRange(ex);
             if (stagedMedia is not null && _loadedMedia is null && !stagedMediaIsCached)
                 await _mediaFileStore.DeleteStagedAsync(stagedMedia.Path);
+            if (externalCancellationToken.IsCancellationRequested)
+                throw new OperationCanceledException(externalCancellationToken);
             if (token.IsCancellationRequested)
-                return false;
+                return GalleryViewerLoadResult.Failed;
 
             // The original bytes are already fetched and hashed. Preview decoding is optional:
             // Sequential must still save this exact media item if the decoder cannot display it.
