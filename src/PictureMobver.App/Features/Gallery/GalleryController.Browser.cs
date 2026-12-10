@@ -186,6 +186,21 @@ internal sealed partial class GalleryController
             return;
         }
 
+        var pinterestSelected = selectedProviders.Any(provider =>
+            provider.SourceId.Equals("pinterest", StringComparison.OrdinalIgnoreCase));
+        if (pinterestSelected && selectedProviders.Count > 1)
+        {
+            _view.GalleryStatusLabel.Text = "Pinterest Board loading must run by itself because board_id is a provider-specific query.";
+            return;
+        }
+        var pinterestQuery = _criteria.WithAdvancedQuery(_view.GallerySearchBox.Text).BuildQuery();
+        if (pinterestSelected && !pinterestQuery.Split(' ', StringSplitOptions.RemoveEmptyEntries)
+                .Any(term => term.StartsWith("board_id:", StringComparison.OrdinalIgnoreCase)))
+        {
+            _view.GalleryStatusLabel.Text = "Pinterest text search is not enabled yet. Enter board_id:<numeric-board-id> in the query.";
+            return;
+        }
+
         if (!_downloadAllRunning)
             _downloadAllSearchCancellationRequested = false;
         _galleryPage = _browserNavigation.BeginSearch(resetPage);

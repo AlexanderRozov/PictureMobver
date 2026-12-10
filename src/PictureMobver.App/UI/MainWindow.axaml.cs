@@ -15,7 +15,7 @@ namespace PictureMobver.App;
 
 /// <summary>
 /// Desktop window shell. It owns composition, control lookup, lifecycle and the tray/close
-/// contract only; every gallery, local-library and X workflow lives in a presenter.
+/// contract only; every gallery, local-library and browser-capture workflow lives in a presenter.
 /// </summary>
 public sealed partial class MainWindow : Window
 {
@@ -117,7 +117,19 @@ public sealed partial class MainWindow : Window
             XScrollSpeedLabel,
             XBrowserDestinationLabel,
             XCaptureStatsLabel,
-            XBrowserWebView);
+            XBrowserWebView,
+            PinterestBrowserAddressBox,
+            PinterestBrowserOpenButton,
+            PinterestBrowserCaptureButton,
+            PinterestBrowserDestinationButton,
+            PinterestBrowserStatusLabel,
+            PinterestBrowserStartButton,
+            PinterestBrowserStopButton,
+            PinterestBrowserDestinationLabel,
+            PinterestCaptureStatsLabel,
+            PinterestScrollSpeedSlider,
+            PinterestScrollSpeedLabel,
+            PinterestBrowserWebView);
 
         var localLibraryView = new LocalLibraryView(
             ImageList,
@@ -192,7 +204,8 @@ public sealed partial class MainWindow : Window
             this,
             PickFolderAsync,
             _composition.CreateGalleryControllerServices(galleryBrowserSessionStore),
-            _xProvider);
+            _xProvider,
+            _composition.PinterestWebViewProvider);
         _shellController = new ShellController(shellView, _localLibraryController);
 
         _localLibraryController.Attach();

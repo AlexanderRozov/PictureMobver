@@ -33,6 +33,19 @@ internal sealed partial class GalleryController
             _view.GalleryStatusLabel.Text = "Select at least one gallery source";
             return;
         }
+        var pinterestSelected = providers.Any(provider =>
+            provider.SourceId.Equals("pinterest", StringComparison.OrdinalIgnoreCase));
+        if (pinterestSelected && providers.Count > 1)
+        {
+            _view.GalleryStatusLabel.Text = "Pinterest Board queue discovery must run by itself.";
+            return;
+        }
+        if (pinterestSelected && !BuildGalleryQuery().Split(' ', StringSplitOptions.RemoveEmptyEntries)
+                .Any(term => term.StartsWith("board_id:", StringComparison.OrdinalIgnoreCase)))
+        {
+            _view.GalleryStatusLabel.Text = "Pinterest text search is not enabled yet. Enter board_id:<numeric-board-id> in the query.";
+            return;
+        }
 
         if (!int.TryParse(_view.GalleryDownloadStartPageInput.Text, out var startPage) ||
             startPage < 1 || startPage > 100_000)
@@ -69,14 +82,18 @@ internal sealed partial class GalleryController
             {
                 var stopSource = false;
                 var reachedPageLimit = false;
+                var pageConcurrency = provider.SourceId.Equals("pinterest", StringComparison.OrdinalIgnoreCase)
+                    ? 1
+                    : GallerySearchPageConcurrency;
+                string? providerCursor = null;
                 for (var firstPageNumber = startPage;
                      firstPageNumber < startPage + maxPages && !stopSource;
-                     firstPageNumber += GallerySearchPageConcurrency)
+                     firstPageNumber += pageConcurrency)
                 {
                     if (imageLimit > 0 && allPosts.Count >= imageLimit)
                         break;
 
-                    var pageNumbers = Enumerable.Range(firstPageNumber, GallerySearchPageConcurrency)
+                    var pageNumbers = Enumerable.Range(firstPageNumber, pageConcurrency)
                         .Where(pageNumber => pageNumber < startPage + maxPages)
                         .ToArray();
                     _view.GalleryStatusLabel.Text =
@@ -88,7 +105,7 @@ internal sealed partial class GalleryController
                     {
                         pageBatch = await Task.WhenAll(pageNumbers.Select(pageNumber =>
                             SearchGalleryPageWithRetriesAsync(
-                                provider, new GallerySearchRequest(query, pageNumber, pageSize))));
+                                provider, new GallerySearchRequest(query, pageNumber, pageSize) { Cursor = providerCursor })));
                     }
                     catch (Exception ex)
                     {
@@ -101,6 +118,8 @@ internal sealed partial class GalleryController
                     for (var pageIndex = 0; pageIndex < pageBatch.Length; pageIndex++)
                     {
                         var page = pageBatch[pageIndex];
+                        if (provider.SourceId.Equals("pinterest", StringComparison.OrdinalIgnoreCase))
+                            providerCursor = page.NextCursor;
                         foreach (var post in page.Posts)
                         {
                             if (seen.Add((post.SourceId, post.Id)))
@@ -110,7 +129,8 @@ internal sealed partial class GalleryController
                         }
 
                         if ((imageLimit > 0 && allPosts.Count >= imageLimit) ||
-                            !page.HasMore || page.Posts.Count == 0)
+                            !page.HasMore ||
+                            (page.Posts.Count == 0 && !provider.SourceId.Equals("pinterest", StringComparison.OrdinalIgnoreCase)))
                         {
                             stopSource = true;
                             break;
