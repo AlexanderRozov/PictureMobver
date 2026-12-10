@@ -33,8 +33,11 @@ internal static class PinterestJsonParser
             .ThenByDescending(item => item.Width)
             .First();
         var preview = renditions
-            .OrderBy(item => (long)item.Width * item.Height)
-            .FirstOrDefault(item => item.Width >= 100 && item.Width <= 400) ?? original;
+            .Where(item => item.Width >= 100 && item.Width <= 500)
+            .OrderByDescending(item => item.Width)
+            .FirstOrDefault();
+        if (preview.Url is null)
+            preview = renditions.OrderBy(item => (long)item.Width * item.Height).First();
 
         if (!Uri.TryCreate(original.Url, UriKind.Absolute, out var originalUri) ||
             !Uri.TryCreate(preview.Url, UriKind.Absolute, out var previewUri) ||
