@@ -259,6 +259,26 @@ internal sealed partial class GalleryController
         var zerochanUserName = new TextBox { Text = _providerSettingsStore.Current.ZerochanUserName, PlaceholderText = "Zerochan username", MinHeight = 36 };
         content.Children.Add(zerochanUserName);
 
+        content.Children.Add(new TextBlock { Text = "PINTEREST OFFICIAL API", FontSize = 15, FontWeight = Avalonia.Media.FontWeight.Bold, Margin = new Avalonia.Thickness(0, 10, 0, 0) });
+        content.Children.Add(new TextBlock
+        {
+            Text = "Paste an OAuth access token from your Pinterest Developer App. It is encrypted with Windows DPAPI for the current Windows user. Required scopes: boards:read and pins:read. Text search is not enabled in this version; enter board_id:<numeric-id> in the gallery query.",
+            TextWrapping = Avalonia.Media.TextWrapping.Wrap,
+            Foreground = new Avalonia.Media.SolidColorBrush(Avalonia.Media.Color.Parse("#AAB0BC")),
+            FontSize = 10
+        });
+        var pinterestAccessToken = new TextBox
+        {
+            PlaceholderText = _providerSettingsStore.Current.PinterestAccessToken is null
+                ? "Pinterest OAuth access token"
+                : "Token configured · leave blank to keep",
+            PasswordChar = '●',
+            MinHeight = 36
+        };
+        var clearPinterestToken = new CheckBox { Content = "Clear saved Pinterest access token" };
+        content.Children.Add(pinterestAccessToken);
+        content.Children.Add(clearPinterestToken);
+
         content.Children.Add(new TextBlock { Text = "DOWNLOAD EXTENSIONS", FontSize = 15, FontWeight = Avalonia.Media.FontWeight.Bold, Margin = new Avalonia.Thickness(0, 10, 0, 0) });
         content.Children.Add(new TextBlock { Text = "Download is enabled only for checked extensions. Ignore takes priority if both are checked.", FontSize = 10, Foreground = new Avalonia.Media.SolidColorBrush(Avalonia.Media.Color.Parse("#9299A6")), TextWrapping = Avalonia.Media.TextWrapping.Wrap });
         var extensionRows = new List<(string Extension, CheckBox Download, CheckBox Ignore)>();
@@ -329,10 +349,16 @@ internal sealed partial class GalleryController
                 ? _providerSettingsStore.Current.PixivSessionId
                 : pixivSession.Text.Trim();
         var zerochanNameValue = string.IsNullOrWhiteSpace(zerochanUserName.Text) ? "PictureMobver" : zerochanUserName.Text.Trim();
+        var pinterestTokenValue = clearPinterestToken.IsChecked == true
+            ? null
+            : string.IsNullOrWhiteSpace(pinterestAccessToken.Text)
+                ? _providerSettingsStore.Current.PinterestAccessToken
+                : pinterestAccessToken.Text.Trim();
         try
         {
-            _providerSettingsStore.Save(pixivSessionValue, zerochanNameValue);
+            _providerSettingsStore.Save(pixivSessionValue, zerochanNameValue, pinterestTokenValue);
             _services.ConfigurePixivSession(pixivSessionValue);
+            _services.ConfigurePinterestAccessToken(pinterestTokenValue);
             _services.ConfigureZerochanUserName(zerochanNameValue);
         }
         catch (Exception ex) when (ex is ArgumentException or IOException or UnauthorizedAccessException or
