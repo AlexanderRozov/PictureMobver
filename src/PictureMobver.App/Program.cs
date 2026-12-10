@@ -8,6 +8,7 @@ internal static class Program
     [STAThread]
     public static void Main(string[] args)
     {
+        LanguageSetup.Apply();
         BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);
     }
 

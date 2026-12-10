@@ -33,7 +33,7 @@ internal sealed partial class GalleryController
             if (_localGalleryFileIndex.TryGet(preview.Post.SourceId, preview.Post.Id, out var localFile))
                 localFiles.TryAdd((preview.Post.SourceId, preview.Post.Id), localFile);
         }
-        var format = (_view.GallerySequentialFormatComboBox.SelectedItem as ComboBoxItem)?.Content?.ToString() ?? "Original";
+        var format = (_view.GallerySequentialFormatComboBox.SelectedItem as ComboBoxItem) is { } item ? (item.Tag ?? item.Content)?.ToString() ?? "Original" : "Original";
         if (_sequentialGalleryViewer is { } activeViewer)
         {
             activeViewer.Activate();

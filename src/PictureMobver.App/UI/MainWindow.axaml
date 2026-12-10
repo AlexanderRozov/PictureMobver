@@ -1,4 +1,4 @@
-<Window xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+<Window xmlns:r="using:PictureMobver.App.Resources" xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
 		xmlns:core="using:PictureMobver.Core"
 		xmlns:models="using:PictureMobver.Core.Models"
 		xmlns:app="using:PictureMobver.App"
@@ -14,35 +14,35 @@
   <LayoutTransformControl x:Name="MainTabsScaleHost">
   <TabControl x:Name="MainTabs">
 	<!-- TAB 1: Local Browser -->
-	<TabItem Header="Local Browser">
+	<TabItem Header="{x:Static r:Strings.Main_LocalBrowser}">
 	  <Grid RowDefinitions="Auto,*,Auto" ColumnDefinitions="260,5,*,5,310">
 		<!-- Top workspace toolbar -->
 		<Border Grid.Row="0" Grid.ColumnSpan="5" Background="{DynamicResource ElevatedSurfaceBrush}" Padding="16,12">
 		  <Grid ColumnDefinitions="*,Auto,Auto,Auto,Auto,Auto,Auto">
 			<StackPanel Spacing="3">
-			  <TextBlock Text="PICTUREMOBVER · LOCAL BROWSER" FontSize="17" FontWeight="Bold"/>
-			  <TextBlock x:Name="SourceLabel" Text="Select source folder" Foreground="{DynamicResource MutedTextBrush}" FontSize="11"
+			  <TextBlock Text="{x:Static r:Strings.Main_PicturemobverLocalBrowser}" FontSize="17" FontWeight="Bold"/>
+			  <TextBlock x:Name="SourceLabel" Text="{x:Static r:Strings.Main_SelectSourceFolder}" Foreground="{DynamicResource MutedTextBrush}" FontSize="11"
 						 TextTrimming="CharacterEllipsis" MaxWidth="850"/>
 			</StackPanel>
-			<Button Grid.Column="1" x:Name="OpenSourceButton" Content="Open source" Margin="0,0,8,0"/>
-			<Button Grid.Column="2" x:Name="RescanButton" Content="Rescan" Margin="0,0,8,0"/>
-			<Button Grid.Column="3" x:Name="RetouchSelectedButton" Content="Retouch selected" ToolTip.Tip="Retouch the image selected in the local image library" Margin="0,0,8,0"/>
-			<Button Grid.Column="4" x:Name="DuplicateFinderButton" Content="Find duplicates" ToolTip.Tip="Manually scan permanent or one-time folders for duplicate images" Margin="0,0,8,0"/>
-			<Button Grid.Column="5" x:Name="SettingsButton" Content="Settings"/>
-            <StackPanel Grid.Column="6" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center" Margin="12,0,0,0"><TextBlock Text="UI" Foreground="{DynamicResource MutedTextBrush}" VerticalAlignment="Center" FontSize="10"/><Slider x:Name="UiScaleLocalSlider" Minimum="0.8" Maximum="1.2" Value="1" Width="90"/></StackPanel>
+			<Button Grid.Column="1" x:Name="OpenSourceButton" Content="{x:Static r:Strings.Main_OpenSource}" Margin="0,0,8,0"/>
+			<Button Grid.Column="2" x:Name="RescanButton" Content="{x:Static r:Strings.Main_Rescan}" Margin="0,0,8,0"/>
+			<Button Grid.Column="3" x:Name="RetouchSelectedButton" Content="{x:Static r:Strings.Main_RetouchSelected}" ToolTip.Tip="{x:Static r:Strings.Main_RetouchTheImageSelectedInThe}" Margin="0,0,8,0"/>
+			<Button Grid.Column="4" x:Name="DuplicateFinderButton" Content="{x:Static r:Strings.Main_FindDuplicates}" ToolTip.Tip="{x:Static r:Strings.Main_ManuallyScanPermanentOrOneTime}" Margin="0,0,8,0"/>
+			<Button Grid.Column="5" x:Name="SettingsButton" Content="{x:Static r:Strings.Main_Settings}"/>
+            <StackPanel Grid.Column="6" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center" Margin="12,0,0,0"><TextBlock Text="{x:Static r:Strings.Main_Ui}" Foreground="{DynamicResource MutedTextBrush}" VerticalAlignment="Center" FontSize="10"/><Slider x:Name="UiScaleLocalSlider" Minimum="0.8" Maximum="1.2" Value="1" Width="90"/></StackPanel>
 		  </Grid>
 		</Border>
 
 		<!-- Left: searchable file browser -->
 		<Border Grid.Row="1" Grid.Column="0" Background="{DynamicResource SurfaceBrush}" Padding="10">
 		  <Grid RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto,*,Auto">
-			<TextBlock Text="IMAGE LIBRARY" FontWeight="Bold" Foreground="{DynamicResource MutedTextBrush}" Margin="4,4,4,10"/>
-			<TextBox Grid.Row="1" x:Name="SearchBox" PlaceholderText="Name, tag:blue_hair, local:favorite, ext:jpg…" MinHeight="36"
-					 ToolTip.Tip="Search filenames and saved tags. Examples: hero, name:hero, tag:blue_hair, local:favorite, source:danbooru, ext:png, re:^hero_, -tag:PlaceholderText"/>
-			<TextBlock Grid.Row="2" Text="Search: name · extension · regex" Foreground="{DynamicResource SubtleTextBrush}" FontSize="10" Margin="4,6,4,8"/>
-            <TextBlock Grid.Row="3" Text="INCLUDE TAGS · ALL REQUIRED" Foreground="{DynamicResource MutedTextBrush}" FontSize="9" FontWeight="Bold" Margin="3,2"/>
+			<TextBlock Text="{x:Static r:Strings.Main_ImageLibrary}" FontWeight="Bold" Foreground="{DynamicResource MutedTextBrush}" Margin="4,4,4,10"/>
+			<TextBox Grid.Row="1" x:Name="SearchBox" PlaceholderText="{x:Static r:Strings.Main_NameTagBlueHairLocalFavorite}" MinHeight="36"
+					 ToolTip.Tip="{x:Static r:Strings.Main_SearchFilenamesAndSavedTagsExamples}"/>
+			<TextBlock Grid.Row="2" Text="{x:Static r:Strings.Main_SearchNameExtensionRegex}" Foreground="{DynamicResource SubtleTextBrush}" FontSize="10" Margin="4,6,4,8"/>
+            <TextBlock Grid.Row="3" Text="{x:Static r:Strings.Main_IncludeTagsAllRequired}" Foreground="{DynamicResource MutedTextBrush}" FontSize="9" FontWeight="Bold" Margin="3,2"/>
             <Grid Grid.Row="4" ColumnDefinitions="*,Auto" ColumnSpacing="5">
-              <TextBox x:Name="IncludeTagInput" PlaceholderText="Add positive tag" MinHeight="29" FontSize="10"/>
+              <TextBox x:Name="IncludeTagInput" PlaceholderText="{x:Static r:Strings.Main_AddPositiveTag}" MinHeight="29" FontSize="10"/>
               <Button Grid.Column="1" x:Name="AddIncludeTagButton" Content="+" MinWidth="38" MinHeight="29"/>
             </Grid>
             <ListBox Grid.Row="5" x:Name="IncludeTagSuggestions" MaxHeight="72" IsVisible="False"
@@ -51,9 +51,9 @@
             <ScrollViewer Grid.Row="6" MaxHeight="48" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
               <WrapPanel x:Name="IncludedTagChips" Orientation="Horizontal"/>
             </ScrollViewer>
-            <TextBlock Grid.Row="7" Text="EXCLUDE TAGS · ANY MATCH REMOVES FILE" Foreground="{DynamicResource ErrorTextBrush}" FontSize="9" FontWeight="Bold" Margin="3,4,3,2"/>
+            <TextBlock Grid.Row="7" Text="{x:Static r:Strings.Main_ExcludeTagsAnyMatchRemovesFile}" Foreground="{DynamicResource ErrorTextBrush}" FontSize="9" FontWeight="Bold" Margin="3,4,3,2"/>
             <Grid Grid.Row="8" ColumnDefinitions="*,Auto" ColumnSpacing="5">
-              <TextBox x:Name="ExcludeTagInput" PlaceholderText="Add negative tag" MinHeight="29" FontSize="10"/>
+              <TextBox x:Name="ExcludeTagInput" PlaceholderText="{x:Static r:Strings.Main_AddNegativeTag}" MinHeight="29" FontSize="10"/>
               <Button Grid.Column="1" x:Name="AddExcludeTagButton" Content="+" MinWidth="38" MinHeight="29"/>
             </Grid>
             <ListBox Grid.Row="9" x:Name="ExcludeTagSuggestions" MaxHeight="72" IsVisible="False"
@@ -81,7 +81,7 @@
                                  Foreground="{DynamicResource WarningBrush}" FontSize="9" FontWeight="Bold" TextWrapping="Wrap"/>
                       <TextBlock Text="{Binding DuplicateLabel}" IsVisible="{Binding IsUnique}"
                                  Foreground="{DynamicResource SuccessBrush}" FontSize="9" FontWeight="Bold" TextWrapping="Wrap"/>
-                      <Button Content="Review duplicate group" IsVisible="{Binding HasDuplicates}"
+                      <Button Content="{x:Static r:Strings.Main_ReviewDuplicateGroup}" IsVisible="{Binding HasDuplicates}"
                               HorizontalAlignment="Left" Padding="5,1" FontSize="9"
                               Click="ReviewDuplicateGroup_Click"/>
                     </StackPanel>
@@ -90,9 +90,9 @@
 			  </ListBox.ItemTemplate>
 			</ListBox>
 			<StackPanel Grid.Row="12" Spacing="5" Margin="4,10,4,2">
-			  <TextBlock x:Name="QueueLabel" Text="0 images" Foreground="{DynamicResource SecondaryTextBrush}"/>
+			  <TextBlock x:Name="QueueLabel" Text="{x:Static r:Strings.Main_0Images}" Foreground="{DynamicResource SecondaryTextBrush}"/>
 			  <StackPanel Orientation="Horizontal" Spacing="8">
-				<TextBlock Text="List size" Foreground="{DynamicResource MutedTextBrush}" VerticalAlignment="Center" FontSize="10"/>
+				<TextBlock Text="{x:Static r:Strings.Main_ListSize}" Foreground="{DynamicResource MutedTextBrush}" VerticalAlignment="Center" FontSize="10"/>
 				<Slider x:Name="ListFontSizeSlider" Minimum="10" Maximum="22" Value="12" Width="125"/>
 				<TextBlock x:Name="ListFontSizeLabel" Text="12" Foreground="{DynamicResource MutedTextBrush}" VerticalAlignment="Center" FontSize="10"/>
 			  </StackPanel>
@@ -111,25 +111,25 @@
             </Grid>
 		  </Border>
 		  <StackPanel Grid.Row="1" Orientation="Horizontal" HorizontalAlignment="Center" Spacing="10" Margin="0,12">
-			<Button x:Name="PreviousButton" Content="← Previous"/>
-			<Button x:Name="SkipButton" Content="Skip →"/>
-			<Button x:Name="UndoButton" Content="↶ Undo"/>
-			<Button x:Name="RetouchButton" Content="Retouch" ToolTip.Tip="Open the selected image in the retouch mask editor"/>
+			<Button x:Name="PreviousButton" Content="{x:Static r:Strings.Main_Previous}"/>
+			<Button x:Name="SkipButton" Content="{x:Static r:Strings.Main_Skip}"/>
+			<Button x:Name="UndoButton" Content="{x:Static r:Strings.Main_Undo}"/>
+			<Button x:Name="RetouchButton" Content="{x:Static r:Strings.Main_Retouch}" ToolTip.Tip="{x:Static r:Strings.Main_OpenTheSelectedImageInThe}"/>
 		  </StackPanel>
           <StackPanel Grid.Row="2" Spacing="5" Margin="4,0,4,0">
-            <TextBlock Text="SOURCE TAGS · IMPORTED" FontSize="9" FontWeight="Bold"
+            <TextBlock Text="{x:Static r:Strings.Main_SourceTagsImported}" FontSize="9" FontWeight="Bold"
                        Foreground="{DynamicResource MutedTextBrush}"/>
             <ScrollViewer MaxHeight="38" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
               <WrapPanel x:Name="ProviderTagsPanel" Orientation="Horizontal"/>
             </ScrollViewer>
-            <TextBlock Text="LOCAL TAGS · MANAGE" FontSize="9" FontWeight="Bold"
+            <TextBlock Text="{x:Static r:Strings.Main_LocalTagsManage}" FontSize="9" FontWeight="Bold"
                        Foreground="{DynamicResource MutedTextBrush}"/>
             <ScrollViewer MaxHeight="54" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
               <WrapPanel x:Name="LocalTagsPanel" Orientation="Horizontal"/>
             </ScrollViewer>
             <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
-              <TextBox x:Name="LocalTagInput" PlaceholderText="Add local tag or namespace:tag" MinHeight="30"/>
-              <Button Grid.Column="1" x:Name="AddLocalTagButton" Content="Add" MinWidth="54"/>
+              <TextBox x:Name="LocalTagInput" PlaceholderText="{x:Static r:Strings.Main_AddLocalTagOrNamespaceTag}" MinHeight="30"/>
+              <Button Grid.Column="1" x:Name="AddLocalTagButton" Content="{x:Static r:Strings.Main_Add}" MinWidth="54"/>
             </Grid>
             <ListBox x:Name="LocalTagSuggestions" MaxHeight="72" IsVisible="False"
                      Background="{DynamicResource AppBackgroundBrush}"
@@ -141,16 +141,16 @@
 		<!-- Right: destination manager -->
 		<Border Grid.Column="4" Grid.Row="1" Background="{DynamicResource SurfaceBrush}" Padding="14">
 		  <Grid RowDefinitions="Auto,Auto,*,Auto">
-			<TextBlock Text="SORT TO" FontWeight="Bold" Foreground="{DynamicResource MutedTextBrush}" Margin="2,4,2,12"/>
-			<Button Grid.Row="1" x:Name="AddDestinationButton" Content="+ Add destination"/>
+			<TextBlock Text="{x:Static r:Strings.Main_SortTo}" FontWeight="Bold" Foreground="{DynamicResource MutedTextBrush}" Margin="2,4,2,12"/>
+			<Button Grid.Row="1" x:Name="AddDestinationButton" Content="{x:Static r:Strings.Main_AddDestination}"/>
 			<ScrollViewer Grid.Row="2" Margin="0,12">
 			  <StackPanel x:Name="DestinationButtons" Spacing="8"/>
 			</ScrollViewer>
 			<StackPanel Grid.Row="3" Spacing="6">
-			  <TextBlock Text="FILE OPERATION" FontSize="10" Foreground="{DynamicResource MutedTextBrush}"/>
+			  <TextBlock Text="{x:Static r:Strings.Main_FileOperation}" FontSize="10" Foreground="{DynamicResource MutedTextBrush}"/>
 			  <ComboBox x:Name="ModeComboBox" SelectedIndex="0">
-				<ComboBoxItem Content="Move file"/>
-				<ComboBoxItem Content="Copy file"/>
+				<ComboBoxItem Content="{x:Static r:Strings.Main_MoveFile}"/>
+				<ComboBoxItem Content="{x:Static r:Strings.Main_CopyFile}"/>
 			  </ComboBox>
 			</StackPanel>
 		  </Grid>
@@ -159,7 +159,7 @@
 		<!-- Bottom status bar -->
 		<Border Grid.Row="2" Grid.ColumnSpan="5" Background="{DynamicResource ElevatedSurfaceBrush}" Padding="14,9">
 		  <Grid ColumnDefinitions="*,Auto">
-			<TextBlock x:Name="StatusLabel" Text="Ready" Foreground="{DynamicResource SecondaryTextBrush}" FontSize="11"/>
+			<TextBlock x:Name="StatusLabel" Text="{x:Static r:Strings.Main_Ready}" Foreground="{DynamicResource SecondaryTextBrush}" FontSize="11"/>
 			<TextBlock x:Name="FileInfoLabel" Grid.Column="1" Foreground="{DynamicResource MutedTextBrush}" FontSize="11"/>
 		  </Grid>
 		</Border>
@@ -167,62 +167,62 @@
 	</TabItem>
 
 	<!-- TAB 2: Gallery Browser -->
-	<TabItem Header="Gallery Browser">
+	<TabItem Header="{x:Static r:Strings.Main_GalleryBrowser}">
 	  <Grid RowDefinitions="Auto,*,Auto" ColumnDefinitions="380,5,*,5,320">
 		<!-- Top toolbar -->
 		<Border Grid.Row="0" Grid.ColumnSpan="5" Background="{DynamicResource ElevatedSurfaceBrush}" Padding="16,12">
 		  <Grid ColumnDefinitions="*,Auto,Auto,Auto,Auto,Auto">
 			<StackPanel Spacing="4">
-			  <TextBlock Text="PICTUREMOBVER · GALLERY BROWSER" FontSize="17" FontWeight="Bold"/>
-			  <TextBlock x:Name="GalleryStatusLabel" Text="Ready" Foreground="{DynamicResource MutedTextBrush}" FontSize="11"/>
+			  <TextBlock Text="{x:Static r:Strings.Main_PicturemobverGalleryBrowser}" FontSize="17" FontWeight="Bold"/>
+			  <TextBlock x:Name="GalleryStatusLabel" Text="{x:Static r:Strings.Main_Ready}" Foreground="{DynamicResource MutedTextBrush}" FontSize="11"/>
               <ProgressBar x:Name="GallerySearchProgressBar" Minimum="0" Maximum="100" Value="0" Height="4" IsVisible="False"/>
 			</StackPanel>
             <Border Grid.Column="1" Background="{DynamicResource AppBackgroundBrush}" CornerRadius="5" Padding="8,4" Margin="0,0,8,0">
               <StackPanel Spacing="3">
-                <TextBlock Text="SOURCES · SELECT ONE OR MORE" FontSize="9" Foreground="{DynamicResource MutedTextBrush}"/>
+                <TextBlock Text="{x:Static r:Strings.Main_SourcesSelectOneOrMore}" FontSize="9" Foreground="{DynamicResource MutedTextBrush}"/>
                 <WrapPanel x:Name="GallerySourceSelectors" Orientation="Horizontal" MaxWidth="430"/>
               </StackPanel>
             </Border>
-			<Button Grid.Column="2" x:Name="GalleryDestinationButton" Content="Set destination" Margin="0,0,8,0"/>
-			<Button Grid.Column="3" x:Name="SettingsButton2" Content="Settings"/>
-            <Button Grid.Column="5" x:Name="GalleryLoadingPauseButton" Content="Pause loading" IsEnabled="False" Margin="8,0,0,0" ToolTip.Tip="Pause gallery page discovery and background thumbnail loading without discarding the current progress."/>
-            <StackPanel Grid.Column="4" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center" Margin="12,0,0,0"><TextBlock Text="UI" Foreground="{DynamicResource MutedTextBrush}" VerticalAlignment="Center" FontSize="10"/><Slider x:Name="UiScaleGallerySlider" Minimum="0.8" Maximum="1.2" Value="1" Width="90"/></StackPanel>
+			<Button Grid.Column="2" x:Name="GalleryDestinationButton" Content="{x:Static r:Strings.Main_SetDestination}" Margin="0,0,8,0"/>
+			<Button Grid.Column="3" x:Name="SettingsButton2" Content="{x:Static r:Strings.Main_Settings}"/>
+            <Button Grid.Column="5" x:Name="GalleryLoadingPauseButton" Content="{x:Static r:Strings.Main_PauseLoading}" IsEnabled="False" Margin="8,0,0,0" ToolTip.Tip="{x:Static r:Strings.Main_PauseGalleryPageDiscoveryAndBackground}"/>
+            <StackPanel Grid.Column="4" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center" Margin="12,0,0,0"><TextBlock Text="{x:Static r:Strings.Main_Ui}" Foreground="{DynamicResource MutedTextBrush}" VerticalAlignment="Center" FontSize="10"/><Slider x:Name="UiScaleGallerySlider" Minimum="0.8" Maximum="1.2" Value="1" Width="90"/></StackPanel>
 		  </Grid>
 		</Border>
 
 		<!-- Left: search -->
 		<Border Grid.Row="1" Grid.Column="0" Background="{DynamicResource SurfaceBrush}" Padding="10">
 		  <Grid RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto,*,Auto">
-            <TextBlock Text="SEARCH TAGS / X PROFILE" FontWeight="Bold" Foreground="{DynamicResource MutedTextBrush}" Margin="4,4,4,10"/>
+            <TextBlock Text="{x:Static r:Strings.Main_SearchTagsXProfile}" FontWeight="Bold" Foreground="{DynamicResource MutedTextBrush}" Margin="4,4,4,10"/>
             <Grid Grid.Row="1" ColumnDefinitions="*,Auto" ColumnSpacing="6">
-              <TextBox x:Name="GalleryTagInput" PlaceholderText="Include tag (e.g. blue_hair)" MinHeight="36"/>
-              <Button Grid.Column="1" x:Name="GalleryAddTagButton" Content="Add" MinWidth="54"/>
+              <TextBox x:Name="GalleryTagInput" PlaceholderText="{x:Static r:Strings.Main_IncludeTagEGBlueHair}" MinHeight="36"/>
+              <Button Grid.Column="1" x:Name="GalleryAddTagButton" Content="{x:Static r:Strings.Main_Add}" MinWidth="54"/>
             </Grid>
             <ListBox Grid.Row="2" x:Name="GalleryTagSuggestions" MaxHeight="180" Background="{DynamicResource AppBackgroundBrush}"
                      BorderThickness="1" BorderBrush="{DynamicResource BorderBrush}" IsVisible="False" ScrollViewer.VerticalScrollBarVisibility="Auto"/>
             <Grid Grid.Row="3" ColumnDefinitions="*,Auto" ColumnSpacing="6" Margin="0,5,0,0">
-              <TextBox x:Name="GalleryNegativeTagInput" PlaceholderText="Exclude tag (e.g. PlaceholderText)" MinHeight="36"/>
-              <Button Grid.Column="1" x:Name="GalleryAddNegativeTagButton" Content="Add" MinWidth="54"/>
+              <TextBox x:Name="GalleryNegativeTagInput" PlaceholderText="{x:Static r:Strings.Main_ExcludeTagEGPlaceholdertext}" MinHeight="36"/>
+              <Button Grid.Column="1" x:Name="GalleryAddNegativeTagButton" Content="{x:Static r:Strings.Main_Add}" MinWidth="54"/>
             </Grid>
             <ListBox Grid.Row="4" x:Name="GalleryNegativeTagSuggestions" MaxHeight="180" Background="{DynamicResource AppBackgroundBrush}"
                      BorderThickness="0" IsVisible="False"/>
             <StackPanel Grid.Row="5" Spacing="5" Margin="2,8,2,8">
-              <TextBlock Text="Include · all tags required" Foreground="{DynamicResource MutedTextBrush}" FontSize="10"/>
+              <TextBlock Text="{x:Static r:Strings.Main_IncludeAllTagsRequired}" Foreground="{DynamicResource MutedTextBrush}" FontSize="10"/>
               <WrapPanel x:Name="GallerySelectedTags" Orientation="Horizontal"/>
-              <TextBlock Text="Exclude · any matching tag removes the post" Foreground="{DynamicResource ErrorTextBrush}" FontSize="10" Margin="0,5,0,0"/>
+              <TextBlock Text="{x:Static r:Strings.Main_ExcludeAnyMatchingTagRemovesThe}" Foreground="{DynamicResource ErrorTextBrush}" FontSize="10" Margin="0,5,0,0"/>
               <WrapPanel x:Name="GalleryNegativeSelectedTags" Orientation="Horizontal"/>
-              <TextBlock Text="Advanced query · for X paste profile URL or @handle" Foreground="{DynamicResource MutedTextBrush}" FontSize="10" Margin="0,6,0,0"/>
-              <TextBox x:Name="GallerySearchBox" PlaceholderText="Booru: rating:safe · X: https://x.com/username/media" MinHeight="34"/>
-              <TextBlock Text="Use ~tag for OR groups, rating:safe, order:score, id:123. Exclusions can be added above."
+              <TextBlock Text="{x:Static r:Strings.Main_AdvancedQueryForXPasteProfile}" Foreground="{DynamicResource MutedTextBrush}" FontSize="10" Margin="0,6,0,0"/>
+              <TextBox x:Name="GallerySearchBox" PlaceholderText="{x:Static r:Strings.Main_BooruRatingSafeXHttpsX}" MinHeight="34"/>
+              <TextBlock Text="{x:Static r:Strings.Main_UseTagForOrGroupsRating}"
                          Foreground="{DynamicResource SubtleTextBrush}" FontSize="9" TextWrapping="Wrap"/>
             </StackPanel>
             <Grid Grid.Row="6" ColumnDefinitions="*,Auto" ColumnSpacing="6">
-              <Button x:Name="GallerySearchButton" Classes="accent" Content="Search" HorizontalAlignment="Stretch" MinHeight="38"/>
-              <Button Grid.Column="1" x:Name="GalleryResetFiltersButton" Content="Reset" MinWidth="76" MinHeight="38"
-                      ToolTip.Tip="Clear include/exclude tags and advanced query. Restore all posts already loaded; stored image tags are not changed."/>
+              <Button x:Name="GallerySearchButton" Classes="accent" Content="{x:Static r:Strings.Main_Search}" HorizontalAlignment="Stretch" MinHeight="38"/>
+              <Button Grid.Column="1" x:Name="GalleryResetFiltersButton" Content="{x:Static r:Strings.Main_Reset}" MinWidth="76" MinHeight="38"
+                      ToolTip.Tip="{x:Static r:Strings.Main_ClearIncludeExcludeTagsAndAdvanced}"/>
             </Grid>
             <StackPanel Grid.Row="8" Spacing="7" Margin="2,10,2,2">
-              <TextBlock x:Name="GalleryMetadataLabel" Text="Results: 0 posts" Foreground="{DynamicResource SecondaryTextBrush}"
+              <TextBlock x:Name="GalleryMetadataLabel" Text="{x:Static r:Strings.Main_Results0Posts}" Foreground="{DynamicResource SecondaryTextBrush}"
                          FontSize="11" TextWrapping="Wrap" MaxHeight="48"/>
               <Border Background="{DynamicResource AppBackgroundBrush}" CornerRadius="5" Padding="7" MaxHeight="118">
                 <ScrollViewer VerticalScrollBarVisibility="Auto">
@@ -230,18 +230,18 @@
                 </ScrollViewer>
               </Border>
               <StackPanel Orientation="Horizontal" Spacing="8">
-                <TextBlock Text="Batch size" Foreground="{DynamicResource MutedTextBrush}" VerticalAlignment="Center" FontSize="10"/>
+                <TextBlock Text="{x:Static r:Strings.Main_BatchSize}" Foreground="{DynamicResource MutedTextBrush}" VerticalAlignment="Center" FontSize="10"/>
                 <Slider x:Name="GalleryPageSizeSlider" Minimum="12" Maximum="200" Value="50" Width="120"/>
               </StackPanel>
-              <CheckBox x:Name="GalleryLargeResultThumbnailsCheckBox" Content="Allow thumbnails for very large results" FontSize="10" ToolTip.Tip="Overrides the safety cutoff for galleries larger than 10,000 posts."/>
-              <CheckBox x:Name="GalleryBackgroundThumbnailsCheckBox" Content="Load thumbnails in the background" IsChecked="True" FontSize="10" ToolTip.Tip="When disabled, only thumbnails in or near the visible area are fetched."/>
+              <CheckBox x:Name="GalleryLargeResultThumbnailsCheckBox" Content="{x:Static r:Strings.Main_AllowThumbnailsForVeryLargeResults}" FontSize="10" ToolTip.Tip="{x:Static r:Strings.Main_OverridesTheSafetyCutoffForGalleries}"/>
+              <CheckBox x:Name="GalleryBackgroundThumbnailsCheckBox" Content="{x:Static r:Strings.Main_LoadThumbnailsInTheBackground}" IsChecked="True" FontSize="10" ToolTip.Tip="{x:Static r:Strings.Main_WhenDisabledOnlyThumbnailsInOr}"/>
               <StackPanel Orientation="Horizontal" Spacing="8">
-                <TextBlock Text="Thumbnail workers" Foreground="{DynamicResource MutedTextBrush}" VerticalAlignment="Center" FontSize="10"/>
+                <TextBlock Text="{x:Static r:Strings.Main_ThumbnailWorkers}" Foreground="{DynamicResource MutedTextBrush}" VerticalAlignment="Center" FontSize="10"/>
                 <Slider x:Name="GalleryThumbnailConcurrencySlider" Minimum="1" Maximum="8" Value="4" Width="105" TickFrequency="1" IsSnapToTickEnabled="True"/>
-                <TextBlock x:Name="GalleryThumbnailConcurrencyLabel" Text="4 workers" Foreground="{DynamicResource SecondaryTextBrush}" VerticalAlignment="Center" FontSize="10"/>
+                <TextBlock x:Name="GalleryThumbnailConcurrencyLabel" Text="{x:Static r:Strings.Main_4Workers}" Foreground="{DynamicResource SecondaryTextBrush}" VerticalAlignment="Center" FontSize="10"/>
               </StackPanel>
-              <TextBlock x:Name="GalleryThumbnailStatsLabel" Text="Posts found: 0 · Thumbnails downloaded: 0 · Remaining: 0 · Errors: 0" Foreground="{DynamicResource SecondaryTextBrush}" FontSize="10" TextWrapping="Wrap"/>
-              <TextBlock x:Name="GalleryPageLabel" Text="Page 1" Foreground="{DynamicResource SecondaryTextBrush}" FontSize="11"/>
+              <TextBlock x:Name="GalleryThumbnailStatsLabel" Text="{x:Static r:Strings.Main_PostsFound0ThumbnailsDownloaded0}" Foreground="{DynamicResource SecondaryTextBrush}" FontSize="10" TextWrapping="Wrap"/>
+              <TextBlock x:Name="GalleryPageLabel" Text="{x:Static r:Strings.Main_Page1}" Foreground="{DynamicResource SecondaryTextBrush}" FontSize="11"/>
             </StackPanel>
           </Grid>
 		</Border>
@@ -249,7 +249,7 @@
 		<!-- Center: search results -->
 		<Border Grid.Row="1" Grid.Column="2" Background="{DynamicResource SurfaceBrush}" Padding="10" Margin="0,10,0,10" CornerRadius="6">
 		  <Grid RowDefinitions="Auto,*">
-			<TextBlock Text="SEARCH RESULTS" FontWeight="Bold" Foreground="{DynamicResource MutedTextBrush}" Margin="4,4,4,10"/>
+			<TextBlock Text="{x:Static r:Strings.Main_SearchResults}" FontWeight="Bold" Foreground="{DynamicResource MutedTextBrush}" Margin="4,4,4,10"/>
 			<ListBox Grid.Row="1" x:Name="GalleryResultsList" SelectionMode="Multiple" Background="Transparent" BorderThickness="0" FontSize="11"
                      ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.VerticalScrollBarVisibility="Auto">
               <ListBox.ItemsPanel>
@@ -282,7 +282,7 @@
                       <CheckBox HorizontalAlignment="Right" VerticalAlignment="Top" Margin="5"
                                 Width="22" Height="22" Padding="2"
                                 Background="{DynamicResource CheckboxOverlayBrush}" IsChecked="{Binding IsSelected, Mode=TwoWay}"
-                                ToolTip.Tip="Select post"/>
+                                ToolTip.Tip="{x:Static r:Strings.Main_SelectPost}"/>
                       <TextBlock Grid.Row="1" Text="{Binding DisplayTitle}" Foreground="{DynamicResource PrimaryTextBrush}"
                                  FontSize="10" TextTrimming="CharacterEllipsis" Margin="2,5,2,2"/>
                       <TextBlock Grid.Row="2" Text="{Binding TagText}" Foreground="{DynamicResource MutedTextBrush}"
@@ -307,22 +307,22 @@
                 <Image x:Name="GalleryPreviewImage" Stretch="Uniform"/>
               </Grid>
 			</Border>
-			<TextBlock Grid.Row="1" x:Name="GallerySelectedPostLabel" Text="Select an image to preview"
+			<TextBlock Grid.Row="1" x:Name="GallerySelectedPostLabel" Text="{x:Static r:Strings.Main_SelectAnImageToPreview}"
 					   Foreground="{DynamicResource PrimaryTextBrush}" FontSize="11" TextWrapping="Wrap" Margin="2,8,2,0"/>
-            <TextBlock Grid.Row="2" x:Name="GalleryPreviewDetailsLabel" Text="Resolution · format · file size · source"
+            <TextBlock Grid.Row="2" x:Name="GalleryPreviewDetailsLabel" Text="{x:Static r:Strings.Main_ResolutionFormatFileSizeSource}"
                        Foreground="{DynamicResource SecondaryTextBrush}" FontSize="10" TextWrapping="Wrap" Margin="2,4,2,0"/>
             <ScrollViewer Grid.Row="3" MaxHeight="84" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Margin="0,4,0,0">
               <WrapPanel x:Name="GalleryPreviewTagsPanel" Orientation="Horizontal"/>
             </ScrollViewer>
             <StackPanel Grid.Row="4" Spacing="3" Margin="2,4,2,0">
-              <TextBlock Text="LOCAL TAGS · MANAGE" FontSize="9" FontWeight="Bold" Foreground="{DynamicResource MutedTextBrush}"/>
+              <TextBlock Text="{x:Static r:Strings.Main_LocalTagsManage}" FontSize="9" FontWeight="Bold" Foreground="{DynamicResource MutedTextBrush}"/>
               <ScrollViewer MaxHeight="58" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                 <WrapPanel x:Name="GalleryLocalTagsPanel" Orientation="Horizontal"/>
               </ScrollViewer>
             </StackPanel>
             <Grid Grid.Row="5" ColumnDefinitions="*,Auto" ColumnSpacing="5" Margin="0,4,0,0">
-              <TextBox x:Name="GalleryLocalTagInput" PlaceholderText="Add local tag or namespace:tag" MinHeight="30"/>
-              <Button Grid.Column="1" x:Name="GalleryAddLocalTagButton" Content="Add" MinWidth="52"/>
+              <TextBox x:Name="GalleryLocalTagInput" PlaceholderText="{x:Static r:Strings.Main_AddLocalTagOrNamespaceTag}" MinHeight="30"/>
+              <Button Grid.Column="1" x:Name="GalleryAddLocalTagButton" Content="{x:Static r:Strings.Main_Add}" MinWidth="52"/>
             </Grid>
             <ListBox Grid.Row="6" x:Name="GalleryLocalTagSuggestions" MaxHeight="76"
                      Background="{DynamicResource AppBackgroundBrush}" BorderThickness="1"
@@ -332,38 +332,38 @@
                        FontSize="10" TextWrapping="Wrap" Margin="2,4,2,0"/>
 			<Grid Grid.Row="8" ColumnDefinitions="*,*,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto" ColumnSpacing="8" RowSpacing="4" Margin="0,10,0,0">
               <StackPanel Spacing="3">
-                <TextBlock Text="Start page" FontSize="10" Foreground="{DynamicResource MutedTextBrush}"/>
+                <TextBlock Text="{x:Static r:Strings.Main_StartPage}" FontSize="10" Foreground="{DynamicResource MutedTextBrush}"/>
                 <TextBox x:Name="GalleryDownloadStartPageInput" Text="1" MinHeight="32"/>
               </StackPanel>
               <StackPanel Grid.Column="1" Spacing="3">
-                <TextBlock Text="Max images total (0 = unlimited)" FontSize="10" Foreground="{DynamicResource MutedTextBrush}"/>
+                <TextBlock Text="{x:Static r:Strings.Main_MaxImagesTotal0Unlimited}" FontSize="10" Foreground="{DynamicResource MutedTextBrush}"/>
                 <TextBox x:Name="GalleryDownloadImageLimitInput" Text="0" MinHeight="32"/>
               </StackPanel>
               <StackPanel Grid.Column="2" Spacing="3">
-                <TextBlock Text="Max pages/source (0 = auto)" FontSize="10" Foreground="{DynamicResource MutedTextBrush}"/>
+                <TextBlock Text="{x:Static r:Strings.Main_MaxPagesSource0Auto}" FontSize="10" Foreground="{DynamicResource MutedTextBrush}"/>
                 <TextBox x:Name="GalleryDownloadPageLimitInput" Text="0" MinHeight="32"/>
               </StackPanel>
-              <Button Grid.Row="1" Grid.ColumnSpan="3" x:Name="GalleryDownloadCurrentButton" Content="Download selected" MinHeight="36" Margin="0,4,0,0"/>
-              <Button Grid.Row="2" Grid.ColumnSpan="3" x:Name="GalleryDownloadAllButton" Content="Build download list" MinHeight="36"/>
-              <Button Grid.Row="3" Grid.ColumnSpan="3" x:Name="GalleryDownloadAllPagesButton" Content="Download all" MinHeight="36"
-                      ToolTip.Tip="Downloads page after page with several parallel selectors (lanes), retries, pause/resume and a progress bar per lane."/>
-              <Button Grid.Row="4" Grid.ColumnSpan="3" x:Name="GalleryDownloadAllStopButton" Content="Stop and clear session" MinHeight="32" IsEnabled="False"/>
+              <Button Grid.Row="1" Grid.ColumnSpan="3" x:Name="GalleryDownloadCurrentButton" Content="{x:Static r:Strings.Main_DownloadSelected}" MinHeight="36" Margin="0,4,0,0"/>
+              <Button Grid.Row="2" Grid.ColumnSpan="3" x:Name="GalleryDownloadAllButton" Content="{x:Static r:Strings.Main_BuildDownloadList}" MinHeight="36"/>
+              <Button Grid.Row="3" Grid.ColumnSpan="3" x:Name="GalleryDownloadAllPagesButton" Content="{x:Static r:Strings.Main_DownloadAll}" MinHeight="36"
+                      ToolTip.Tip="{x:Static r:Strings.Main_DownloadsPageAfterPageWithSeveral}"/>
+              <Button Grid.Row="4" Grid.ColumnSpan="3" x:Name="GalleryDownloadAllStopButton" Content="{x:Static r:Strings.Main_StopAndClearSession}" MinHeight="32" IsEnabled="False"/>
               <StackPanel Grid.Row="5" Grid.ColumnSpan="3" Spacing="2" Margin="0,4,0,0">
-                <TextBlock x:Name="GalleryDownloadLanesLabel" Text="Parallel downloads: 3" FontSize="10" Foreground="{DynamicResource MutedTextBrush}"/>
+                <TextBlock x:Name="GalleryDownloadLanesLabel" Text="{x:Static r:Strings.Main_ParallelDownloads3}" FontSize="10" Foreground="{DynamicResource MutedTextBrush}"/>
                 <Slider x:Name="GalleryDownloadLanesSlider" Minimum="1" Maximum="4" Value="3" TickFrequency="1" IsSnapToTickEnabled="True"/>
                 <ComboBox x:Name="GallerySequentialFormatComboBox" SelectedIndex="0" MinHeight="30">
-                  <ComboBoxItem Content="Original"/>
+                  <ComboBoxItem Tag="Original" Content="{x:Static r:Strings.Main_Original}"/>
                   <ComboBoxItem Content="PNG"/>
                   <ComboBoxItem Content="JPEG"/>
                   <ComboBoxItem Content="WebP"/>
                 </ComboBox>
                 <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
-                   <Button Grid.Column="0" x:Name="GallerySequentialButton" Content="Sequential loading from gallery" MinHeight="34"/>
-                   <Button Grid.Column="1" x:Name="GallerySequentialStopButton" Content="Stop sequential" MinHeight="34" IsEnabled="False"/>
+                   <Button Grid.Column="0" x:Name="GallerySequentialButton" Content="{x:Static r:Strings.Main_SequentialLoadingFromGallery}" MinHeight="34"/>
+                   <Button Grid.Column="1" x:Name="GallerySequentialStopButton" Content="{x:Static r:Strings.Main_StopSequential}" MinHeight="34" IsEnabled="False"/>
                  </Grid>
               </StackPanel>
             </Grid>
-            <TextBlock Grid.Row="9" x:Name="GalleryDownloadAllProgressLabel" Text="Download all is idle" Foreground="{DynamicResource SecondaryTextBrush}" FontSize="10" Margin="0,8,0,3" TextWrapping="Wrap"/>
+            <TextBlock Grid.Row="9" x:Name="GalleryDownloadAllProgressLabel" Text="{x:Static r:Strings.Main_DownloadAllIsIdle}" Foreground="{DynamicResource SecondaryTextBrush}" FontSize="10" Margin="0,8,0,3" TextWrapping="Wrap"/>
             <ProgressBar Grid.Row="10" x:Name="GalleryDownloadAllProgressBar" Minimum="0" Maximum="100" Value="0" Height="8"/>
             <ItemsControl Grid.Row="11" x:Name="GalleryDownloadLanesList" Margin="0,8,0,0">
               <ItemsControl.ItemTemplate>
@@ -376,88 +376,88 @@
                 </DataTemplate>
               </ItemsControl.ItemTemplate>
             </ItemsControl>
-			<TextBlock Grid.Row="12" x:Name="GalleryInlineQueueSummaryLabel" Text="0 pending · 0 completed" Foreground="{DynamicResource SecondaryTextBrush}" FontSize="10" Margin="0,8,0,8"/>
-			<TextBlock Grid.Row="13" Text="Manage downloads in the Downloads tab" Foreground="{DynamicResource SubtleTextBrush}" FontSize="10" TextWrapping="Wrap"/>
+			<TextBlock Grid.Row="12" x:Name="GalleryInlineQueueSummaryLabel" Text="{x:Static r:Strings.Main_0Pending0Completed}" Foreground="{DynamicResource SecondaryTextBrush}" FontSize="10" Margin="0,8,0,8"/>
+			<TextBlock Grid.Row="13" Text="{x:Static r:Strings.Main_ManageDownloadsInTheDownloadsTab}" Foreground="{DynamicResource SubtleTextBrush}" FontSize="10" TextWrapping="Wrap"/>
 		  </Grid>
 		</Border>
 
 		<!-- Bottom status -->
 		<Border Grid.Row="2" Grid.ColumnSpan="5" Background="{DynamicResource ElevatedSurfaceBrush}" Padding="10">
-		  <TextBlock x:Name="GalleryFooterLabel" Text="Gallery Browser · Danbooru / Gelbooru / e621 / yande.re / Rule34 / E-Hentai · provider-based architecture" Foreground="{DynamicResource SubtleTextBrush}" FontSize="10"/>
+		  <TextBlock x:Name="GalleryFooterLabel" Text="{x:Static r:Strings.Main_GalleryBrowserDanbooruGelbooruE621Yande}" Foreground="{DynamicResource SubtleTextBrush}" FontSize="10"/>
 		</Border>
 	  </Grid>
 	</TabItem>
 
 	<!-- TAB 3: Download manager -->
-	<TabItem Header="Downloads">
+	<TabItem Header="{x:Static r:Strings.Main_Downloads}">
 	  <Grid RowDefinitions="Auto,Auto,Auto,Auto,*,Auto" Margin="18">
 		<Grid ColumnDefinitions="*,Auto">
-		  <StackPanel Spacing="4"><TextBlock Text="DOWNLOAD MANAGER" FontSize="18" FontWeight="Bold"/><TextBlock Text="Persistent queue · per-file progress · live throughput" Foreground="{DynamicResource MutedTextBrush}" FontSize="11"/></StackPanel>
-		  <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center"><TextBlock Text="UI" Foreground="{DynamicResource MutedTextBrush}" VerticalAlignment="Center" FontSize="10"/><Slider x:Name="UiScaleDownloadsSlider" Minimum="0.8" Maximum="1.2" Value="1" Width="90"/></StackPanel>
+		  <StackPanel Spacing="4"><TextBlock Text="{x:Static r:Strings.Main_DownloadManager}" FontSize="18" FontWeight="Bold"/><TextBlock Text="{x:Static r:Strings.Main_PersistentQueuePerFileProgressLive}" Foreground="{DynamicResource MutedTextBrush}" FontSize="11"/></StackPanel>
+		  <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center"><TextBlock Text="{x:Static r:Strings.Main_Ui}" Foreground="{DynamicResource MutedTextBrush}" VerticalAlignment="Center" FontSize="10"/><Slider x:Name="UiScaleDownloadsSlider" Minimum="0.8" Maximum="1.2" Value="1" Width="90"/></StackPanel>
 		</Grid>
 		<Grid Grid.Row="1" ColumnDefinitions="*,Auto,Auto,Auto,Auto,Auto,Auto" Margin="0,16,0,12">
-		  <TextBlock x:Name="GalleryQueueSummaryLabel" Text="0 pending · 0 completed · 0 failed" VerticalAlignment="Center" Foreground="{DynamicResource SecondaryTextBrush}"/>
-		  <Button Grid.Column="1" x:Name="GalleryQueuePauseButton" Content="Pause" MinWidth="84" MinHeight="36" Margin="4,0"/>
-		  <Button Grid.Column="2" x:Name="GalleryQueueResumeButton" Content="Start downloads" MinWidth="84" MinHeight="36" Margin="4,0"/>
-		  <Button Grid.Column="3" x:Name="GalleryQueueRetryButton" Content="Retry failed" MinWidth="104" MinHeight="36" Margin="4,0"/>
-		  <Button Grid.Column="4" x:Name="GalleryQueueRemoveSelectedButton" Content="Remove selected" MinWidth="120" MinHeight="36" Margin="4,0"/>
-		  <Button Grid.Column="5" x:Name="GalleryQueueClearCompletedButton" Content="Clear completed" MinWidth="120" MinHeight="36" Margin="4,0"/>
-		  <Button Grid.Column="6" x:Name="GalleryQueueClearAllButton" Content="Clear queue" MinWidth="104" MinHeight="36" Margin="4,0"/>
+		  <TextBlock x:Name="GalleryQueueSummaryLabel" Text="{x:Static r:Strings.Main_0Pending0Completed0Failed}" VerticalAlignment="Center" Foreground="{DynamicResource SecondaryTextBrush}"/>
+		  <Button Grid.Column="1" x:Name="GalleryQueuePauseButton" Content="{x:Static r:Strings.Main_Pause}" MinWidth="84" MinHeight="36" Margin="4,0"/>
+		  <Button Grid.Column="2" x:Name="GalleryQueueResumeButton" Content="{x:Static r:Strings.Main_StartDownloads}" MinWidth="84" MinHeight="36" Margin="4,0"/>
+		  <Button Grid.Column="3" x:Name="GalleryQueueRetryButton" Content="{x:Static r:Strings.Main_RetryFailed}" MinWidth="104" MinHeight="36" Margin="4,0"/>
+		  <Button Grid.Column="4" x:Name="GalleryQueueRemoveSelectedButton" Content="{x:Static r:Strings.Main_RemoveSelected}" MinWidth="120" MinHeight="36" Margin="4,0"/>
+		  <Button Grid.Column="5" x:Name="GalleryQueueClearCompletedButton" Content="{x:Static r:Strings.Main_ClearCompleted}" MinWidth="120" MinHeight="36" Margin="4,0"/>
+		  <Button Grid.Column="6" x:Name="GalleryQueueClearAllButton" Content="{x:Static r:Strings.Main_ClearQueue}" MinWidth="104" MinHeight="36" Margin="4,0"/>
 		</Grid>
 		<StackPanel Grid.Row="2" Orientation="Horizontal" Spacing="8" Margin="0,0,0,10">
-		  <TextBlock Text="Queue order" VerticalAlignment="Center" Foreground="{DynamicResource MutedTextBrush}" FontSize="11"/>
+		  <TextBlock Text="{x:Static r:Strings.Main_QueueOrder}" VerticalAlignment="Center" Foreground="{DynamicResource MutedTextBrush}" FontSize="11"/>
 		  <ComboBox x:Name="GalleryQueueOrderComboBox" SelectedIndex="0" MinWidth="190" MinHeight="32">
-		    <ComboBoxItem Content="Oldest first"/>
-		    <ComboBoxItem Content="Newest first · from end"/>
-		    <ComboBoxItem Content="Post ID · ascending"/>
-		    <ComboBoxItem Content="Post ID · descending"/>
+		    <ComboBoxItem Content="{x:Static r:Strings.Main_OldestFirst}"/>
+		    <ComboBoxItem Content="{x:Static r:Strings.Main_NewestFirstFromEnd}"/>
+		    <ComboBoxItem Content="{x:Static r:Strings.Main_PostIdAscending}"/>
+		    <ComboBoxItem Content="{x:Static r:Strings.Main_PostIdDescending}"/>
 		  </ComboBox>
 		</StackPanel>
 		<Border Grid.Row="3" Background="{DynamicResource ElevatedSurfaceBrush}" CornerRadius="6" Padding="14" Margin="0,0,0,12">
 		  <Grid RowDefinitions="Auto,Auto,Auto" ColumnDefinitions="*,Auto">
-			<TextBlock x:Name="GalleryQueueCurrentLabel" Text="Waiting for downloads" FontWeight="SemiBold"/>
+			<TextBlock x:Name="GalleryQueueCurrentLabel" Text="{x:Static r:Strings.Main_WaitingForDownloads}" FontWeight="SemiBold"/>
 			<TextBlock x:Name="GalleryQueueSpeedLabel" Grid.Column="1" Text="0 B/s" Foreground="{DynamicResource SecondaryTextBrush}"/>
 			<ProgressBar x:Name="GalleryQueueProgressBar" Grid.Row="1" Grid.ColumnSpan="2" Minimum="0" Maximum="100" Value="0" Height="10" Margin="0,12,0,8"/>
-			<TextBlock x:Name="GalleryQueueProgressDetailLabel" Grid.Row="2" Text="No active file" Foreground="{DynamicResource MutedTextBrush}" FontSize="10"/>
+			<TextBlock x:Name="GalleryQueueProgressDetailLabel" Grid.Row="2" Text="{x:Static r:Strings.Main_NoActiveFile}" Foreground="{DynamicResource MutedTextBrush}" FontSize="10"/>
 		  </Grid>
 		</Border>
 		<ListBox Grid.Row="4" x:Name="GalleryQueueList" SelectionMode="Multiple" Background="{DynamicResource SurfaceBrush}" BorderThickness="0" FontSize="11"><ListBox.ItemTemplate><DataTemplate DataType="gallery:GalleryDownloadQueueItem"><TextBlock Text="{Binding DisplayLabel}" TextTrimming="CharacterEllipsis" Margin="8,5"/></DataTemplate></ListBox.ItemTemplate></ListBox>
-		<TextBlock Grid.Row="5" x:Name="GalleryQueueFooterLabel" Text="Queue is saved automatically and restored when the application starts." Foreground="{DynamicResource SubtleTextBrush}" FontSize="10" Margin="0,10,0,0"/>
+		<TextBlock Grid.Row="5" x:Name="GalleryQueueFooterLabel" Text="{x:Static r:Strings.Main_QueueIsSavedAutomaticallyAndRestored}" Foreground="{DynamicResource SubtleTextBrush}" FontSize="10" Margin="0,10,0,0"/>
 	  </Grid>
 	</TabItem>
-    <TabItem Header="X Browser">
+    <TabItem Header="{x:Static r:Strings.Main_XBrowser}">
       <Grid RowDefinitions="Auto,Auto,*">
         <Border Background="{DynamicResource ElevatedSurfaceBrush}" Padding="12">
           <Grid ColumnDefinitions="*,Auto,Auto,Auto" RowDefinitions="Auto,Auto">
             <TextBox x:Name="XBrowserAddressBox" Text="https://x.com/home" MinHeight="34"
                      PlaceholderText="https://x.com/home"/>
-            <Button Grid.Column="1" x:Name="XBrowserOpenButton" Content="Open page" Margin="8,0,0,0" MinWidth="100"/>
-            <Button Grid.Column="2" x:Name="XBrowserCaptureButton" Content="Capture visible posts" Margin="8,0,0,0" MinWidth="160"/>
-            <Button Grid.Column="3" x:Name="XBrowserDestinationButton" Content="Choose download folder" Margin="8,0,0,0" MinWidth="190"/>
+            <Button Grid.Column="1" x:Name="XBrowserOpenButton" Content="{x:Static r:Strings.Main_OpenPage}" Margin="8,0,0,0" MinWidth="100"/>
+            <Button Grid.Column="2" x:Name="XBrowserCaptureButton" Content="{x:Static r:Strings.Main_CaptureVisiblePosts}" Margin="8,0,0,0" MinWidth="160"/>
+            <Button Grid.Column="3" x:Name="XBrowserDestinationButton" Content="{x:Static r:Strings.Main_ChooseDownloadFolder}" Margin="8,0,0,0" MinWidth="190"/>
             <TextBlock Grid.Row="1" Grid.ColumnSpan="4" x:Name="XBrowserStatusLabel"
-                       Text="Sign in to X. Choose a download folder, then start sequential collection."
+                       Text="{x:Static r:Strings.Main_SignInToXChooseA}"
                        Foreground="{DynamicResource SecondaryTextBrush}" FontSize="10" Margin="2,7,0,0" TextWrapping="Wrap"/>
           </Grid>
         </Border>
         <Border Grid.Row="1" Background="{DynamicResource ElevatedSurfaceBrush}" Padding="10">
           <StackPanel Spacing="7">
             <StackPanel Orientation="Horizontal" Spacing="12">
-              <Button x:Name="XBrowserStartButton" Content="Start automatic collection" MinWidth="190"/>
-              <Button x:Name="XBrowserStopButton" Content="Stop" MinWidth="80" IsEnabled="False"/>
-              <CheckBox x:Name="XIncludeQuotedCheckBox" Content="Include quoted posts" IsChecked="False" VerticalAlignment="Center"/>
-              <TextBlock Text="Scroll interval" VerticalAlignment="Center" Foreground="{DynamicResource SecondaryTextBrush}"/>
+              <Button x:Name="XBrowserStartButton" Content="{x:Static r:Strings.Main_StartAutomaticCollection}" MinWidth="190"/>
+              <Button x:Name="XBrowserStopButton" Content="{x:Static r:Strings.Main_Stop}" MinWidth="80" IsEnabled="False"/>
+              <CheckBox x:Name="XIncludeQuotedCheckBox" Content="{x:Static r:Strings.Main_IncludeQuotedPosts}" IsChecked="False" VerticalAlignment="Center"/>
+              <TextBlock Text="{x:Static r:Strings.Main_ScrollInterval}" VerticalAlignment="Center" Foreground="{DynamicResource SecondaryTextBrush}"/>
               <Slider x:Name="XScrollSpeedSlider" Minimum="0.0" Maximum="5" Value="1.5" Width="130"/>
-              <TextBlock x:Name="XScrollSpeedLabel" Text="1.5 s" VerticalAlignment="Center" Foreground="{DynamicResource SecondaryTextBrush}"/>
-              <TextBlock Text="Batch: 10 posts" VerticalAlignment="Center" Foreground="{DynamicResource SecondaryTextBrush}"/>
+              <TextBlock x:Name="XScrollSpeedLabel" Text="{x:Static r:Strings.Main_15S}" VerticalAlignment="Center" Foreground="{DynamicResource SecondaryTextBrush}"/>
+              <TextBlock Text="{x:Static r:Strings.Main_Batch10Posts}" VerticalAlignment="Center" Foreground="{DynamicResource SecondaryTextBrush}"/>
             </StackPanel>
-            <TextBlock x:Name="XBrowserDestinationLabel" Text="No download folder selected" Foreground="{DynamicResource SecondaryTextBrush}" FontSize="10" TextTrimming="CharacterEllipsis"/>
-            <TextBlock x:Name="XCaptureStatsLabel" Text="Posts: 0 · Images found: 0 · Queued: 0" Foreground="{DynamicResource SecondaryTextBrush}" FontSize="10"/>
+            <TextBlock x:Name="XBrowserDestinationLabel" Text="{x:Static r:Strings.Main_NoDownloadFolderSelected}" Foreground="{DynamicResource SecondaryTextBrush}" FontSize="10" TextTrimming="CharacterEllipsis"/>
+            <TextBlock x:Name="XCaptureStatsLabel" Text="{x:Static r:Strings.Main_Posts0ImagesFound0Queued}" Foreground="{DynamicResource SecondaryTextBrush}" FontSize="10"/>
           </StackPanel>
         </Border>
         <NativeWebView Grid.Row="2" x:Name="XBrowserWebView"/>
       </Grid>
     </TabItem>
-    <TabItem Header="Compressor">
+    <TabItem Header="{x:Static r:Strings.Main_Compressor}">
       <compression:CompressorView />
     </TabItem>
   </TabControl>

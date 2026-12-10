@@ -2,6 +2,7 @@ using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
 using Avalonia.Platform;
+using PictureMobver.App.Resources;
 
 namespace PictureMobver.App.UI;
 
@@ -32,15 +33,15 @@ public sealed partial class App : Avalonia.Application
             _trayIcon = new TrayIcon
             {
                 Icon = new WindowIcon(_trayIconStream),
-                ToolTipText = "PictureMobver · background downloads",
+                ToolTipText = Strings.Tray_Tooltip,
                 IsVisible = true
             };
             _trayIcon.Clicked += (_, _) => RestoreWindow(window);
 
             var menu = new NativeMenu();
-            var openItem = new NativeMenuItem("Open PictureMobver");
+            var openItem = new NativeMenuItem(Strings.Tray_Open);
             openItem.Click += (_, _) => RestoreWindow(window);
-            var exitItem = new NativeMenuItem("Exit");
+            var exitItem = new NativeMenuItem(Strings.Tray_Exit);
             exitItem.Click += (_, _) =>
             {
                 window.CloseApplication();

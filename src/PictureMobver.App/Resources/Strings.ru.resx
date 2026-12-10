@@ -1,0 +1,126 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+<resheader name="resmimetype"><value>text/microsoft-resx</value></resheader>
+<resheader name="version"><value>2.0</value></resheader>
+<resheader name="reader"><value>System.Resources.ResXResourceReader, System.Windows.Forms</value></resheader>
+<resheader name="writer"><value>System.Resources.ResXResourceWriter, System.Windows.Forms</value></resheader>
+<data name="Main_LocalBrowser" xml:space="preserve"><value>Локальный браузер</value></data>
+<data name="Main_PicturemobverLocalBrowser" xml:space="preserve"><value>PICTUREMOBVER · ЛОКАЛЬНЫЙ БРАУЗЕР</value></data>
+<data name="Main_SelectSourceFolder" xml:space="preserve"><value>Выбрать исходную папку</value></data>
+<data name="Main_OpenSource" xml:space="preserve"><value>Открыть источник</value></data>
+<data name="Main_Rescan" xml:space="preserve"><value>Сканировать снова</value></data>
+<data name="Main_RetouchSelected" xml:space="preserve"><value>Ретушировать выбранное</value></data>
+<data name="Main_RetouchTheImageSelectedInThe" xml:space="preserve"><value>Ретушь изображения, выбранного в локальной библиотеке</value></data>
+<data name="Main_FindDuplicates" xml:space="preserve"><value>Найти дубликаты</value></data>
+<data name="Main_ManuallyScanPermanentOrOneTime" xml:space="preserve"><value>Ручной поиск дубликатов в постоянных или разовых папках</value></data>
+<data name="Main_Settings" xml:space="preserve"><value>Настройки</value></data>
+<data name="Main_Ui" xml:space="preserve"><value>Интерфейс</value></data>
+<data name="Main_ImageLibrary" xml:space="preserve"><value>БИБЛИОТЕКА ИЗОБРАЖЕНИЙ</value></data>
+<data name="Main_NameTagBlueHairLocalFavorite" xml:space="preserve"><value>Имя, tag:blue_hair, local:favorite, ext:jpg…</value></data>
+<data name="Main_SearchFilenamesAndSavedTagsExamples" xml:space="preserve"><value>Поиск по именам файлов и сохранённым тегам. Примеры: hero, name:hero, tag:blue_hair, local:favorite, source:danbooru, ext:png, re:^hero_, -tag:PlaceholderText</value></data>
+<data name="Main_SearchNameExtensionRegex" xml:space="preserve"><value>Поиск: имя · расширение · regex</value></data>
+<data name="Main_IncludeTagsAllRequired" xml:space="preserve"><value>ВКЛЮЧИТЬ ТЕГИ · НУЖНЫ ВСЕ</value></data>
+<data name="Main_AddPositiveTag" xml:space="preserve"><value>Добавить включающий тег</value></data>
+<data name="Main_ExcludeTagsAnyMatchRemovesFile" xml:space="preserve"><value>ИСКЛЮЧИТЬ ТЕГИ · ЛЮБОЙ УБИРАЕТ ФАЙЛ</value></data>
+<data name="Main_AddNegativeTag" xml:space="preserve"><value>Добавить исключающий тег</value></data>
+<data name="Main_ReviewDuplicateGroup" xml:space="preserve"><value>Просмотреть группу дубликатов</value></data>
+<data name="Main_0Images" xml:space="preserve"><value>Изображений: 0</value></data>
+<data name="Main_ListSize" xml:space="preserve"><value>Размер списка</value></data>
+<data name="Main_Previous" xml:space="preserve"><value>← Назад</value></data>
+<data name="Main_Skip" xml:space="preserve"><value>Пропустить →</value></data>
+<data name="Main_Undo" xml:space="preserve"><value>↶ Отменить</value></data>
+<data name="Main_Retouch" xml:space="preserve"><value>Ретушь</value></data>
+<data name="Main_OpenTheSelectedImageInThe" xml:space="preserve"><value>Открыть выбранное изображение в редакторе маски</value></data>
+<data name="Main_SourceTagsImported" xml:space="preserve"><value>ТЕГИ ИСТОЧНИКА · ИМПОРТ</value></data>
+<data name="Main_LocalTagsManage" xml:space="preserve"><value>ЛОКАЛЬНЫЕ ТЕГИ · УПРАВЛЕНИЕ</value></data>
+<data name="Main_AddLocalTagOrNamespaceTag" xml:space="preserve"><value>Локальный тег или namespace:tag</value></data>
+<data name="Main_Add" xml:space="preserve"><value>Добавить</value></data>
+<data name="Main_SortTo" xml:space="preserve"><value>СОРТИРОВАТЬ В</value></data>
+<data name="Main_AddDestination" xml:space="preserve"><value>+ Добавить папку</value></data>
+<data name="Main_FileOperation" xml:space="preserve"><value>ОПЕРАЦИЯ С ФАЙЛОМ</value></data>
+<data name="Main_MoveFile" xml:space="preserve"><value>Переместить файл</value></data>
+<data name="Main_CopyFile" xml:space="preserve"><value>Копировать файл</value></data>
+<data name="Main_Ready" xml:space="preserve"><value>Готово</value></data>
+<data name="Main_GalleryBrowser" xml:space="preserve"><value>Браузер галерей</value></data>
+<data name="Main_PicturemobverGalleryBrowser" xml:space="preserve"><value>PICTUREMOBVER · БРАУЗЕР ГАЛЕРЕЙ</value></data>
+<data name="Main_SourcesSelectOneOrMore" xml:space="preserve"><value>ИСТОЧНИКИ · ОДИН ИЛИ НЕСКОЛЬКО</value></data>
+<data name="Main_SetDestination" xml:space="preserve"><value>Папка назначения</value></data>
+<data name="Main_PauseLoading" xml:space="preserve"><value>Приостановить загрузку</value></data>
+<data name="Main_PauseGalleryPageDiscoveryAndBackground" xml:space="preserve"><value>Приостанавливает поиск страниц и загрузку миниатюр без потери прогресса.</value></data>
+<data name="Main_SearchTagsXProfile" xml:space="preserve"><value>ПОИСК ПО ТЕГАМ / ПРОФИЛЬ X</value></data>
+<data name="Main_IncludeTagEGBlueHair" xml:space="preserve"><value>Включить тег (напр. blue_hair)</value></data>
+<data name="Main_ExcludeTagEGPlaceholdertext" xml:space="preserve"><value>Исключить тег (напр. PlaceholderText)</value></data>
+<data name="Main_IncludeAllTagsRequired" xml:space="preserve"><value>Включить · нужны все теги</value></data>
+<data name="Main_ExcludeAnyMatchingTagRemovesThe" xml:space="preserve"><value>Исключить · любой тег убирает пост</value></data>
+<data name="Main_AdvancedQueryForXPasteProfile" xml:space="preserve"><value>Расширенный запрос · для X: URL профиля или @имя</value></data>
+<data name="Main_BooruRatingSafeXHttpsX" xml:space="preserve"><value>Booru: rating:safe · X: https://x.com/username/media</value></data>
+<data name="Main_UseTagForOrGroupsRating" xml:space="preserve"><value>Используйте ~tag для групп ИЛИ, rating:safe, order:score, id:123. Исключения добавляются выше.</value></data>
+<data name="Main_Search" xml:space="preserve"><value>Искать</value></data>
+<data name="Main_Reset" xml:space="preserve"><value>Сбросить</value></data>
+<data name="Main_ClearIncludeExcludeTagsAndAdvanced" xml:space="preserve"><value>Очищает теги и расширенный запрос и возвращает все загруженные посты; сохранённые теги не меняются.</value></data>
+<data name="Main_Results0Posts" xml:space="preserve"><value>Найдено постов: 0</value></data>
+<data name="Main_BatchSize" xml:space="preserve"><value>Размер пакета</value></data>
+<data name="Main_AllowThumbnailsForVeryLargeResults" xml:space="preserve"><value>Миниатюры для очень больших результатов</value></data>
+<data name="Main_OverridesTheSafetyCutoffForGalleries" xml:space="preserve"><value>Снимает ограничение для галерей больше 10 000 постов.</value></data>
+<data name="Main_LoadThumbnailsInTheBackground" xml:space="preserve"><value>Загружать миниатюры в фоне</value></data>
+<data name="Main_WhenDisabledOnlyThumbnailsInOr" xml:space="preserve"><value>Если выключено, загружаются только миниатюры в видимой области и рядом.</value></data>
+<data name="Main_ThumbnailWorkers" xml:space="preserve"><value>Потоки миниатюр</value></data>
+<data name="Main_4Workers" xml:space="preserve"><value>Потоков: 4</value></data>
+<data name="Main_PostsFound0ThumbnailsDownloaded0" xml:space="preserve"><value>Найдено постов: 0 · Миниатюр загружено: 0 · Осталось: 0 · Ошибок: 0</value></data>
+<data name="Main_Page1" xml:space="preserve"><value>Страница 1</value></data>
+<data name="Main_SearchResults" xml:space="preserve"><value>РЕЗУЛЬТАТЫ ПОИСКА</value></data>
+<data name="Main_SelectPost" xml:space="preserve"><value>Выбрать пост</value></data>
+<data name="Main_SelectAnImageToPreview" xml:space="preserve"><value>Выберите изображение для просмотра</value></data>
+<data name="Main_ResolutionFormatFileSizeSource" xml:space="preserve"><value>Разрешение · формат · размер · источник</value></data>
+<data name="Main_StartPage" xml:space="preserve"><value>Начальная страница</value></data>
+<data name="Main_MaxImagesTotal0Unlimited" xml:space="preserve"><value>Макс. изображений (0 = без лимита)</value></data>
+<data name="Main_MaxPagesSource0Auto" xml:space="preserve"><value>Макс. страниц на источник (0 = авто)</value></data>
+<data name="Main_DownloadSelected" xml:space="preserve"><value>Скачать выбранное</value></data>
+<data name="Main_BuildDownloadList" xml:space="preserve"><value>Составить список загрузки</value></data>
+<data name="Main_DownloadAll" xml:space="preserve"><value>Скачать всё</value></data>
+<data name="Main_DownloadsPageAfterPageWithSeveral" xml:space="preserve"><value>Загружает страницу за страницей в несколько потоков, с повторами, паузой и индикатором на каждый поток.</value></data>
+<data name="Main_StopAndClearSession" xml:space="preserve"><value>Остановить и очистить сессию</value></data>
+<data name="Main_ParallelDownloads3" xml:space="preserve"><value>Параллельных загрузок: 3</value></data>
+<data name="Main_Original" xml:space="preserve"><value>Оригинал</value></data>
+<data name="Main_SequentialLoadingFromGallery" xml:space="preserve"><value>Последовательная загрузка из галереи</value></data>
+<data name="Main_StopSequential" xml:space="preserve"><value>Остановить последовательную</value></data>
+<data name="Main_DownloadAllIsIdle" xml:space="preserve"><value>«Скачать всё» не запущено</value></data>
+<data name="Main_0Pending0Completed" xml:space="preserve"><value>В очереди: 0 · Готово: 0</value></data>
+<data name="Main_ManageDownloadsInTheDownloadsTab" xml:space="preserve"><value>Управление загрузками — на вкладке «Загрузки»</value></data>
+<data name="Main_GalleryBrowserDanbooruGelbooruE621Yande" xml:space="preserve"><value>Браузер галерей · Danbooru / Gelbooru / e621 / yande.re / Rule34 / E-Hentai · архитектура на провайдерах</value></data>
+<data name="Main_Downloads" xml:space="preserve"><value>Загрузки</value></data>
+<data name="Main_DownloadManager" xml:space="preserve"><value>МЕНЕДЖЕР ЗАГРУЗОК</value></data>
+<data name="Main_PersistentQueuePerFileProgressLive" xml:space="preserve"><value>Сохраняемая очередь · прогресс файлов · скорость</value></data>
+<data name="Main_0Pending0Completed0Failed" xml:space="preserve"><value>В очереди: 0 · Готово: 0 · Ошибок: 0</value></data>
+<data name="Main_Pause" xml:space="preserve"><value>Пауза</value></data>
+<data name="Main_StartDownloads" xml:space="preserve"><value>Начать загрузку</value></data>
+<data name="Main_RetryFailed" xml:space="preserve"><value>Повторить неудачные</value></data>
+<data name="Main_RemoveSelected" xml:space="preserve"><value>Удалить выбранные</value></data>
+<data name="Main_ClearCompleted" xml:space="preserve"><value>Убрать завершённые</value></data>
+<data name="Main_ClearQueue" xml:space="preserve"><value>Очистить очередь</value></data>
+<data name="Main_QueueOrder" xml:space="preserve"><value>Порядок очереди</value></data>
+<data name="Main_OldestFirst" xml:space="preserve"><value>Сначала старые</value></data>
+<data name="Main_NewestFirstFromEnd" xml:space="preserve"><value>Сначала новые · с конца</value></data>
+<data name="Main_PostIdAscending" xml:space="preserve"><value>ID поста · по возрастанию</value></data>
+<data name="Main_PostIdDescending" xml:space="preserve"><value>ID поста · по убыванию</value></data>
+<data name="Main_WaitingForDownloads" xml:space="preserve"><value>Ожидание загрузок</value></data>
+<data name="Main_NoActiveFile" xml:space="preserve"><value>Нет активного файла</value></data>
+<data name="Main_QueueIsSavedAutomaticallyAndRestored" xml:space="preserve"><value>Очередь сохраняется автоматически и восстанавливается при запуске.</value></data>
+<data name="Main_XBrowser" xml:space="preserve"><value>Браузер X</value></data>
+<data name="Main_OpenPage" xml:space="preserve"><value>Открыть страницу</value></data>
+<data name="Main_CaptureVisiblePosts" xml:space="preserve"><value>Собрать видимые посты</value></data>
+<data name="Main_ChooseDownloadFolder" xml:space="preserve"><value>Выбрать папку загрузки</value></data>
+<data name="Main_SignInToXChooseA" xml:space="preserve"><value>Войдите в X, выберите папку и запустите последовательный сбор.</value></data>
+<data name="Main_StartAutomaticCollection" xml:space="preserve"><value>Начать автосбор</value></data>
+<data name="Main_Stop" xml:space="preserve"><value>Стоп</value></data>
+<data name="Main_IncludeQuotedPosts" xml:space="preserve"><value>Включая цитируемые посты</value></data>
+<data name="Main_ScrollInterval" xml:space="preserve"><value>Интервал прокрутки</value></data>
+<data name="Main_15S" xml:space="preserve"><value>1,5 с</value></data>
+<data name="Main_Batch10Posts" xml:space="preserve"><value>Пакет: 10 постов</value></data>
+<data name="Main_NoDownloadFolderSelected" xml:space="preserve"><value>Папка загрузки не выбрана</value></data>
+<data name="Main_Posts0ImagesFound0Queued" xml:space="preserve"><value>Постов: 0 · Изображений: 0 · В очереди: 0</value></data>
+<data name="Main_Compressor" xml:space="preserve"><value>Компрессор</value></data>
+<data name="Tray_Tooltip" xml:space="preserve"><value>PictureMobver · фоновые загрузки</value></data>
+<data name="Tray_Open" xml:space="preserve"><value>Открыть PictureMobver</value></data>
+<data name="Tray_Exit" xml:space="preserve"><value>Выход</value></data>
+</root>

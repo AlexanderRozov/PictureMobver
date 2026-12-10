@@ -1,0 +1,126 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+<resheader name="resmimetype"><value>text/microsoft-resx</value></resheader>
+<resheader name="version"><value>2.0</value></resheader>
+<resheader name="reader"><value>System.Resources.ResXResourceReader, System.Windows.Forms</value></resheader>
+<resheader name="writer"><value>System.Resources.ResXResourceWriter, System.Windows.Forms</value></resheader>
+<data name="Main_LocalBrowser" xml:space="preserve"><value>Local Browser</value></data>
+<data name="Main_PicturemobverLocalBrowser" xml:space="preserve"><value>PICTUREMOBVER · LOCAL BROWSER</value></data>
+<data name="Main_SelectSourceFolder" xml:space="preserve"><value>Select source folder</value></data>
+<data name="Main_OpenSource" xml:space="preserve"><value>Open source</value></data>
+<data name="Main_Rescan" xml:space="preserve"><value>Rescan</value></data>
+<data name="Main_RetouchSelected" xml:space="preserve"><value>Retouch selected</value></data>
+<data name="Main_RetouchTheImageSelectedInThe" xml:space="preserve"><value>Retouch the image selected in the local image library</value></data>
+<data name="Main_FindDuplicates" xml:space="preserve"><value>Find duplicates</value></data>
+<data name="Main_ManuallyScanPermanentOrOneTime" xml:space="preserve"><value>Manually scan permanent or one-time folders for duplicate images</value></data>
+<data name="Main_Settings" xml:space="preserve"><value>Settings</value></data>
+<data name="Main_Ui" xml:space="preserve"><value>UI</value></data>
+<data name="Main_ImageLibrary" xml:space="preserve"><value>IMAGE LIBRARY</value></data>
+<data name="Main_NameTagBlueHairLocalFavorite" xml:space="preserve"><value>Name, tag:blue_hair, local:favorite, ext:jpg…</value></data>
+<data name="Main_SearchFilenamesAndSavedTagsExamples" xml:space="preserve"><value>Search filenames and saved tags. Examples: hero, name:hero, tag:blue_hair, local:favorite, source:danbooru, ext:png, re:^hero_, -tag:PlaceholderText</value></data>
+<data name="Main_SearchNameExtensionRegex" xml:space="preserve"><value>Search: name · extension · regex</value></data>
+<data name="Main_IncludeTagsAllRequired" xml:space="preserve"><value>INCLUDE TAGS · ALL REQUIRED</value></data>
+<data name="Main_AddPositiveTag" xml:space="preserve"><value>Add positive tag</value></data>
+<data name="Main_ExcludeTagsAnyMatchRemovesFile" xml:space="preserve"><value>EXCLUDE TAGS · ANY MATCH REMOVES FILE</value></data>
+<data name="Main_AddNegativeTag" xml:space="preserve"><value>Add negative tag</value></data>
+<data name="Main_ReviewDuplicateGroup" xml:space="preserve"><value>Review duplicate group</value></data>
+<data name="Main_0Images" xml:space="preserve"><value>0 images</value></data>
+<data name="Main_ListSize" xml:space="preserve"><value>List size</value></data>
+<data name="Main_Previous" xml:space="preserve"><value>← Previous</value></data>
+<data name="Main_Skip" xml:space="preserve"><value>Skip →</value></data>
+<data name="Main_Undo" xml:space="preserve"><value>↶ Undo</value></data>
+<data name="Main_Retouch" xml:space="preserve"><value>Retouch</value></data>
+<data name="Main_OpenTheSelectedImageInThe" xml:space="preserve"><value>Open the selected image in the retouch mask editor</value></data>
+<data name="Main_SourceTagsImported" xml:space="preserve"><value>SOURCE TAGS · IMPORTED</value></data>
+<data name="Main_LocalTagsManage" xml:space="preserve"><value>LOCAL TAGS · MANAGE</value></data>
+<data name="Main_AddLocalTagOrNamespaceTag" xml:space="preserve"><value>Add local tag or namespace:tag</value></data>
+<data name="Main_Add" xml:space="preserve"><value>Add</value></data>
+<data name="Main_SortTo" xml:space="preserve"><value>SORT TO</value></data>
+<data name="Main_AddDestination" xml:space="preserve"><value>+ Add destination</value></data>
+<data name="Main_FileOperation" xml:space="preserve"><value>FILE OPERATION</value></data>
+<data name="Main_MoveFile" xml:space="preserve"><value>Move file</value></data>
+<data name="Main_CopyFile" xml:space="preserve"><value>Copy file</value></data>
+<data name="Main_Ready" xml:space="preserve"><value>Ready</value></data>
+<data name="Main_GalleryBrowser" xml:space="preserve"><value>Gallery Browser</value></data>
+<data name="Main_PicturemobverGalleryBrowser" xml:space="preserve"><value>PICTUREMOBVER · GALLERY BROWSER</value></data>
+<data name="Main_SourcesSelectOneOrMore" xml:space="preserve"><value>SOURCES · SELECT ONE OR MORE</value></data>
+<data name="Main_SetDestination" xml:space="preserve"><value>Set destination</value></data>
+<data name="Main_PauseLoading" xml:space="preserve"><value>Pause loading</value></data>
+<data name="Main_PauseGalleryPageDiscoveryAndBackground" xml:space="preserve"><value>Pause gallery page discovery and background thumbnail loading without discarding the current progress.</value></data>
+<data name="Main_SearchTagsXProfile" xml:space="preserve"><value>SEARCH TAGS / X PROFILE</value></data>
+<data name="Main_IncludeTagEGBlueHair" xml:space="preserve"><value>Include tag (e.g. blue_hair)</value></data>
+<data name="Main_ExcludeTagEGPlaceholdertext" xml:space="preserve"><value>Exclude tag (e.g. PlaceholderText)</value></data>
+<data name="Main_IncludeAllTagsRequired" xml:space="preserve"><value>Include · all tags required</value></data>
+<data name="Main_ExcludeAnyMatchingTagRemovesThe" xml:space="preserve"><value>Exclude · any matching tag removes the post</value></data>
+<data name="Main_AdvancedQueryForXPasteProfile" xml:space="preserve"><value>Advanced query · for X paste profile URL or @handle</value></data>
+<data name="Main_BooruRatingSafeXHttpsX" xml:space="preserve"><value>Booru: rating:safe · X: https://x.com/username/media</value></data>
+<data name="Main_UseTagForOrGroupsRating" xml:space="preserve"><value>Use ~tag for OR groups, rating:safe, order:score, id:123. Exclusions can be added above.</value></data>
+<data name="Main_Search" xml:space="preserve"><value>Search</value></data>
+<data name="Main_Reset" xml:space="preserve"><value>Reset</value></data>
+<data name="Main_ClearIncludeExcludeTagsAndAdvanced" xml:space="preserve"><value>Clear include/exclude tags and advanced query. Restore all posts already loaded; stored image tags are not changed.</value></data>
+<data name="Main_Results0Posts" xml:space="preserve"><value>Results: 0 posts</value></data>
+<data name="Main_BatchSize" xml:space="preserve"><value>Batch size</value></data>
+<data name="Main_AllowThumbnailsForVeryLargeResults" xml:space="preserve"><value>Allow thumbnails for very large results</value></data>
+<data name="Main_OverridesTheSafetyCutoffForGalleries" xml:space="preserve"><value>Overrides the safety cutoff for galleries larger than 10,000 posts.</value></data>
+<data name="Main_LoadThumbnailsInTheBackground" xml:space="preserve"><value>Load thumbnails in the background</value></data>
+<data name="Main_WhenDisabledOnlyThumbnailsInOr" xml:space="preserve"><value>When disabled, only thumbnails in or near the visible area are fetched.</value></data>
+<data name="Main_ThumbnailWorkers" xml:space="preserve"><value>Thumbnail workers</value></data>
+<data name="Main_4Workers" xml:space="preserve"><value>4 workers</value></data>
+<data name="Main_PostsFound0ThumbnailsDownloaded0" xml:space="preserve"><value>Posts found: 0 · Thumbnails downloaded: 0 · Remaining: 0 · Errors: 0</value></data>
+<data name="Main_Page1" xml:space="preserve"><value>Page 1</value></data>
+<data name="Main_SearchResults" xml:space="preserve"><value>SEARCH RESULTS</value></data>
+<data name="Main_SelectPost" xml:space="preserve"><value>Select post</value></data>
+<data name="Main_SelectAnImageToPreview" xml:space="preserve"><value>Select an image to preview</value></data>
+<data name="Main_ResolutionFormatFileSizeSource" xml:space="preserve"><value>Resolution · format · file size · source</value></data>
+<data name="Main_StartPage" xml:space="preserve"><value>Start page</value></data>
+<data name="Main_MaxImagesTotal0Unlimited" xml:space="preserve"><value>Max images total (0 = unlimited)</value></data>
+<data name="Main_MaxPagesSource0Auto" xml:space="preserve"><value>Max pages/source (0 = auto)</value></data>
+<data name="Main_DownloadSelected" xml:space="preserve"><value>Download selected</value></data>
+<data name="Main_BuildDownloadList" xml:space="preserve"><value>Build download list</value></data>
+<data name="Main_DownloadAll" xml:space="preserve"><value>Download all</value></data>
+<data name="Main_DownloadsPageAfterPageWithSeveral" xml:space="preserve"><value>Downloads page after page with several parallel selectors (lanes), retries, pause/resume and a progress bar per lane.</value></data>
+<data name="Main_StopAndClearSession" xml:space="preserve"><value>Stop and clear session</value></data>
+<data name="Main_ParallelDownloads3" xml:space="preserve"><value>Parallel downloads: 3</value></data>
+<data name="Main_Original" xml:space="preserve"><value>Original</value></data>
+<data name="Main_SequentialLoadingFromGallery" xml:space="preserve"><value>Sequential loading from gallery</value></data>
+<data name="Main_StopSequential" xml:space="preserve"><value>Stop sequential</value></data>
+<data name="Main_DownloadAllIsIdle" xml:space="preserve"><value>Download all is idle</value></data>
+<data name="Main_0Pending0Completed" xml:space="preserve"><value>0 pending · 0 completed</value></data>
+<data name="Main_ManageDownloadsInTheDownloadsTab" xml:space="preserve"><value>Manage downloads in the Downloads tab</value></data>
+<data name="Main_GalleryBrowserDanbooruGelbooruE621Yande" xml:space="preserve"><value>Gallery Browser · Danbooru / Gelbooru / e621 / yande.re / Rule34 / E-Hentai · provider-based architecture</value></data>
+<data name="Main_Downloads" xml:space="preserve"><value>Downloads</value></data>
+<data name="Main_DownloadManager" xml:space="preserve"><value>DOWNLOAD MANAGER</value></data>
+<data name="Main_PersistentQueuePerFileProgressLive" xml:space="preserve"><value>Persistent queue · per-file progress · live throughput</value></data>
+<data name="Main_0Pending0Completed0Failed" xml:space="preserve"><value>0 pending · 0 completed · 0 failed</value></data>
+<data name="Main_Pause" xml:space="preserve"><value>Pause</value></data>
+<data name="Main_StartDownloads" xml:space="preserve"><value>Start downloads</value></data>
+<data name="Main_RetryFailed" xml:space="preserve"><value>Retry failed</value></data>
+<data name="Main_RemoveSelected" xml:space="preserve"><value>Remove selected</value></data>
+<data name="Main_ClearCompleted" xml:space="preserve"><value>Clear completed</value></data>
+<data name="Main_ClearQueue" xml:space="preserve"><value>Clear queue</value></data>
+<data name="Main_QueueOrder" xml:space="preserve"><value>Queue order</value></data>
+<data name="Main_OldestFirst" xml:space="preserve"><value>Oldest first</value></data>
+<data name="Main_NewestFirstFromEnd" xml:space="preserve"><value>Newest first · from end</value></data>
+<data name="Main_PostIdAscending" xml:space="preserve"><value>Post ID · ascending</value></data>
+<data name="Main_PostIdDescending" xml:space="preserve"><value>Post ID · descending</value></data>
+<data name="Main_WaitingForDownloads" xml:space="preserve"><value>Waiting for downloads</value></data>
+<data name="Main_NoActiveFile" xml:space="preserve"><value>No active file</value></data>
+<data name="Main_QueueIsSavedAutomaticallyAndRestored" xml:space="preserve"><value>Queue is saved automatically and restored when the application starts.</value></data>
+<data name="Main_XBrowser" xml:space="preserve"><value>X Browser</value></data>
+<data name="Main_OpenPage" xml:space="preserve"><value>Open page</value></data>
+<data name="Main_CaptureVisiblePosts" xml:space="preserve"><value>Capture visible posts</value></data>
+<data name="Main_ChooseDownloadFolder" xml:space="preserve"><value>Choose download folder</value></data>
+<data name="Main_SignInToXChooseA" xml:space="preserve"><value>Sign in to X. Choose a download folder, then start sequential collection.</value></data>
+<data name="Main_StartAutomaticCollection" xml:space="preserve"><value>Start automatic collection</value></data>
+<data name="Main_Stop" xml:space="preserve"><value>Stop</value></data>
+<data name="Main_IncludeQuotedPosts" xml:space="preserve"><value>Include quoted posts</value></data>
+<data name="Main_ScrollInterval" xml:space="preserve"><value>Scroll interval</value></data>
+<data name="Main_15S" xml:space="preserve"><value>1.5 s</value></data>
+<data name="Main_Batch10Posts" xml:space="preserve"><value>Batch: 10 posts</value></data>
+<data name="Main_NoDownloadFolderSelected" xml:space="preserve"><value>No download folder selected</value></data>
+<data name="Main_Posts0ImagesFound0Queued" xml:space="preserve"><value>Posts: 0 · Images found: 0 · Queued: 0</value></data>
+<data name="Main_Compressor" xml:space="preserve"><value>Compressor</value></data>
+<data name="Tray_Tooltip" xml:space="preserve"><value>PictureMobver · background downloads</value></data>
+<data name="Tray_Open" xml:space="preserve"><value>Open PictureMobver</value></data>
+<data name="Tray_Exit" xml:space="preserve"><value>Exit</value></data>
+</root>
