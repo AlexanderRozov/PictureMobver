@@ -4,7 +4,8 @@ public sealed record GallerySearchRequest(
     string Tags,
     int Page = 1,
     int PageSize = 100,
-    IReadOnlyDictionary<string, string>? Filters = null)
+    IReadOnlyDictionary<string, string>? Filters = null,
+    string? Cursor = null)
 {
     /// <summary>Combines legacy tag syntax with structured key/value filters for existing provider parsers.</summary>
     public string ToQueryText()
