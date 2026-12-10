@@ -487,6 +487,66 @@
         <NativeWebView Grid.Row="2" x:Name="PinterestBrowserWebView"/>
       </Grid>
     </TabItem>
+    <TabItem Header="Zerochan Browser">
+      <Grid RowDefinitions="Auto,Auto,*">
+        <Border Background="{DynamicResource ElevatedSurfaceBrush}" Padding="12">
+          <Grid ColumnDefinitions="*,Auto,Auto,Auto" RowDefinitions="Auto,Auto">
+            <TextBox x:Name="ZerochanBrowserAddressBox" Text="https://www.zerochan.net/" MinHeight="34"
+                     PlaceholderText="https://www.zerochan.net/"/>
+            <Button Grid.Column="1" x:Name="ZerochanBrowserOpenButton" Content="{x:Static r:Strings.Main_OpenPage}" Margin="8,0,0,0" MinWidth="100"/>
+            <Button Grid.Column="2" x:Name="ZerochanBrowserCaptureButton" Content="Capture visible images" Margin="8,0,0,0" MinWidth="160"/>
+            <Button Grid.Column="3" x:Name="ZerochanBrowserDestinationButton" Content="{x:Static r:Strings.Main_ChooseDownloadFolder}" Margin="8,0,0,0" MinWidth="190"/>
+            <TextBlock Grid.Row="1" Grid.ColumnSpan="4" x:Name="ZerochanBrowserStatusLabel"
+                       Text="Browse Zerochan, open an image or search results, then capture visible images."
+                       Foreground="{DynamicResource SecondaryTextBrush}" FontSize="10" Margin="2,7,0,0" TextWrapping="Wrap"/>
+          </Grid>
+        </Border>
+        <Border Grid.Row="1" Background="{DynamicResource ElevatedSurfaceBrush}" Padding="10">
+          <StackPanel Spacing="7">
+            <StackPanel Orientation="Horizontal" Spacing="12">
+              <Button x:Name="ZerochanBrowserStartButton" Content="Start automatic collection" MinWidth="190"/>
+              <Button x:Name="ZerochanBrowserStopButton" Content="{x:Static r:Strings.Main_Stop}" MinWidth="80" IsEnabled="False"/>
+              <TextBlock Text="Scroll interval" VerticalAlignment="Center" Foreground="{DynamicResource SecondaryTextBrush}"/>
+              <Slider x:Name="ZerochanScrollSpeedSlider" Minimum="0.5" Maximum="5" Value="1.5" Width="130"/>
+              <TextBlock x:Name="ZerochanScrollSpeedLabel" Text="1.5 s" VerticalAlignment="Center" Foreground="{DynamicResource SecondaryTextBrush}"/>
+            </StackPanel>
+            <TextBlock x:Name="ZerochanBrowserDestinationLabel" Text="No download folder selected" Foreground="{DynamicResource SecondaryTextBrush}" FontSize="10" TextTrimming="CharacterEllipsis"/>
+            <TextBlock x:Name="ZerochanCaptureStatsLabel" Text="Posts: 0 · Images: 0 · Queue: 0" Foreground="{DynamicResource SecondaryTextBrush}" FontSize="10"/>
+          </StackPanel>
+        </Border>
+        <NativeWebView Grid.Row="2" x:Name="ZerochanBrowserWebView"/>
+      </Grid>
+    </TabItem>
+    <TabItem Header="Rule34 Browser">
+      <Grid RowDefinitions="Auto,Auto,*">
+        <Border Background="{DynamicResource ElevatedSurfaceBrush}" Padding="12">
+          <Grid ColumnDefinitions="*,Auto,Auto,Auto" RowDefinitions="Auto,Auto">
+            <TextBox x:Name="Rule34BrowserAddressBox" Text="https://rule34.xxx/index.php?page=post&amp;s=list" MinHeight="34"
+                     PlaceholderText="https://rule34.xxx/"/>
+            <Button Grid.Column="1" x:Name="Rule34BrowserOpenButton" Content="{x:Static r:Strings.Main_OpenPage}" Margin="8,0,0,0" MinWidth="100"/>
+            <Button Grid.Column="2" x:Name="Rule34BrowserCaptureButton" Content="Capture visible images" Margin="8,0,0,0" MinWidth="160"/>
+            <Button Grid.Column="3" x:Name="Rule34BrowserDestinationButton" Content="{x:Static r:Strings.Main_ChooseDownloadFolder}" Margin="8,0,0,0" MinWidth="190"/>
+            <TextBlock Grid.Row="1" Grid.ColumnSpan="4" x:Name="Rule34BrowserStatusLabel"
+                       Text="Browse Rule34.xxx, open a post or search results, then capture visible images."
+                       Foreground="{DynamicResource SecondaryTextBrush}" FontSize="10" Margin="2,7,0,0" TextWrapping="Wrap"/>
+          </Grid>
+        </Border>
+        <Border Grid.Row="1" Background="{DynamicResource ElevatedSurfaceBrush}" Padding="10">
+          <StackPanel Spacing="7">
+            <StackPanel Orientation="Horizontal" Spacing="12">
+              <Button x:Name="Rule34BrowserStartButton" Content="Start automatic collection" MinWidth="190"/>
+              <Button x:Name="Rule34BrowserStopButton" Content="{x:Static r:Strings.Main_Stop}" MinWidth="80" IsEnabled="False"/>
+              <TextBlock Text="Scroll interval" VerticalAlignment="Center" Foreground="{DynamicResource SecondaryTextBrush}"/>
+              <Slider x:Name="Rule34ScrollSpeedSlider" Minimum="0.5" Maximum="5" Value="1.5" Width="130"/>
+              <TextBlock x:Name="Rule34ScrollSpeedLabel" Text="1.5 s" VerticalAlignment="Center" Foreground="{DynamicResource SecondaryTextBrush}"/>
+            </StackPanel>
+            <TextBlock x:Name="Rule34BrowserDestinationLabel" Text="No download folder selected" Foreground="{DynamicResource SecondaryTextBrush}" FontSize="10" TextTrimming="CharacterEllipsis"/>
+            <TextBlock x:Name="Rule34CaptureStatsLabel" Text="Posts: 0 · Images: 0 · Queue: 0" Foreground="{DynamicResource SecondaryTextBrush}" FontSize="10"/>
+          </StackPanel>
+        </Border>
+        <NativeWebView Grid.Row="2" x:Name="Rule34BrowserWebView"/>
+      </Grid>
+    </TabItem>
     <TabItem Header="{x:Static r:Strings.Main_Compressor}">
       <compression:CompressorView />
     </TabItem>

@@ -23,6 +23,7 @@ using PictureMobver.Infrastructure.Sources.Rule34;
 using PictureMobver.Infrastructure.Sources.Zerochan;
 using PictureMobver.Infrastructure.Sources.Pixiv;
 using PictureMobver.Infrastructure.Sources.Pinterest;
+using PictureMobver.Infrastructure.Sources.SiteWebView;
 using PictureMobver.Infrastructure.Sources.Danboru;
 using PictureMobver.Infrastructure.Sources.Gelboru;
 using PictureMobver.Infrastructure.Sources.Yandere;
@@ -51,6 +52,8 @@ public sealed class DesktopComposition : IDisposable
         PinterestGalleryProvider pinterestProvider,
         PinterestWebViewGalleryProvider pinterestWebViewProvider,
         ZerochanGalleryProvider zerochanProvider,
+        SiteWebViewGalleryProvider zerochanWebViewProvider,
+        SiteWebViewGalleryProvider rule34WebViewProvider,
         IFileSortService fileSortService,
         GalleryProviderSettingsStore providerSettingsStore,
         IDisposable[] ownedProviders,
@@ -78,6 +81,8 @@ public sealed class DesktopComposition : IDisposable
         PinterestProvider = pinterestProvider;
         PinterestWebViewProvider = pinterestWebViewProvider;
         ZerochanProvider = zerochanProvider;
+        ZerochanWebViewProvider = zerochanWebViewProvider;
+        Rule34WebViewProvider = rule34WebViewProvider;
         FileSortService = fileSortService;
         ProviderSettingsStore = providerSettingsStore;
         SearchGalleryPage = new SearchGalleryPageUseCase(galleryProviders);
@@ -114,6 +119,8 @@ public sealed class DesktopComposition : IDisposable
     public PinterestGalleryProvider PinterestProvider { get; }
     public PinterestWebViewGalleryProvider PinterestWebViewProvider { get; }
     public ZerochanGalleryProvider ZerochanProvider { get; }
+    public SiteWebViewGalleryProvider ZerochanWebViewProvider { get; }
+    public SiteWebViewGalleryProvider Rule34WebViewProvider { get; }
     public IFileSortService FileSortService { get; }
     public GalleryProviderSettingsStore ProviderSettingsStore { get; }
     public SearchGalleryPageUseCase SearchGalleryPage { get; }
@@ -193,6 +200,8 @@ public sealed class DesktopComposition : IDisposable
         var pinterest = new PinterestGalleryProvider(accessToken: providerSettings.PinterestAccessToken);
         var pinterestWebView = new PinterestWebViewGalleryProvider();
         var zerochan = new ZerochanGalleryProvider(userName: providerSettings.ZerochanUserName);
+        var zerochanWebView = new SiteWebViewGalleryProvider(SiteWebViewProfile.Zerochan);
+        var rule34WebView = new SiteWebViewGalleryProvider(SiteWebViewProfile.Rule34);
 
         IGallerySourceProvider[] providers =
         [
@@ -209,7 +218,9 @@ public sealed class DesktopComposition : IDisposable
             pixiv,
             pinterest,
             pinterestWebView,
-            zerochan
+            zerochan,
+            zerochanWebView,
+            rule34WebView
         ];
 
         var registry = new GallerySourceProviderRegistry(providers);
@@ -238,9 +249,11 @@ public sealed class DesktopComposition : IDisposable
             pinterest,
             pinterestWebView,
             zerochan,
+            zerochanWebView,
+            rule34WebView,
             new FileSortService(),
             providerSettingsStore,
-            [danbooru, gelbooru, safebooru, konachan, e621, yandere, rule34, ehentai, wallhaven, pixiv, pinterest, pinterestWebView, zerochan],
+            [danbooru, gelbooru, safebooru, konachan, e621, yandere, rule34, ehentai, wallhaven, pixiv, pinterest, pinterestWebView, zerochan, zerochanWebView, rule34WebView],
             sourceProvider,
             catalog,
             previewProvider,

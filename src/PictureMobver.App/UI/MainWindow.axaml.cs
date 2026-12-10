@@ -129,7 +129,31 @@ public sealed partial class MainWindow : Window
             PinterestCaptureStatsLabel,
             PinterestScrollSpeedSlider,
             PinterestScrollSpeedLabel,
-            PinterestBrowserWebView);
+            PinterestBrowserWebView,
+            ZerochanBrowserAddressBox,
+            ZerochanBrowserOpenButton,
+            ZerochanBrowserCaptureButton,
+            ZerochanBrowserDestinationButton,
+            ZerochanBrowserStatusLabel,
+            ZerochanBrowserStartButton,
+            ZerochanBrowserStopButton,
+            ZerochanBrowserDestinationLabel,
+            ZerochanCaptureStatsLabel,
+            ZerochanScrollSpeedSlider,
+            ZerochanScrollSpeedLabel,
+            ZerochanBrowserWebView,
+            Rule34BrowserAddressBox,
+            Rule34BrowserOpenButton,
+            Rule34BrowserCaptureButton,
+            Rule34BrowserDestinationButton,
+            Rule34BrowserStatusLabel,
+            Rule34BrowserStartButton,
+            Rule34BrowserStopButton,
+            Rule34BrowserDestinationLabel,
+            Rule34CaptureStatsLabel,
+            Rule34ScrollSpeedSlider,
+            Rule34ScrollSpeedLabel,
+            Rule34BrowserWebView);
 
         var localLibraryView = new LocalLibraryView(
             ImageList,
@@ -205,7 +229,9 @@ public sealed partial class MainWindow : Window
             PickFolderAsync,
             _composition.CreateGalleryControllerServices(galleryBrowserSessionStore),
             _xProvider,
-            _composition.PinterestWebViewProvider);
+            _composition.PinterestWebViewProvider,
+            _composition.ZerochanWebViewProvider,
+            _composition.Rule34WebViewProvider);
         _shellController = new ShellController(shellView, _localLibraryController);
 
         _localLibraryController.Attach();

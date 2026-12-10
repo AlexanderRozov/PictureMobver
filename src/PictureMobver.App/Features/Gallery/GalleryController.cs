@@ -13,6 +13,7 @@ using PictureMobver.Core.Models;
 using PictureMobver.Infrastructure.Caching;
 using PictureMobver.Infrastructure.Sources.XProvider;
 using PictureMobver.Infrastructure.Sources.Pinterest;
+using PictureMobver.Infrastructure.Sources.SiteWebView;
 using System.Collections.ObjectModel;
 
 namespace PictureMobver.App.Features.Gallery;
@@ -35,6 +36,8 @@ internal sealed partial class GalleryController : IDisposable
     private readonly GalleryProviderSettingsStore _providerSettingsStore;
     private readonly XWebViewGalleryProvider _xProvider;
     private readonly PinterestWebViewGalleryProvider _pinterestWebViewProvider;
+    private readonly SiteWebViewGalleryProvider _zerochanWebViewProvider;
+    private readonly SiteWebViewGalleryProvider _rule34WebViewProvider;
     private readonly GallerySearchService _searchService;
     private readonly GalleryLocalTagService _galleryTags;
 
@@ -107,7 +110,9 @@ internal sealed partial class GalleryController : IDisposable
         Func<string, Task<string?>> pickFolder,
         GalleryControllerServices services,
         XWebViewGalleryProvider xProvider,
-        PinterestWebViewGalleryProvider pinterestWebViewProvider)
+        PinterestWebViewGalleryProvider pinterestWebViewProvider,
+        SiteWebViewGalleryProvider zerochanWebViewProvider,
+        SiteWebViewGalleryProvider rule34WebViewProvider)
     {
         _view = view ?? throw new ArgumentNullException(nameof(view));
         _owner = owner ?? throw new ArgumentNullException(nameof(owner));
@@ -116,6 +121,8 @@ internal sealed partial class GalleryController : IDisposable
         _browserNavigation = _services.BrowserNavigation;
         _xProvider = xProvider ?? throw new ArgumentNullException(nameof(xProvider));
         _pinterestWebViewProvider = pinterestWebViewProvider ?? throw new ArgumentNullException(nameof(pinterestWebViewProvider));
+        _zerochanWebViewProvider = zerochanWebViewProvider ?? throw new ArgumentNullException(nameof(zerochanWebViewProvider));
+        _rule34WebViewProvider = rule34WebViewProvider ?? throw new ArgumentNullException(nameof(rule34WebViewProvider));
 
         _providerSettingsStore = services.ProviderSettingsStore;
         _galleryProviders = services.Providers;
@@ -278,8 +285,11 @@ internal sealed partial class GalleryController : IDisposable
         {
             await ChooseGalleryDestinationAsync();
             _view.PinterestBrowserDestinationLabel.Text = _galleryDestination ?? "No download folder selected";
+            UpdateSiteBrowserDestinationLabels();
             await QueuePendingXMediaAsync();
             await QueuePendingPinterestMediaAsync();
+            await QueuePendingSiteMediaAsync(_zerochanWebViewProvider, new SiteBrowserControls(_view.ZerochanBrowserAddressBox, _view.ZerochanBrowserOpenButton, _view.ZerochanBrowserCaptureButton, _view.ZerochanBrowserDestinationButton, _view.ZerochanBrowserStatusLabel, _view.ZerochanBrowserStartButton, _view.ZerochanBrowserStopButton, _view.ZerochanBrowserDestinationLabel, _view.ZerochanCaptureStatsLabel, _view.ZerochanScrollSpeedSlider, _view.ZerochanScrollSpeedLabel, _view.ZerochanBrowserWebView));
+            await QueuePendingSiteMediaAsync(_rule34WebViewProvider, new SiteBrowserControls(_view.Rule34BrowserAddressBox, _view.Rule34BrowserOpenButton, _view.Rule34BrowserCaptureButton, _view.Rule34BrowserDestinationButton, _view.Rule34BrowserStatusLabel, _view.Rule34BrowserStartButton, _view.Rule34BrowserStopButton, _view.Rule34BrowserDestinationLabel, _view.Rule34CaptureStatsLabel, _view.Rule34ScrollSpeedSlider, _view.Rule34ScrollSpeedLabel, _view.Rule34BrowserWebView));
         };
         _view.SettingsButton.Click += async (_, _) => await ShowGallerySettingsAsync();
         _view.SettingsButton2.Click += async (_, _) => await ShowGallerySettingsAsync();
@@ -317,6 +327,7 @@ internal sealed partial class GalleryController : IDisposable
 
         ConfigureXBrowser();
         ConfigurePinterestBrowser();
+        ConfigureSiteBrowsers();
     }
 
     private void BuildSourceSelectors()
@@ -403,5 +414,8 @@ internal sealed partial class GalleryController : IDisposable
         _galleryLocalTagsCancellation?.Dispose();
         _galleryLocalTagSuggestionsCancellation?.Cancel();
         _galleryLocalTagSuggestionsCancellation?.Dispose();
+        foreach (var gate in _siteBrowserBatchGates.Values)
+            gate.Dispose();
+        _siteBrowserBatchGates.Clear();
     }
 }
