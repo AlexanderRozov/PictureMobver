@@ -50,6 +50,15 @@ public sealed class PinterestJsonParserTests
         Assert.Contains("A sample pin", post.SourceText);
     }
 
+    [Fact]
+    public void Video_pin_is_skipped_even_when_it_has_a_cover_image()
+    {
+        using var document = JsonDocument.Parse("""
+        {"id":"123","media":{"media_type":"video","images":{"150x150":{"url":"https://i.pinimg.com/150x150/a/b/c.jpg","width":150,"height":150}}}}
+        """);
+        Assert.False(PinterestJsonParser.TryMapPin(document.RootElement, out _));
+    }
+
     [Theory]
     [InlineData("""{"id":"not-a-number","media":{"images":{}}}""")]
     [InlineData("""{"id":"123","media":{"images":{}}}""")]
