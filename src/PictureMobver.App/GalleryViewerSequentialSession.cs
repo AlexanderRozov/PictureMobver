@@ -204,7 +204,6 @@ internal sealed class GalleryViewerSequentialSession : IAsyncDisposable
     {
         _postIndex++;
         _mediaIndex = 0;
-        if (_postIndex < _posts.Count)
     }
 
     private async Task RecordOutcomeAsync(

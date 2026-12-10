@@ -441,7 +441,7 @@ public sealed class GalleryImageViewerWindow : Window
         if (!_sequentialMode) _viewModel.SetMediaCount(mediaCount);
         var original = await _mediaSession.LoadOriginalAsync(
             post, mediaIndex, _localFiles, useCache: !_sequentialMode, cancellationToken: cancellationToken);
-        return (mediaCount, original);
+        return ((int)mediaCount, original);
     }
 
     private async Task<(Bitmap Bitmap, GalleryViewerAnimationLoadResult? Animation, bool IsSupportedAnimation)>
