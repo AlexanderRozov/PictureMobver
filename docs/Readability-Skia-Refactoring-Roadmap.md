@@ -123,10 +123,32 @@ These are App-level presentation policies, not yet Application use cases. Keep t
 - Found and fixed an ownership bug in the viewer-scoped disk LRU: prefetching the next original could evict the currently displayed original when their combined size exceeded the 768 MiB cache budget. The active cache key is now pinned; trimming evicts the oldest non-active entry first. If the active original alone exceeds the budget, it remains available until it is no longer active.
 - The viewer releases the previous active key only after cancelling and awaiting its prefetch, then pins the newly loaded cache entry before starting the next prefetch. Sequential mode continues to own its staged file directly and does not use the disk cache.
 - Window shutdown now cancels and awaits the active media load as well as prefetch before disposing the viewer cache. This prevents in-flight staging/cache operations from racing cache disposal and staged-file cleanup.
+- Save operations now hold navigation stable: previous/next buttons and keyboard navigation are disabled while saving, save buttons are disabled to prevent overlapping writes, and window shutdown awaits the active save before staged-file/cache cleanup. This closes the race where navigation could unpin and evict the original while save/conversion still reads its staged path. Save-task tracking is UI-owned for now and should move with the future media-session extraction only if that session becomes the owner of save-file lifetime.
 - Added a focused disk-cache test proving that a prefetched item is evicted rather than the active original when the cache budget is exceeded. The test is authored but has not been run.
 - Memory note: still images are staged to disk; animated GIF/WebP additionally retain the complete encoded file in a managed byte array while playing. The decoder caps each animation frame at 256 MiB decoded, but the encoded animation buffer can still be as large as the viewer's 512 MiB staged-file limit. Keep this as a separate future memory-policy decision; do not silently lower accepted file sizes without a product decision.
 - Next extraction candidate: move media staging/retry/cache/prefetch coordination into one App-level `GalleryViewerMediaSession`, leaving the window to own Avalonia bitmap presentation, animation controls and save dialogs. Keep Skia native objects inside Infrastructure and do not expose them through Application/Core.
+
+### Gallery viewer media session — step 1
+
+- Added the App-level `GalleryViewerMediaSession` and moved on-demand original acquisition into it: local indexed-file staging, provider stream opening, the 512 MiB transfer limit, retry delays and alternate-URL fallback.
+- The session returns a small result containing the verified staged file and its local/sample origin flags. It does not expose Avalonia or Skia types.
+- `GalleryImageViewerWindow` still owns cache lookup/storage, active-key pinning, prefetch, preview decoding, animation and save operations. This is intentional: the first slice isolates only original acquisition and keeps the existing cache/prefetch lifecycle unchanged.
+- Sequential downloads use the same staging path as interactive viewing, preserving the existing original bytes and SHA-256 result.
+- The next slice will move cache coordination and prefetch into the same session, with explicit staged-file lifetime ownership. Before doing so, review save/load/prefetch overlap and retain the active-original protection and shutdown awaits.
+- No build, test or CI run was performed.
 - Build, tests and CI remain deferred until explicitly requested.
+
+### Gallery viewer media session — step 2
+
+- Moved viewer disk-cache ownership into `GalleryViewerMediaSession`: cache lookup, storage, active-key pinning, cache-hit reporting and async disposal now go through the session.
+- Moved next-item prefetch into the session as well. It checks the provider's known media count, reuses an existing cache entry, stages through the same local/provider acquisition path, and stores the verified original in the disk LRU.
+- Prefetch now shares retry and alternate-original URL handling with on-demand loading rather than maintaining a second, simpler network acquisition path.
+- The window retains only the prefetch cancellation source/task so it can cancel and await the operation during navigation and shutdown. It no longer knows how to stage or insert a prefetched file.
+- Added a closing-state guard so a load that completes while the window is closing cannot start a fresh prefetch after the close handler has already cancelled the previous one. Shutdown then awaits the active load, the final prefetch task and any active save before disposing the session/cache.
+- The active cache key remains pinned after a cache hit or newly staged load. Navigation first cancels and awaits prefetch, then clears the active key; the next load pins its own key before another prefetch starts. The existing LRU policy still evicts non-active entries first.
+- Save/navigation lifetime remains guarded in the window: navigation buttons and keyboard navigation are disabled during save, and shutdown awaits the active save before disposing the session/cache. Sequential mode continues to own its staged file directly and bypasses the cache.
+- Added an App test covering prefetch-to-load cache reuse, ensuring the provider is called once and the cached staged file is removed when the session is disposed. Existing Infrastructure coverage continues to verify active-entry protection when the disk budget is exceeded. Tests are authored but not run.
+- No build, tests or CI were run, as requested.
 
 ## Target dependency flow
 
