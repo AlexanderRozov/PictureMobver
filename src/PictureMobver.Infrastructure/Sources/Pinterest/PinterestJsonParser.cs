@@ -11,7 +11,7 @@ internal static class PinterestJsonParser
     {
         post = null!;
         var id = ReadLong(pin, "id");
-        if (id is null or <= 0)
+        if (!id.HasValue || id.Value <= 0)
             return false;
 
         var images = GetObject(GetObject(pin, "media"), "images");
