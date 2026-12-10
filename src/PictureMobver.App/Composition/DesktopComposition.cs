@@ -240,7 +240,7 @@ public sealed class DesktopComposition : IDisposable
             zerochan,
             new FileSortService(),
             providerSettingsStore,
-            [danbooru, gelbooru, safebooru, konachan, e621, yandere, rule34, ehentai, wallhaven, pixiv, pinterest, zerochan],
+            [danbooru, gelbooru, safebooru, konachan, e621, yandere, rule34, ehentai, wallhaven, pixiv, pinterest, pinterestWebView, zerochan],
             sourceProvider,
             catalog,
             previewProvider,
