@@ -185,6 +185,70 @@ internal sealed partial class GalleryController
         content.Children.Add(themeCombo);
         content.Children.Add(new TextBlock { Text = "Accent colour", FontSize = 11 });
         content.Children.Add(accentCombo);
+
+        var uiScaleSlider = new Slider
+        {
+            Minimum = 0.8,
+            Maximum = 1.2,
+            Value = Math.Clamp(currentTheme.UiScale, 0.8, 1.2),
+            TickFrequency = 0.05
+        };
+        var uiScaleValue = new TextBlock
+        {
+            Text = $"{uiScaleSlider.Value:P0}",
+            VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center,
+            MinWidth = 48
+        };
+        uiScaleSlider.ValueChanged += (_, args) => uiScaleValue.Text = $"{args.NewValue:P0}";
+        var uiScaleRow = new StackPanel
+        {
+            Orientation = Avalonia.Layout.Orientation.Horizontal,
+            Spacing = 10
+        };
+        uiScaleRow.Children.Add(uiScaleSlider);
+        uiScaleRow.Children.Add(uiScaleValue);
+        content.Children.Add(new TextBlock { Text = "Interface scale", FontSize = 11 });
+        content.Children.Add(uiScaleRow);
+
+        content.Children.Add(new TextBlock { Text = "THUMBNAIL PIPELINE", FontSize = 15, FontWeight = Avalonia.Media.FontWeight.Bold, Margin = new Avalonia.Thickness(0, 10, 0, 0) });
+        var thumbnailWorkersSlider = new Slider
+        {
+            Minimum = 1,
+            Maximum = 8,
+            Value = Math.Clamp((int)Math.Round(_view.GalleryThumbnailConcurrencySlider.Value), 1, 8),
+            TickFrequency = 1,
+            IsSnapToTickEnabled = true
+        };
+        var thumbnailWorkersLabel = new TextBlock
+        {
+            Text = $"{(int)thumbnailWorkersSlider.Value} workers",
+            VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center,
+            MinWidth = 85
+        };
+        thumbnailWorkersSlider.ValueChanged += (_, args) =>
+            thumbnailWorkersLabel.Text = $"{(int)Math.Round(args.NewValue)} workers";
+        var thumbnailWorkersRow = new StackPanel
+        {
+            Orientation = Avalonia.Layout.Orientation.Horizontal,
+            Spacing = 10
+        };
+        thumbnailWorkersRow.Children.Add(thumbnailWorkersSlider);
+        thumbnailWorkersRow.Children.Add(thumbnailWorkersLabel);
+        content.Children.Add(thumbnailWorkersRow);
+        var backgroundThumbnails = new CheckBox
+        {
+            Content = "Load thumbnails in the background",
+            IsChecked = _view.GalleryBackgroundThumbnailsCheckBox.IsChecked
+        };
+        content.Children.Add(backgroundThumbnails);
+        content.Children.Add(new TextBlock
+        {
+            Text = "Visible items are prioritized. Disabling background loading keeps network and CPU work near the current viewport.",
+            FontSize = 10,
+            TextWrapping = Avalonia.Media.TextWrapping.Wrap,
+            Foreground = AppThemeManager.GetBrush("MutedTextBrush", "#9299A6")
+        });
+
         content.Children.Add(new TextBlock { Text = "RULE34.XXX API CREDENTIALS", FontSize = 15, FontWeight = Avalonia.Media.FontWeight.Bold, Margin = new Avalonia.Thickness(0, 10, 0, 0) });
         content.Children.Add(new TextBlock
         {
@@ -330,10 +394,16 @@ internal sealed partial class GalleryController
                     "Violet" => "Violet",
                     "Teal" => "Teal",
                     _ => "Blue"
-                }
+                },
+                UiScale = Math.Clamp(uiScaleSlider.Value, 0.8, 1.2)
             };
             themeSettingsStore.Save(updatedTheme);
             AppThemeManager.Apply(updatedTheme);
+            _view.UiScaleGallerySlider.Value = updatedTheme.UiScale;
+            _view.GalleryThumbnailConcurrencySlider.Value =
+                Math.Clamp((int)Math.Round(thumbnailWorkersSlider.Value), 1, 8);
+            _view.GalleryBackgroundThumbnailsCheckBox.IsChecked = backgroundThumbnails.IsChecked == true;
+            SaveGalleryBrowserState();
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {

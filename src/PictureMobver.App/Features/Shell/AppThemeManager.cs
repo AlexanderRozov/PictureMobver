@@ -11,7 +11,7 @@ internal static class AppThemeManager
     public static void Apply(AppThemeSettings settings)
     {
         ArgumentNullException.ThrowIfNull(settings);
-        var application = Avalonia.Application.Current;
+        var application = global::Avalonia.Application.Current;
         if (application is null)
             return;
 
@@ -26,7 +26,7 @@ internal static class AppThemeManager
     }
 
     public static IBrush GetBrush(string key, string fallback) =>
-        Application.Current?.Resources[key] as IBrush ??
+        global::Avalonia.Application.Current?.Resources[key] as IBrush ??
         new SolidColorBrush(Color.Parse(fallback));
 
     private static string GetAccent(string accent, bool light) =>

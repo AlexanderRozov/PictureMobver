@@ -27,7 +27,7 @@
 			<Button Grid.Column="2" x:Name="RescanButton" Content="Rescan" Margin="0,0,8,0"/>
 			<Button Grid.Column="3" x:Name="RetouchSelectedButton" Content="Retouch selected" ToolTip.Tip="Retouch the image selected in the local image library" Margin="0,0,8,0"/>
 			<Button Grid.Column="4" x:Name="DuplicateFinderButton" Content="Find duplicates" ToolTip.Tip="Manually scan permanent or one-time folders for duplicate images" Margin="0,0,8,0"/>
-			<Button Grid.Column="5" x:Name="SettingsButton" Content="View settings"/>
+			<Button Grid.Column="5" x:Name="SettingsButton" Content="Settings"/>
             <StackPanel Grid.Column="6" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center" Margin="12,0,0,0"><TextBlock Text="UI" Foreground="{DynamicResource MutedTextBrush}" VerticalAlignment="Center" FontSize="10"/><Slider x:Name="UiScaleLocalSlider" Minimum="0.8" Maximum="1.2" Value="1" Width="90"/></StackPanel>
 		  </Grid>
 		</Border>

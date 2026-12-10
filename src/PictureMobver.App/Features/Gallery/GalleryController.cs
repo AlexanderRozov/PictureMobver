@@ -240,6 +240,7 @@ internal sealed partial class GalleryController : IDisposable
             await ChooseGalleryDestinationAsync();
             await QueuePendingXMediaAsync();
         };
+        _view.SettingsButton.Click += async (_, _) => await ShowGallerySettingsAsync();
         _view.SettingsButton2.Click += async (_, _) => await ShowGallerySettingsAsync();
         _view.GalleryDownloadCurrentButton.Click += async (_, _) => await EnqueueSelectedGalleryPostAsync();
         _view.GalleryDownloadAllButton.Click += async (_, _) => await EnqueueGalleryResultsAsync();

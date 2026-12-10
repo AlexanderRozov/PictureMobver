@@ -32,7 +32,7 @@ public sealed class GallerySearchServiceFailureTests
     [Fact]
     public async Task SearchAsync_NavigateOnly_ReportsOneProviderFailureAndContinues()
     {
-        var broken = new FailureIsolationProvider("broken", "Broken source", failAtPage: 1);
+        var broken = new FailureIsolationProvider("broken", "Broken source", failAtPage: 3);
         var healthy = new FailureIsolationProvider("healthy", "Healthy source");
         var service = new GallerySearchService(
             new SearchGalleryPageUseCase(new GallerySourceProviderRegistry([broken, healthy])));
@@ -40,7 +40,7 @@ public sealed class GallerySearchServiceFailureTests
         var outcome = await service.SearchAsync(
             [broken, healthy],
             GallerySearchCriteria.Empty,
-            new GallerySearchOptions(Page: 3, PageSize: 20, NavigateOnly: true));
+            new GallerySearchOptions(Page: 3, PageSize: 20) { NavigateOnly = true });
 
         Assert.Equal(2, outcome.Sources.Count);
         Assert.Single(outcome.Sources[0].IncompleteReasons);
