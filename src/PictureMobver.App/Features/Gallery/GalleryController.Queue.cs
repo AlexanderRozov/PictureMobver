@@ -69,14 +69,18 @@ internal sealed partial class GalleryController
             {
                 var stopSource = false;
                 var reachedPageLimit = false;
+                var pageConcurrency = provider.SourceId.Equals("pinterest", StringComparison.OrdinalIgnoreCase)
+                    ? 1
+                    : GallerySearchPageConcurrency;
+                string? providerCursor = null;
                 for (var firstPageNumber = startPage;
                      firstPageNumber < startPage + maxPages && !stopSource;
-                     firstPageNumber += GallerySearchPageConcurrency)
+                     firstPageNumber += pageConcurrency)
                 {
                     if (imageLimit > 0 && allPosts.Count >= imageLimit)
                         break;
 
-                    var pageNumbers = Enumerable.Range(firstPageNumber, GallerySearchPageConcurrency)
+                    var pageNumbers = Enumerable.Range(firstPageNumber, pageConcurrency)
                         .Where(pageNumber => pageNumber < startPage + maxPages)
                         .ToArray();
                     _view.GalleryStatusLabel.Text =
@@ -88,7 +92,7 @@ internal sealed partial class GalleryController
                     {
                         pageBatch = await Task.WhenAll(pageNumbers.Select(pageNumber =>
                             SearchGalleryPageWithRetriesAsync(
-                                provider, new GallerySearchRequest(query, pageNumber, pageSize))));
+                                provider, new GallerySearchRequest(query, pageNumber, pageSize, Cursor: providerCursor))));
                     }
                     catch (Exception ex)
                     {
@@ -101,6 +105,8 @@ internal sealed partial class GalleryController
                     for (var pageIndex = 0; pageIndex < pageBatch.Length; pageIndex++)
                     {
                         var page = pageBatch[pageIndex];
+                        if (provider.SourceId.Equals("pinterest", StringComparison.OrdinalIgnoreCase))
+                            providerCursor = page.NextCursor;
                         foreach (var post in page.Posts)
                         {
                             if (seen.Add((post.SourceId, post.Id)))
