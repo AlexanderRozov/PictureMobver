@@ -413,4 +413,5 @@ No build, tests or CI were run, as requested.
 - Sequential media count is kept as a load-local value for the displayed title and saved-media metadata. It is published to the ViewModel only for manual navigation, where the navigator needs it to plan next/previous media actions.
 - Split loading into preparation, original acquisition, preview decoding and result publication methods. The window still owns Avalonia presentation and staged-file lifetime; the media session remains responsible for cache and original-file acquisition.
 - Sequential save verification continues to compare the loaded media against the exact post and media index supplied by the session; output naming, journal records, pause/resume and stop semantics are unchanged.
+- When sequential processing completes or is stopped from the main panel, the window synchronizes the ViewModel navigator once from the currently loaded media. This preserves the correct selected post/media and next/previous navigation after sequential mode ends without mirroring the live traversal cursor on every step.
 - No build, tests or CI were run. The branch remains isolated from `main`.
