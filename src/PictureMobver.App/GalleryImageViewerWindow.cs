@@ -327,8 +327,6 @@ public sealed class GalleryImageViewerWindow : Window
                 (mediaCount > 1 ? $" · image {mediaIndex + 1}/{mediaCount}" : string.Empty) +
                 $" · {post.DimensionsText} · {post.FileExtension}";
             UpdateNavigationButtons();
-            var original = await _mediaSession.LoadOriginalAsync(
-                post, mediaIndex, _localFiles, useCache: !_sequentialMode, cancellationToken: token);
             stagedMedia = original.File;
             stagedMediaIsCached = original.IsCached;
             var loadedFromLocal = original.IsLocal;
