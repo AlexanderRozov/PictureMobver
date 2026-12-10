@@ -116,7 +116,8 @@ internal sealed partial class GalleryController
                         }
 
                         if ((imageLimit > 0 && allPosts.Count >= imageLimit) ||
-                            !page.HasMore || page.Posts.Count == 0)
+                            !page.HasMore ||
+                            (page.Posts.Count == 0 && !provider.SourceId.Equals("pinterest", StringComparison.OrdinalIgnoreCase)))
                         {
                             stopSource = true;
                             break;
