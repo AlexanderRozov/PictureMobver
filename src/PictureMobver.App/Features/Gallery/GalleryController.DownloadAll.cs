@@ -504,6 +504,21 @@ internal sealed partial class GalleryController
             return;
         }
 
+        var selectedProviders = GetSelectedGalleryProviders();
+        var pinterestSelected = selectedProviders.Any(provider =>
+            provider.SourceId.Equals("pinterest", StringComparison.OrdinalIgnoreCase));
+        if (pinterestSelected && selectedProviders.Count > 1)
+        {
+            _view.GalleryStatusLabel.Text = "Select Pinterest by itself; Board IDs are provider-specific.";
+            return;
+        }
+        if (pinterestSelected && !BuildGalleryQuery().Split(' ', StringSplitOptions.RemoveEmptyEntries)
+                .Any(term => term.StartsWith("board_id:", StringComparison.OrdinalIgnoreCase)))
+        {
+            _view.GalleryStatusLabel.Text = "Pinterest text search is not enabled yet. Enter board_id:<numeric-board-id> in the query.";
+            return;
+        }
+
         if (_browserNavigation.IsSourceSelected("x") && GetSelectedGalleryProviders().Count > 1)
         {
             _view.GalleryStatusLabel.Text = "Select X by itself; X profile URLs cannot be combined with booru tag searches.";
