@@ -157,9 +157,11 @@ public sealed class GallerySearchService
             var requiresSequentialPages =
                 provider.SourceId.Equals("e-hentai", StringComparison.OrdinalIgnoreCase) ||
                 provider.SourceId.Equals("danbooru", StringComparison.OrdinalIgnoreCase);
-            var pageConcurrency = requiresSequentialPages
+            var requiresCursorPages = provider.SourceId.Equals("pinterest", StringComparison.OrdinalIgnoreCase);
+            var pageConcurrency = requiresSequentialPages || requiresCursorPages
                 ? 1
                 : options.NormalizedPageConcurrency;
+            string? providerCursor = null;
 
             for (var firstPageNumber = 1;
                  firstPageNumber <= providerPageLimit && !stopLoading;
@@ -185,7 +187,7 @@ public sealed class GallerySearchService
                     {
                         var page = await _searchPage.ExecuteAsync(
                             provider.SourceId,
-                            new GallerySearchRequest(activeQuery, pageNumber, options.NormalizedPageSize),
+                            new GallerySearchRequest(activeQuery, pageNumber, options.NormalizedPageSize, Cursor: providerCursor),
                             cancellationToken);
                         return (PageNumber: pageNumber, Page: page, Error: (Exception?)null);
                     }
@@ -242,6 +244,8 @@ public sealed class GallerySearchService
                         }
 
                         var page = readyPage.Page!;
+                        if (requiresCursorPages)
+                            providerCursor = page.NextCursor;
                         summaryMetadataPage ??= page;
                         windowFirstPage ??= page;
                         lastPage = page;
