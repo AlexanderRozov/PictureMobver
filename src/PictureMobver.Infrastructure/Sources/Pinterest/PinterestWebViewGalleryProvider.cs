@@ -201,7 +201,7 @@ public sealed class PinterestWebViewGalleryProvider : IGallerySourceProvider, IV
             !parts[0].Equals("736x", StringComparison.OrdinalIgnoreCase) &&
             !parts[0].Equals("170x", StringComparison.OrdinalIgnoreCase))
             return false;
-        key = string.Join('/', parts.Skip(1));
+        key = string.Join("/", parts.Skip(1));
         var ext = Path.GetExtension(uri.AbsolutePath);
         if (ext.Length is >= 2 and <= 8) extension = NormalizeExtension(ext);
         var originalBuilder = new UriBuilder(uri);
