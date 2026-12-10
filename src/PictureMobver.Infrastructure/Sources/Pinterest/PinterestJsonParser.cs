@@ -23,7 +23,7 @@ internal static class PinterestJsonParser
         var renditions = images.EnumerateObject()
             .Select(property => ReadRendition(property.Value))
             .Where(rendition => rendition is not null)
-            .Select(rendition => rendition!)
+            .Select(rendition => rendition!.Value)
             .ToArray();
         if (renditions.Length == 0)
             return false;
