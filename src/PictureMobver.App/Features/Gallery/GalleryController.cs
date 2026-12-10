@@ -12,14 +12,14 @@ using PictureMobver.Core.Abstractions;
 using PictureMobver.Core.Models;
 using PictureMobver.Infrastructure.Caching;
 using PictureMobver.Infrastructure.Sources.XProvider;
+using PictureMobver.Infrastructure.Sources.Pinterest;
 using System.Collections.ObjectModel;
 
 namespace PictureMobver.App.Features.Gallery;
 
 /// <summary>
 /// Presenter for every gallery workflow: search aggregation, tag criteria, session restore,
-/// thumbnails, preview, persistent queue, Download all, the sequential viewer and the X
-/// capture bridge. It is split into feature partials; the Avalonia window is reduced to
+/// thumbnails, preview, persistent queue, Download all, the sequential viewer, and the X/Pinterest browser capture bridges. It is split into feature partials; the Avalonia window is reduced to
 /// composition, control lookup and lifecycle forwarding.
 /// </summary>
 internal sealed partial class GalleryController : IDisposable
@@ -34,6 +34,7 @@ internal sealed partial class GalleryController : IDisposable
     private readonly GalleryControllerServices _services;
     private readonly GalleryProviderSettingsStore _providerSettingsStore;
     private readonly XWebViewGalleryProvider _xProvider;
+    private readonly PinterestWebViewGalleryProvider _pinterestWebViewProvider;
     private readonly GallerySearchService _searchService;
     private readonly GalleryLocalTagService _galleryTags;
 
@@ -105,7 +106,8 @@ internal sealed partial class GalleryController : IDisposable
         Window owner,
         Func<string, Task<string?>> pickFolder,
         GalleryControllerServices services,
-        XWebViewGalleryProvider xProvider)
+        XWebViewGalleryProvider xProvider,
+        PinterestWebViewGalleryProvider pinterestWebViewProvider)
     {
         _view = view ?? throw new ArgumentNullException(nameof(view));
         _owner = owner ?? throw new ArgumentNullException(nameof(owner));
@@ -113,6 +115,7 @@ internal sealed partial class GalleryController : IDisposable
         _services = services ?? throw new ArgumentNullException(nameof(services));
         _browserNavigation = _services.BrowserNavigation;
         _xProvider = xProvider ?? throw new ArgumentNullException(nameof(xProvider));
+        _pinterestWebViewProvider = pinterestWebViewProvider ?? throw new ArgumentNullException(nameof(pinterestWebViewProvider));
 
         _providerSettingsStore = services.ProviderSettingsStore;
         _galleryProviders = services.Providers;
@@ -274,7 +277,9 @@ internal sealed partial class GalleryController : IDisposable
         _view.GalleryDestinationButton.Click += async (_, _) =>
         {
             await ChooseGalleryDestinationAsync();
+            _view.PinterestBrowserDestinationLabel.Text = _galleryDestination ?? "No download folder selected";
             await QueuePendingXMediaAsync();
+            await QueuePendingPinterestMediaAsync();
         };
         _view.SettingsButton.Click += async (_, _) => await ShowGallerySettingsAsync();
         _view.SettingsButton2.Click += async (_, _) => await ShowGallerySettingsAsync();
@@ -307,9 +312,11 @@ internal sealed partial class GalleryController : IDisposable
         _view.XBrowserDestinationLabel.Text = string.IsNullOrWhiteSpace(_galleryDestination)
             ? "No download folder selected"
             : _galleryDestination;
+        _view.PinterestBrowserDestinationLabel.Text = _view.XBrowserDestinationLabel.Text;
         _ = EnsureLocalGalleryFileIndexAsync();
 
         ConfigureXBrowser();
+        ConfigurePinterestBrowser();
     }
 
     private void BuildSourceSelectors()

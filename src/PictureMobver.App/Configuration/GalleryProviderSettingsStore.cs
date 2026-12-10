@@ -5,10 +5,11 @@ using System.Text.Json.Serialization;
 
 namespace PictureMobver.App.Configuration;
 
-/// <summary>Stores provider preferences and protects Pixiv session credentials with Windows DPAPI.</summary>
+/// <summary>Stores provider preferences and protects account credentials with Windows DPAPI.</summary>
 public sealed class GalleryProviderSettingsStore
 {
     private static readonly byte[] Entropy = Encoding.UTF8.GetBytes("PictureMobver.ProviderSettings.v1");
+    private static readonly byte[] PinterestEntropy = Encoding.UTF8.GetBytes("PictureMobver.PinterestToken.v1");
     private static readonly string SettingsPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "PictureMobver", "gallery-provider-settings.json");
     public GalleryProviderSettings Current { get; private set; } = new();
 
@@ -21,14 +22,25 @@ public sealed class GalleryProviderSettingsStore
                 File.ReadAllText(SettingsPath),
                 GalleryProviderSettingsJsonContext.Default.StoredSettings) ?? new StoredSettings();
             string? session = null;
-            if (OperatingSystem.IsWindows() && !string.IsNullOrWhiteSpace(stored.ProtectedPixivSession))
+            string? pinterestToken = null;
+            if (OperatingSystem.IsWindows())
             {
-                var protectedBytes = Convert.FromBase64String(stored.ProtectedPixivSession);
-                var clearBytes = ProtectedData.Unprotect(protectedBytes, Entropy, DataProtectionScope.CurrentUser);
-                try { session = Encoding.UTF8.GetString(clearBytes); }
-                finally { CryptographicOperations.ZeroMemory(clearBytes); }
+                if (!string.IsNullOrWhiteSpace(stored.ProtectedPixivSession))
+                {
+                    var protectedBytes = Convert.FromBase64String(stored.ProtectedPixivSession);
+                    var clearBytes = ProtectedData.Unprotect(protectedBytes, Entropy, DataProtectionScope.CurrentUser);
+                    try { session = Encoding.UTF8.GetString(clearBytes); }
+                    finally { CryptographicOperations.ZeroMemory(clearBytes); }
+                }
+                if (!string.IsNullOrWhiteSpace(stored.ProtectedPinterestAccessToken))
+                {
+                    var protectedBytes = Convert.FromBase64String(stored.ProtectedPinterestAccessToken);
+                    var clearBytes = ProtectedData.Unprotect(protectedBytes, PinterestEntropy, DataProtectionScope.CurrentUser);
+                    try { pinterestToken = Encoding.UTF8.GetString(clearBytes); }
+                    finally { CryptographicOperations.ZeroMemory(clearBytes); }
+                }
             }
-            return Current = new GalleryProviderSettings(session, NormalizeUserName(stored.ZerochanUserName));
+            return Current = new GalleryProviderSettings(session, NormalizeUserName(stored.ZerochanUserName), pinterestToken);
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or JsonException or CryptographicException or FormatException)
         {
@@ -36,7 +48,7 @@ public sealed class GalleryProviderSettingsStore
         }
     }
 
-    public void Save(string? pixivSessionId, string? zerochanUserName)
+    public void Save(string? pixivSessionId, string? zerochanUserName, string? pinterestAccessToken = null)
     {
         var userName = NormalizeUserName(zerochanUserName);
         if (userName.Length > 64 || userName.Any(char.IsControl) || userName.Contains("(") || userName.Contains(")"))
@@ -52,7 +64,34 @@ public sealed class GalleryProviderSettingsStore
             try { protectedSession = Convert.ToBase64String(ProtectedData.Protect(clearBytes, Entropy, DataProtectionScope.CurrentUser)); }
             finally { CryptographicOperations.ZeroMemory(clearBytes); }
         }
-        var stored = new StoredSettings { ProtectedPixivSession = protectedSession, ZerochanUserName = userName };
+        string? protectedPinterestToken = null;
+        if (!string.IsNullOrWhiteSpace(pinterestAccessToken))
+        {
+            var token = pinterestAccessToken.Trim();
+            if (token.Length < 20 || token.Length > 4096 || token.Any(char.IsControl) || token.Any(char.IsWhiteSpace))
+                throw new ArgumentException("Pinterest access token has an invalid length or contains whitespace.", nameof(pinterestAccessToken));
+            if (!OperatingSystem.IsWindows())
+                throw new PlatformNotSupportedException("Secure Pinterest token storage requires Windows DPAPI.");
+            var clearBytes = Encoding.UTF8.GetBytes(token);
+            try
+            {
+                protectedPinterestToken = Convert.ToBase64String(
+                    ProtectedData.Protect(clearBytes, PinterestEntropy, DataProtectionScope.CurrentUser));
+            }
+            finally { CryptographicOperations.ZeroMemory(clearBytes); }
+            pinterestAccessToken = token;
+        }
+        else
+        {
+            pinterestAccessToken = null;
+        }
+
+        var stored = new StoredSettings
+        {
+            ProtectedPixivSession = protectedSession,
+            ProtectedPinterestAccessToken = protectedPinterestToken,
+            ZerochanUserName = userName
+        };
         var directory = Path.GetDirectoryName(SettingsPath)!;
         Directory.CreateDirectory(directory);
         var temporaryPath = SettingsPath + ".tmp";
@@ -60,7 +99,7 @@ public sealed class GalleryProviderSettingsStore
             stored,
             GalleryProviderSettingsJsonContext.Default.StoredSettings));
         File.Move(temporaryPath, SettingsPath, overwrite: true);
-        Current = new GalleryProviderSettings(pixivSessionId, userName);
+        Current = new GalleryProviderSettings(pixivSessionId, userName, pinterestAccessToken);
     }
 
     private static string NormalizeUserName(string? value) => string.IsNullOrWhiteSpace(value) ? "PictureMobver" : value.Trim();

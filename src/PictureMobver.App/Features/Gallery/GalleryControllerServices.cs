@@ -31,6 +31,7 @@ internal sealed record GalleryControllerServices(
     DownloadAllCoordinator DownloadAllCoordinator,
     Action<string?, string?> ConfigureRule34Credentials,
     Action<string?> ConfigurePixivSession,
+    Action<string?> ConfigurePinterestAccessToken,
     Action<string?> ConfigureZerochanUserName,
     Func<ViewerMediaDiskCache> CreateViewerMediaCache,
     ILogger<GalleryImageViewerWindow> ViewerLogger,

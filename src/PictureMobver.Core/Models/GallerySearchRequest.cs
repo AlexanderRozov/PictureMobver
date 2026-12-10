@@ -6,6 +6,8 @@ public sealed record GallerySearchRequest(
     int PageSize = 100,
     IReadOnlyDictionary<string, string>? Filters = null)
 {
+    /// <summary>Opaque provider pagination cursor; null for numeric-page providers.</summary>
+    public string? Cursor { get; init; }
     /// <summary>Combines legacy tag syntax with structured key/value filters for existing provider parsers.</summary>
     public string ToQueryText()
     {
