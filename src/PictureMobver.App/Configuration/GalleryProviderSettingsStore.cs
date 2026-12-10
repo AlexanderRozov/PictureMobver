@@ -5,7 +5,7 @@ using System.Text.Json.Serialization;
 
 namespace PictureMobver.App.Configuration;
 
-/// <summary>Stores provider preferences and protects Pixiv session credentials with Windows DPAPI.</summary>
+/// <summary>Stores provider preferences and protects account credentials with Windows DPAPI.</summary>
 public sealed class GalleryProviderSettingsStore
 {
     private static readonly byte[] Entropy = Encoding.UTF8.GetBytes("PictureMobver.ProviderSettings.v1");
