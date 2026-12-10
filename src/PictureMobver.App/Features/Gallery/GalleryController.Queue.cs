@@ -33,6 +33,19 @@ internal sealed partial class GalleryController
             _view.GalleryStatusLabel.Text = "Select at least one gallery source";
             return;
         }
+        var pinterestSelected = providers.Any(provider =>
+            provider.SourceId.Equals("pinterest", StringComparison.OrdinalIgnoreCase));
+        if (pinterestSelected && providers.Count > 1)
+        {
+            _view.GalleryStatusLabel.Text = "Pinterest Board queue discovery must run by itself.";
+            return;
+        }
+        if (pinterestSelected && !BuildGalleryQuery().Split(' ', StringSplitOptions.RemoveEmptyEntries)
+                .Any(term => term.StartsWith("board_id:", StringComparison.OrdinalIgnoreCase)))
+        {
+            _view.GalleryStatusLabel.Text = "Pinterest text search is not enabled yet. Enter board_id:<numeric-board-id> in the query.";
+            return;
+        }
 
         if (!int.TryParse(_view.GalleryDownloadStartPageInput.Text, out var startPage) ||
             startPage < 1 || startPage > 100_000)
