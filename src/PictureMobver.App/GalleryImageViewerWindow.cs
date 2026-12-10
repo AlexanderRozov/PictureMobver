@@ -731,17 +731,36 @@ public sealed class GalleryImageViewerWindow : Window
         if (_loadedMedia is not { } loadedMedia)
             return;
 
+        var postIndex = -1;
         for (var index = 0; index < _posts.Count; index++)
         {
-            var post = _posts[index];
-            if (post.SourceId != loadedMedia.Post.SourceId || post.Id != loadedMedia.Post.Id)
-                continue;
-
-            _viewModel.SetPostIndex(index);
-            _viewModel.SetMediaIndex(loadedMedia.MediaIndex);
-            _viewModel.SetMediaCount(loadedMedia.MediaCount);
-            return;
+            if (ReferenceEquals(_posts[index], loadedMedia.Post))
+            {
+                postIndex = index;
+                break;
+            }
         }
+
+        // Fall back to the stable source/post identity if the list contains copied post objects.
+        if (postIndex < 0)
+        {
+            for (var index = 0; index < _posts.Count; index++)
+            {
+                var post = _posts[index];
+                if (post.SourceId == loadedMedia.Post.SourceId && post.Id == loadedMedia.Post.Id)
+                {
+                    postIndex = index;
+                    break;
+                }
+            }
+        }
+
+        if (postIndex < 0)
+            return;
+
+        _viewModel.SetPostIndex(postIndex);
+        _viewModel.SetMediaIndex(loadedMedia.MediaIndex);
+        _viewModel.SetMediaCount(loadedMedia.MediaCount);
     }
 
     private void _sequentialModeStop()
