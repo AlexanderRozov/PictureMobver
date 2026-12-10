@@ -52,7 +52,7 @@ public sealed class PinterestWebViewGalleryProvider : IGallerySourceProvider, IV
             {
                 var id = GetString(pin, "pinId");
                 if (string.IsNullOrWhiteSpace(id) || id.Length > 40 || !id.All(char.IsAsciiDigit) ||
-                    !_seenPinIds.Add(id))
+                    _seenPinIds.Contains(id))
                     continue;
 
                 var postUrl = GetString(pin, "postUrl");
@@ -61,10 +61,18 @@ public sealed class PinterestWebViewGalleryProvider : IGallerySourceProvider, IV
                 if (!pin.TryGetProperty("mediaUrls", out var urls) || urls.ValueKind != JsonValueKind.Array)
                     continue;
 
-                foreach (var item in urls.EnumerateArray())
+                var validMedia = urls.EnumerateArray()
+                    .Where(item => item.ValueKind == JsonValueKind.String)
+                    .Select(item => item.GetString())
+                    .Where(value => TryNormalizeMediaUrl(value, out _, out _, out _, out _))
+                    .ToArray();
+                if (validMedia.Length == 0)
+                    continue;
+                _seenPinIds.Add(id);
+
+                foreach (var rawMediaUrl in validMedia)
                 {
-                    if (item.ValueKind != JsonValueKind.String ||
-                        !TryNormalizeMediaUrl(item.GetString(), out var preview, out var original, out var extension, out var mediaKey))
+                    if (!TryNormalizeMediaUrl(rawMediaUrl, out var preview, out var original, out var extension, out var mediaKey))
                         continue;
 
                     var stableId = CreateStableId(id, mediaKey);
@@ -189,7 +197,8 @@ public sealed class PinterestWebViewGalleryProvider : IGallerySourceProvider, IV
             !parts[0].Equals("564x", StringComparison.OrdinalIgnoreCase) &&
             !parts[0].Equals("474x", StringComparison.OrdinalIgnoreCase) &&
             !parts[0].Equals("236x", StringComparison.OrdinalIgnoreCase) &&
-            !parts[0].Equals("1200x", StringComparison.OrdinalIgnoreCase))
+            !parts[0].Equals("1200x", StringComparison.OrdinalIgnoreCase) &&
+            !parts[0].Equals("736x", StringComparison.OrdinalIgnoreCase))
             return false;
         key = string.Join('/', parts.Skip(1));
         var ext = Path.GetExtension(uri.AbsolutePath);
