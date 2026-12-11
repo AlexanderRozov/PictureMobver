@@ -107,8 +107,15 @@ public sealed class GalleryPostDownloadService
                 applicationError = new Error("timeout_or_transport", exception.Message, ErrorKind.Transient);
             }
 
-            if (attemptCount < _maxAttempts && failureCategory is
-                DownloadFailureCategory.Transient or DownloadFailureCategory.RateLimited)
+            // Only transient and rate-limited failures are eligible for another attempt.
+            // Permanent failures must exit the loop instead of calling the provider again.
+            if (failureCategory is not (
+                DownloadFailureCategory.Transient or DownloadFailureCategory.RateLimited))
+            {
+                break;
+            }
+
+            if (attemptCount < _maxAttempts)
             {
                 await Task.Delay(retryDelay, cancellationToken);
             }
