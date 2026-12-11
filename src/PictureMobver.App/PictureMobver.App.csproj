@@ -1,3 +1,58 @@
-<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><OutputType>WinExe</OutputType><TargetFramework>net10.0</TargetFramework><AllowUnsafeBlocks>true</AllowUnsafeBlocks><Nullable>enable</Nullable><BuiltInComInteropSupport>true</BuiltInComInteropSupport><AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault><PublishAot Condition="'$(Configuration)' == 'Release'">true</PublishAot><NeutralLanguage>en</NeutralLanguage><AssemblyName>PictureMobver</AssemblyName><ApplicationIcon>Assets\picturemobver.ico</ApplicationIcon></PropertyGroup><ItemGroup><AvaloniaResource Include="Assets\picturemobver.ico" /><ProjectReference Include="..\PictureMobver.Core\PictureMobver.Core.csproj" /><ProjectReference Include="..\PictureMobver.Infrastructure\PictureMobver.Infrastructure.csproj" /><ProjectReference Include="..\PictureMobver.Application\PictureMobver.Application.csproj" /><PackageReference Include="Avalonia" Version="12.2.0" /><PackageReference Include="Avalonia.Desktop" Version="12.2.0" /><PackageReference Include="Avalonia.Themes.Fluent" Version="12.2.0" /><PackageReference Include="Avalonia.Fonts.Inter" Version="12.2.0" /><PackageReference Include="Avalonia.Controls.WebView" Version="12.1.2" /><PackageReference Include="Avalonia.Labs.Panels" Version="12.1.0" />
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <Nullable>enable</Nullable>
+    <BuiltInComInteropSupport>true</BuiltInComInteropSupport>
+    <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
+    <PublishAot Condition="'$(Configuration)' == 'Release'">true</PublishAot>
+    <NeutralLanguage>en</NeutralLanguage>
+    <AssemblyName>PictureMobver</AssemblyName>
+    <ApplicationIcon>Assets\picturemobver.ico</ApplicationIcon>
+
+    <!-- All | CurrentPlatform | Custom. Applies to Debug and Release. -->
+    <PictureMobverRuntimeMode Condition="'$(PictureMobverRuntimeMode)' == ''">All</PictureMobverRuntimeMode>
+
+    <RuntimeIdentifier Condition="'$(PictureMobverRuntimeMode)' == 'CurrentPlatform'">$(NETCoreSdkRuntimeIdentifier)</RuntimeIdentifier>
+    <RuntimeIdentifier Condition="'$(PictureMobverRuntimeMode)' == 'Custom'">$(PictureMobverRuntimeIdentifier)</RuntimeIdentifier>
+  </PropertyGroup>
+
+  <Target Name="ValidatePictureMobverRuntimeSettings" BeforeTargets="PrepareForBuild">
+    <Error
+      Condition="'$(PictureMobverRuntimeMode)' != 'All' and '$(PictureMobverRuntimeMode)' != 'CurrentPlatform' and '$(PictureMobverRuntimeMode)' != 'Custom'"
+      Text="Invalid PictureMobverRuntimeMode '$(PictureMobverRuntimeMode)'. Use All, CurrentPlatform or Custom." />
+    <Error
+      Condition="'$(PictureMobverRuntimeMode)' == 'CurrentPlatform' and '$(NETCoreSdkRuntimeIdentifier)' == ''"
+      Text="Could not detect the current platform RID. Specify PictureMobverRuntimeMode=Custom and PictureMobverRuntimeIdentifier explicitly." />
+    <Error
+      Condition="'$(PictureMobverRuntimeMode)' == 'Custom' and '$(PictureMobverRuntimeIdentifier)' == ''"
+      Text="PictureMobverRuntimeIdentifier is required when PictureMobverRuntimeMode=Custom (for example win-x64)." />
+  </Target>
+
+  <ItemGroup>
+    <AvaloniaResource Include="Assets\picturemobver.ico" />
+    <ProjectReference Include="..\PictureMobver.Core\PictureMobver.Core.csproj" />
+    <ProjectReference Include="..\PictureMobver.Infrastructure\PictureMobver.Infrastructure.csproj" />
+    <ProjectReference Include="..\PictureMobver.Application\PictureMobver.Application.csproj" />
+    <PackageReference Include="Avalonia" Version="12.2.0" />
+    <PackageReference Include="Avalonia.Desktop" Version="12.2.0" />
+    <PackageReference Include="Avalonia.Themes.Fluent" Version="12.2.0" />
+    <PackageReference Include="Avalonia.Fonts.Inter" Version="12.2.0" />
+    <PackageReference Include="Avalonia.Controls.WebView" Version="12.1.2" />
+    <PackageReference Include="Avalonia.Labs.Panels" Version="12.1.0" />
     <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="10.0.0" />
-  </ItemGroup><ItemGroup><EmbeddedResource Update="Resources\Strings.resx"><Generator>PublicResXFileCodeGenerator</Generator><LastGenOutput>Strings.Designer.cs</LastGenOutput></EmbeddedResource><Compile Update="Resources\Strings.Designer.cs"><DesignTime>True</DesignTime><AutoGen>True</AutoGen><DependentUpon>Strings.resx</DependentUpon></Compile></ItemGroup></Project>
+  </ItemGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Update="Resources\Strings.resx">
+      <Generator>PublicResXFileCodeGenerator</Generator>
+      <LastGenOutput>Strings.Designer.cs</LastGenOutput>
+    </EmbeddedResource>
+    <Compile Update="Resources\Strings.Designer.cs">
+      <DesignTime>True</DesignTime>
+      <AutoGen>True</AutoGen>
+      <DependentUpon>Strings.resx</DependentUpon>
+    </Compile>
+  </ItemGroup>
+</Project>
