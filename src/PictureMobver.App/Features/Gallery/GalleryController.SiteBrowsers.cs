@@ -272,7 +272,7 @@ internal sealed partial class GalleryController
                 : $"{displayName} navigation failed. Check the WebView2 Runtime and network connection.";
             if (args.IsSuccess)
                 _ = controls.WebView.InvokeScript(
-                    $"window.__pictureMobverSiteProfile = {JsonSerializer.Serialize(profileKey)};");
+                    $"window.__pictureMobverSiteProfile = {GetSiteProfileJavaScriptLiteral(profileKey)};");
         };
 
         controls.WebView.WebMessageReceived += async (_, args) =>
@@ -333,7 +333,7 @@ internal sealed partial class GalleryController
                     return;
                 }
                 await controls.WebView.InvokeScript(
-                    $"window.__pictureMobverSiteProfile = {JsonSerializer.Serialize(profileKey)};\n" +
+                    $"window.__pictureMobverSiteProfile = {GetSiteProfileJavaScriptLiteral(profileKey)};\n" +
                     SiteCaptureScript);
                 controls.StatusLabel.Text = $"Scanning visible {displayName} images…";
             }
@@ -365,7 +365,7 @@ internal sealed partial class GalleryController
             try
             {
                 await controls.WebView.InvokeScript(
-                    $"window.__pictureMobverSiteProfile = {JsonSerializer.Serialize(profileKey)};\n" +
+                    $"window.__pictureMobverSiteProfile = {GetSiteProfileJavaScriptLiteral(profileKey)};\n" +
                     $"window.__pictureMobverSiteInterval = {interval};\n" + SiteCollectorScript);
                 controls.StatusLabel.Text = $"Automatically collecting {displayName} images while scrolling…";
             }
@@ -390,6 +390,14 @@ internal sealed partial class GalleryController
         controls.DestinationLabel.Text = _galleryDestination ?? "No download folder selected";
         RefreshSiteBrowserStats(provider, controls);
     }
+
+    private static string GetSiteProfileJavaScriptLiteral(string profileKey) =>
+        profileKey switch
+        {
+            "zerochan" => "'zerochan'",
+            "rule34" => "'rule34'",
+            _ => throw new ArgumentOutOfRangeException(nameof(profileKey), profileKey, "Unknown site profile.")
+        };
 
     private static void NavigateSiteBrowser(SiteBrowserControls controls, SiteWebViewProfile profile)
     {
