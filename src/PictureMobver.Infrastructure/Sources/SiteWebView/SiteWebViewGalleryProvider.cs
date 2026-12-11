@@ -264,7 +264,15 @@ public sealed class SiteWebViewGalleryProvider : IGallerySourceProvider, IViewer
             candidate.UserInfo.Length > 0 || !Profile.IsAllowedMediaHost(candidate.Host))
             return false;
 
-        var ext = Path.GetExtension(candidate.AbsolutePath).ToLowerInvariant();
+        var path = candidate.AbsolutePath;
+        if (SourceId == "rule34-webview" &&
+            (System.Text.RegularExpressions.Regex.IsMatch(
+                path, @"/(thumbnails?|samples?)/", System.Text.RegularExpressions.RegexOptions.IgnoreCase) ||
+             System.Text.RegularExpressions.Regex.IsMatch(
+                path, @"(^|[_-])(thumb|sample|preview)([_-]|\.)", System.Text.RegularExpressions.RegexOptions.IgnoreCase)))
+            return false;
+
+        var ext = Path.GetExtension(path).ToLowerInvariant();
         if (ext is not (".jpg" or ".jpeg" or ".png" or ".webp" or ".gif" or ".avif"))
             return false;
 
