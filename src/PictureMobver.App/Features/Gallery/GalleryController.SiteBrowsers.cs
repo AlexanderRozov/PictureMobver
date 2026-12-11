@@ -13,7 +13,7 @@ internal sealed partial class GalleryController
     private readonly HashSet<string> _siteBrowserCollectionsRunning = new(StringComparer.OrdinalIgnoreCase);
 
     private const string SiteCaptureScript = """
-        (() => {
+        (async () => {
             const profile = window.__pictureMobverSiteProfile || 'zerochan';
             const root = profile === 'rule34' ? 'rule34.xxx' : 'zerochan.net';
             const seen = window.__pictureMobverSiteSeen || (window.__pictureMobverSiteSeen = new Set());
@@ -37,6 +37,39 @@ internal sealed partial class GalleryController
                     return url.pathname.match(/\/post\/show\/(\d+)/i)?.[1] || null;
                 } catch { return null; }
             };
+            const isRule34OriginalUrl = raw => {
+                try {
+                    const url = new URL(raw, location.href);
+                    return isMediaUrl(url.href) &&
+                        !/(^|\/)(thumbnails?|samples?)(\/|$)/i.test(url.pathname) &&
+                        !/(^|[_-])(thumb|sample|preview)([_-]|\.)/i.test(url.pathname);
+                } catch { return false; }
+            };
+            const resolveRule34Original = async (postUrl, itemId) => {
+                try {
+                    let page = document;
+                    if (itemIdFrom(location.href) !== itemId) {
+                        const response = await fetch(postUrl, {
+                            method: 'GET', credentials: 'include', redirect: 'follow',
+                            headers: { 'Accept': 'text/html' }
+                        });
+                        if (!response.ok) return null;
+                        page = new DOMParser().parseFromString(await response.text(), 'text/html');
+                    }
+                    const mainImage = page.querySelector('#image, img#main_image');
+                    if (!mainImage) return null;
+                    for (const candidate of [
+                        mainImage.getAttribute('data-file-url'),
+                        mainImage.getAttribute('data-original'),
+                        mainImage.getAttribute('src'),
+                        mainImage.getAttribute('data-src')
+                    ]) {
+                        if (candidate && isRule34OriginalUrl(candidate))
+                            return new URL(candidate, postUrl).href;
+                    }
+                } catch { }
+                return null;
+            };
             const anchors = Array.from(document.querySelectorAll('a[href]'));
             const detailImage = profile === 'rule34'
                 ? document.querySelector('#image, img#image, img#main_image')
@@ -49,48 +82,37 @@ internal sealed partial class GalleryController
                 const postUrl = anchor.href || location.href;
                 const itemId = itemIdFrom(postUrl);
                 if (!itemId || !/^\d{1,30}$/.test(itemId) || seen.has(itemId)) continue;
-
                 const images = Array.from(anchor.querySelectorAll('img'));
-                const urls = [];
-                for (const image of images) {
-                    const values = [
-                        image.getAttribute('data-original'),
-                        image.getAttribute('data-file-url'),
-                        image.getAttribute('data-src'),
-                        image.currentSrc,
-                        image.src,
-                        image.getAttribute('srcset') || ''
-                    ];
-                    for (const value of values) {
-                        if (!value) continue;
-                        for (const part of value.split(',')) {
-                            const candidate = part.trim().split(/\s+/)[0];
-                            if (candidate && isMediaUrl(candidate)) urls.push(new URL(candidate, location.href).href);
+                let mediaUrls;
+                if (profile === 'rule34') {
+                    const original = await resolveRule34Original(postUrl, itemId);
+                    mediaUrls = original ? [original] : [];
+                } else {
+                    const urls = [];
+                    for (const image of images) {
+                        const values = [image.getAttribute('data-original'), image.getAttribute('data-file-url'),
+                            image.getAttribute('data-src'), image.currentSrc, image.src, image.getAttribute('srcset') || ''];
+                        for (const value of values) {
+                            if (!value) continue;
+                            for (const part of value.split(',')) {
+                                const candidate = part.trim().split(/\s+/)[0];
+                                if (candidate && isMediaUrl(candidate)) urls.push(new URL(candidate, location.href).href);
+                            }
                         }
                     }
+                    mediaUrls = Array.from(new Set(urls));
                 }
-                if (isMediaUrl(postUrl)) urls.push(new URL(postUrl).href);
-                const mediaUrls = Array.from(new Set(urls)).sort((a, b) => {
-                    const rank = value => /thumbnail|\/thumbs\/|_thumb/i.test(value) ? 0 :
-                        /full|original/i.test(value) ? 1000 : 10;
-                    return rank(b) - rank(a);
-                });
                 if (!mediaUrls.length) continue;
-
                 seen.add(itemId);
                 const tags = Array.from(document.querySelectorAll(
                     profile === 'rule34' ? '#tag-list a, .tag-list a, li.tag a' : '.tag-list a, #tags a'))
-                    .map(node => (node.textContent || '').trim())
-                    .filter(Boolean).slice(0, 64);
+                    .map(node => (node.textContent || '').trim()).filter(Boolean).slice(0, 64);
                 captured.push({
-                    itemId,
-                    postUrl,
+                    itemId, postUrl,
                     title: anchor.querySelector('img[title]')?.getAttribute('title') ||
                         images[0]?.getAttribute('title') || document.querySelector('h1')?.textContent || '',
-                    description: images[0]?.alt || '',
-                    tags,
-                    previewUrl: mediaUrls[mediaUrls.length - 1],
-                    mediaUrls
+                    description: images[0]?.alt || '', tags,
+                    previewUrl: mediaUrls[0], mediaUrls
                 });
             }
             if (captured.length && window.chrome?.webview?.postMessage)
@@ -124,7 +146,40 @@ internal sealed partial class GalleryController
                     return url.pathname.match(/\/post\/show\/(\d+)/i)?.[1] || null;
                 } catch { return null; }
             };
-            const scan = () => {
+            const isRule34OriginalUrl = raw => {
+                try {
+                    const url = new URL(raw, location.href);
+                    return isMediaUrl(url.href) &&
+                        !/(^|\/)(thumbnails?|samples?)(\/|$)/i.test(url.pathname) &&
+                        !/(^|[_-])(thumb|sample|preview)([_-]|\.)/i.test(url.pathname);
+                } catch { return false; }
+            };
+            const resolveRule34Original = async (postUrl, itemId) => {
+                try {
+                    let page = document;
+                    if (itemIdFrom(location.href) !== itemId) {
+                        const response = await fetch(postUrl, {
+                            method: 'GET', credentials: 'include', redirect: 'follow',
+                            headers: { 'Accept': 'text/html' }
+                        });
+                        if (!response.ok) return null;
+                        page = new DOMParser().parseFromString(await response.text(), 'text/html');
+                    }
+                    const mainImage = page.querySelector('#image, img#main_image');
+                    if (!mainImage) return null;
+                    for (const candidate of [
+                        mainImage.getAttribute('data-file-url'),
+                        mainImage.getAttribute('data-original'),
+                        mainImage.getAttribute('src'),
+                        mainImage.getAttribute('data-src')
+                    ]) {
+                        if (candidate && isRule34OriginalUrl(candidate))
+                            return new URL(candidate, postUrl).href;
+                    }
+                } catch { }
+                return null;
+            };
+            const scan = async () => {
                 const anchors = Array.from(document.querySelectorAll('a[href]'));
                 const detailImage = profile === 'rule34'
                     ? document.querySelector('#image, img#image, img#main_image')
@@ -138,27 +193,25 @@ internal sealed partial class GalleryController
                     const itemId = itemIdFrom(postUrl);
                     if (!itemId || !/^\d{1,30}$/.test(itemId) || seen.has(itemId)) continue;
                     const images = Array.from(anchor.querySelectorAll('img'));
-                    const urls = [];
-                    for (const image of images) {
-                        const values = [
-                            image.getAttribute('data-original'), image.getAttribute('data-file-url'),
-                            image.getAttribute('data-src'), image.currentSrc, image.src,
-                            image.getAttribute('srcset') || ''
-                        ];
-                        for (const value of values) {
-                            if (!value) continue;
-                            for (const part of value.split(',')) {
-                                const candidate = part.trim().split(/\s+/)[0];
-                                if (candidate && isMediaUrl(candidate)) urls.push(new URL(candidate, location.href).href);
+                    let mediaUrls;
+                    if (profile === 'rule34') {
+                        const original = await resolveRule34Original(postUrl, itemId);
+                        mediaUrls = original ? [original] : [];
+                    } else {
+                        const urls = [];
+                        for (const image of images) {
+                            const values = [image.getAttribute('data-original'), image.getAttribute('data-file-url'),
+                                image.getAttribute('data-src'), image.currentSrc, image.src, image.getAttribute('srcset') || ''];
+                            for (const value of values) {
+                                if (!value) continue;
+                                for (const part of value.split(',')) {
+                                    const candidate = part.trim().split(/\s+/)[0];
+                                    if (candidate && isMediaUrl(candidate)) urls.push(new URL(candidate, location.href).href);
+                                }
                             }
                         }
+                        mediaUrls = Array.from(new Set(urls));
                     }
-                    if (isMediaUrl(postUrl)) urls.push(new URL(postUrl).href);
-                    const mediaUrls = Array.from(new Set(urls)).sort((a, b) => {
-                        const rank = value => /thumbnail|\/thumbs\/|_thumb/i.test(value) ? 0 :
-                            /full|original/i.test(value) ? 1000 : 10;
-                        return rank(b) - rank(a);
-                    });
                     if (!mediaUrls.length) continue;
                     seen.add(itemId);
                     const tags = Array.from(document.querySelectorAll(
@@ -169,10 +222,10 @@ internal sealed partial class GalleryController
                         title: anchor.querySelector('img[title]')?.getAttribute('title') ||
                             images[0]?.getAttribute('title') || document.querySelector('h1')?.textContent || '',
                         description: images[0]?.alt || '', tags,
-                        previewUrl: mediaUrls[mediaUrls.length - 1], mediaUrls
+                        previewUrl: mediaUrls[0], mediaUrls
                     });
                 }
-                if (captured.length && window.chrome?.webview?.postMessage) {
+            if (captured.length && window.chrome?.webview?.postMessage) {
                     window.chrome.webview.postMessage(JSON.stringify(captured));
                     return captured.length;
                 }
@@ -185,9 +238,9 @@ internal sealed partial class GalleryController
             let timer = null;
             const interval = Math.max(500, Math.min(5000,
                 Number(window.__pictureMobverSiteInterval) || 1500));
-            const step = () => {
+            const step = async () => {
                 if (stopped || waitingForHost) return;
-                if (scan() > 0) { waitingForHost = true; return; }
+                if (await scan() > 0) { waitingForHost = true; return; }
                 const atBottom = window.scrollY + window.innerHeight >=
                     document.documentElement.scrollHeight - 8;
                 idleAtBottom = atBottom ? idleAtBottom + 1 : 0;
