@@ -9,6 +9,7 @@ using PictureMobver.Infrastructure.Sources.Yandere;
 using PictureMobver.Infrastructure.Sources.Zerochan;
 using PictureMobver.Infrastructure.Sources.Gelboru;
 using PictureMobver.Infrastructure.Sources.Rule34;
+using PictureMobver.Infrastructure.Sources.SiteWebView;
 
 
 using System.Net;
@@ -33,6 +34,45 @@ public sealed class GalleryViewerProviderContractTests
             .ToArray();
 
         Assert.Empty(missing);
+    }
+
+    [Theory]
+    [InlineData("https://img.rule34.xxx/thumbnails/801.jpg")]
+    [InlineData("https://img.rule34.xxx/samples/801.jpg")]
+    [InlineData("https://img.rule34.xxx/images/801_thumb.jpg")]
+    public void Rule34_webview_rejects_thumbnail_and_sample_urls(string mediaUrl)
+    {
+        using var provider = new SiteWebViewGalleryProvider(SiteWebViewProfile.Rule34);
+        var payload = $"""
+            [{
+              "itemId":"801",
+              "postUrl":"https://rule34.xxx/index.php?page=post&s=view&id=801",
+              "previewUrl":"{{mediaUrl}}",
+              "mediaUrls":["{{mediaUrl}}"]
+            }]
+            """;
+
+        Assert.Equal(0, provider.PublishCapturedItems(payload));
+        Assert.Equal(0, provider.CapturedImageCount);
+    }
+
+    [Fact]
+    public void Rule34_webview_accepts_original_image_url()
+    {
+        using var provider = new SiteWebViewGalleryProvider(SiteWebViewProfile.Rule34);
+        const string payload = """
+            [{
+              "itemId":"801",
+              "postUrl":"https://rule34.xxx/index.php?page=post&s=view&id=801",
+              "previewUrl":"https://img.rule34.xxx/images/1/801.jpg",
+              "mediaUrls":["https://img.rule34.xxx/images/1/801.jpg"]
+            }]
+            """;
+
+        Assert.Equal(1, provider.PublishCapturedItems(payload));
+        Assert.Equal(1, provider.CapturedImageCount);
+        Assert.Equal("https://img.rule34.xxx/images/1/801.jpg",
+            Assert.Single(provider.DrainPendingDownloadPosts()).FileUrl);
     }
 
     private static readonly byte[] ExpectedImageBytes = [0xFF, 0xD8, 0xFF, 0xD9];
