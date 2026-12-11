@@ -56,7 +56,7 @@ internal sealed partial class GalleryController
                         if (!response.ok) return null;
                         page = new DOMParser().parseFromString(await response.text(), 'text/html');
                     }
-                    const mainImage = page.querySelector('#image, img#main_image');
+                    const mainImage = page.querySelector('img#image, img#main_image');
                     if (!mainImage) return null;
                     for (const candidate of [
                         mainImage.getAttribute('data-file-url'),
@@ -165,7 +165,7 @@ internal sealed partial class GalleryController
                         if (!response.ok) return null;
                         page = new DOMParser().parseFromString(await response.text(), 'text/html');
                     }
-                    const mainImage = page.querySelector('#image, img#main_image');
+                    const mainImage = page.querySelector('img#image, img#main_image');
                     if (!mainImage) return null;
                     for (const candidate of [
                         mainImage.getAttribute('data-file-url'),
