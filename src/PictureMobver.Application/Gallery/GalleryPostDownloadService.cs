@@ -82,7 +82,11 @@ public sealed class GalleryPostDownloadService
 
                 lastError = failure.Message;
                 failureCategory = failure.Category;
-                applicationError = transferAttempt.Result.Error;
+
+                // Keep the public application error synchronized with the final
+                // normalized failure category (including the HTTP 404/410 override).
+                applicationError = failure.ToError();
+
                 var retryFallback = failure.Category == DownloadFailureCategory.RateLimited
                     ? TimeSpan.FromSeconds(Math.Min(2 * (1 << Math.Min(attemptCount - 1, 3)), 15))
                     : _retryDelay;
