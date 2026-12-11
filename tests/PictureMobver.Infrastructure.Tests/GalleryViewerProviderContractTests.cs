@@ -43,7 +43,7 @@ public sealed class GalleryViewerProviderContractTests
     public void Rule34_webview_rejects_thumbnail_and_sample_urls(string mediaUrl)
     {
         using var provider = new SiteWebViewGalleryProvider(SiteWebViewProfile.Rule34);
-        var payload = $"""
+        var payload = """
             [{
               "itemId":"801",
               "postUrl":"https://rule34.xxx/index.php?page=post&s=view&id=801",
