@@ -166,17 +166,60 @@ dotnet run --project src/PictureMobver.App
 dotnet test PictureMobver.sln -c Release
 ```
 
-### Publish
+### Runtime assets and platform selection
 
-Publish separately for each target runtime:
+The app project supports filtering NuGet runtime assets in **both Debug and Release** configurations. This controls which platform-specific files are copied to the build output's `runtimes` directory. It does not make platform-specific native dependencies portable: choose a RID that matches the machine where the app will run.
+
+The setting is controlled with MSBuild properties:
+
+| Property | Values | Meaning |
+| --- | --- | --- |
+| `PictureMobverRuntimeMode` | `All` | Default. Keep the current behavior and allow all runtime assets selected by package restore. |
+| `PictureMobverRuntimeMode` | `CurrentPlatform` | Select the RID detected by the installed .NET SDK on the build machine. |
+| `PictureMobverRuntimeMode` | `Custom` | Select one explicitly specified RID using `PictureMobverRuntimeIdentifier`. |
+
+The mode is not tied to the build configuration, so the same options work with `-c Debug` and `-c Release`. Release currently enables Native AOT; Debug does not.
+
+Examples (PowerShell or a shell with the same `dotnet` syntax):
 
 ```sh
-dotnet publish src/PictureMobver.App -c Release -r win-x64
-dotnet publish src/PictureMobver.App -c Release -r linux-x64
-dotnet publish src/PictureMobver.App -c Release -r osx-arm64
+# Default: preserve all runtime assets (Debug or Release)
+dotnet build src/PictureMobver.App -c Debug
+dotnet build src/PictureMobver.App -c Release
+
+# Keep only runtime assets for the current build machine
+dotnet build src/PictureMobver.App -c Debug -p:PictureMobverRuntimeMode=CurrentPlatform
+dotnet build src/PictureMobver.App -c Release -p:PictureMobverRuntimeMode=CurrentPlatform
+
+# Explicit target: Windows x64
+dotnet build src/PictureMobver.App -c Debug -p:PictureMobverRuntimeMode=Custom -p:PictureMobverRuntimeIdentifier=win-x64
+dotnet build src/PictureMobver.App -c Release -p:PictureMobverRuntimeMode=Custom -p:PictureMobverRuntimeIdentifier=win-x64
+```
+
+Common RIDs you can use with `Custom`:
+
+| Platform | RID |
+| --- | --- |
+| Windows x64 | `win-x64` |
+| Windows ARM64 | `win-arm64` |
+| Linux x64 | `linux-x64` |
+| Linux ARM64 | `linux-arm64` |
+| macOS Intel | `osx-x64` |
+| macOS Apple Silicon | `osx-arm64` |
+
+To add another platform, pass its .NET RID as `PictureMobverRuntimeIdentifier`. The list above is a set of common examples, not an exhaustive list. Check the [.NET RID catalog](https://learn.microsoft.com/en-us/dotnet/core/rid-catalog) for other supported targets.
+
+Publish one target RID per command. For example:
+
+```sh
+dotnet publish src/PictureMobver.App -c Release -p:PictureMobverRuntimeMode=Custom -p:PictureMobverRuntimeIdentifier=win-x64
+dotnet publish src/PictureMobver.App -c Release -p:PictureMobverRuntimeMode=Custom -p:PictureMobverRuntimeIdentifier=linux-x64
+dotnet publish src/PictureMobver.App -c Release -p:PictureMobverRuntimeMode=Custom -p:PictureMobverRuntimeIdentifier=osx-arm64
 ```
 
 Use `osx-x64` for Intel Macs. Native AOT publishing must be performed with the appropriate toolchain for the target OS. Native dependency availability can differ by platform; check the runtime assets of native libraries before treating every feature as portable to every target.
+
+When switching RIDs, use separate publish output directories or clean the previous output to avoid mixing files from different targets. A single `RuntimeIdentifier` represents one target platform; build/publish each target separately rather than passing a semicolon-separated RID list to this setting.
 
 ## Tests
 
