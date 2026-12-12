@@ -92,14 +92,13 @@ internal static class EHentaiHtmlParser
     /// <summary>Search listing cursor: the explicit "Next" anchor (id="unext"), resolved against the site root.</summary>
     public static string? GetSearchNextUrl(Uri baseUri, string html)
     {
-        var match = BareNextLink.Match(html);
+        var match = NextLinkTag.Match(html);
         return match.Success
             ? ResolveSitePage(baseUri, WebUtility.HtmlDecode(match.Groups["url"].Value)).AbsoluteUri
             : null;
     }
 
-    public static bool HasSearchNextPage(string html) =>
-        Regex.IsMatch(html, @"<a\b[^>]*\bid=[""']unext[""'][^>]*\bhref=[""']", IgnoreCaseSingleLine);
+    public static bool HasSearchNextPage(string html) => NextLinkTag.IsMatch(html);
 
     /// <summary>
     /// Next gallery listing page: an explicit id="unext" anchor, otherwise the right arrow of the numeric
