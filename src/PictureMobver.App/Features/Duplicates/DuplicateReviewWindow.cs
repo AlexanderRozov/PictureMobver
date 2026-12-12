@@ -123,12 +123,15 @@ public sealed class DuplicateReviewWindow : Window
                 ?? throw new InvalidDataException("Unsupported image.");
             var sourceInfo = codec.Info;
             var decodedBytes = (long)sourceInfo.Width * sourceInfo.Height * 4;
+            var peakDecodedBytes = codec.EncodedOrigin == SKEncodedOrigin.TopLeft
+                ? decodedBytes
+                : checked(decodedBytes * 2);
             if (sourceInfo.Width <= 0 || sourceInfo.Height <= 0 ||
                 sourceInfo.Width > ImageDecodeLimits.MaximumImageDimension ||
                 sourceInfo.Height > ImageDecodeLimits.MaximumImageDimension ||
-                decodedBytes > ImageDecodeLimits.MaximumDecodedImageBytes)
+                peakDecodedBytes > ImageDecodeLimits.MaximumDecodedImageBytes)
                 throw new InvalidDataException(
-                    $"Image exceeds the {ImageDecodeLimits.MaximumImageDimension} × {ImageDecodeLimits.MaximumImageDimension} dimension or 128 MiB decode limit.");
+                    $"Image exceeds the {ImageDecodeLimits.MaximumImageDimension} × {ImageDecodeLimits.MaximumImageDimension} dimension or 128 MiB decoded working-set limit.");
             using var decoded = SKBitmap.Decode(path)
                 ?? throw new InvalidDataException("Skia could not decode the image.");
             using var oriented = ApplyOrientation(
