@@ -14,6 +14,7 @@ internal static class SkiaBitmapDecoder
 {
     internal const int MaximumPreviewDimension = ImageDecodeLimits.MaximumImageDimension;
     internal const long MaximumPreviewPixels = 4_194_304;
+    internal const long MaximumFullPreviewPixels = ImageDecodeLimits.MaximumDecodedPixels;
     // A 4194x6000 source is about 25.2 MP. Some PNG codecs cannot scale during
     // GetPixels, so allow a bounded native decode for this class of large artwork.
     // The preview itself is still resized to MaximumPreviewPixels before publication.
@@ -26,10 +27,12 @@ internal static class SkiaBitmapDecoder
         Stream stream,
         int maxWidth,
         int maxHeight,
-        string? sourceName = null)
+        string? sourceName = null,
+        long maxPixelCount = MaximumPreviewPixels)
     {
         var bitmap = TryDecodeBounded(
-            stream, maxWidth, maxHeight, out var result, out _, sourceName);
+            stream, maxWidth, maxHeight, out var result, out _, sourceName,
+            maxPixelCount: maxPixelCount);
         return bitmap ?? throw new InvalidDataException(
             $"Skia image decode failed ({result}){FormatSourceName(sourceName)}.");
     }
@@ -42,10 +45,15 @@ internal static class SkiaBitmapDecoder
         out SKEncodedOrigin encodedOrigin,
         string? sourceName = null,
         SKColorType colorType = SKColorType.Bgra8888,
-        SKAlphaType alphaType = SKAlphaType.Premul)
+        SKAlphaType alphaType = SKAlphaType.Premul,
+        long maxPixelCount = MaximumPreviewPixels)
     {
         ArgumentNullException.ThrowIfNull(stream);
         ValidateBounds(maxWidth, maxHeight);
+        if (maxPixelCount <= 0 || maxPixelCount > ImageDecodeLimits.MaximumDecodedPixels)
+            throw new ArgumentOutOfRangeException(nameof(maxPixelCount));
+        maxWidth = Math.Min(maxWidth, ImageDecodeLimits.MaximumImageDimension);
+        maxHeight = Math.Min(maxHeight, ImageDecodeLimits.MaximumImageDimension);
 
         using var codec = SKCodec.Create(stream)
             ?? throw new InvalidDataException(
@@ -68,7 +76,8 @@ internal static class SkiaBitmapDecoder
             swapsDimensions ? maxHeight : maxWidth,
             swapsDimensions ? maxWidth : maxHeight,
             colorType,
-            alphaType);
+            alphaType,
+            maxPixelCount);
 
         // Ask the codec for a scale it actually supports. Passing an arbitrary
         // target size to GetPixels causes InvalidScale for codecs with discrete
@@ -87,7 +96,7 @@ internal static class SkiaBitmapDecoder
         // supported scales instead of attempting an unbounded native decode.
         for (var attempt = 0;
              attempt < 8 &&
-             (long)supportedSize.Width * supportedSize.Height > MaximumPreviewPixels;
+             (long)supportedSize.Width * supportedSize.Height > maxPixelCount;
              attempt++)
         {
             var smallerScale = desiredScale * Math.Pow(0.75, attempt + 1);
@@ -267,10 +276,11 @@ internal static class SkiaBitmapDecoder
         int maxWidth,
         int maxHeight,
         SKColorType colorType,
-        SKAlphaType alphaType)
+        SKAlphaType alphaType,
+        long maxPixelCount = MaximumPreviewPixels)
     {
         var scaleForPixelBudget = Math.Sqrt(
-            MaximumPreviewPixels / ((double)sourceWidth * sourceHeight));
+            maxPixelCount / ((double)sourceWidth * sourceHeight));
         var scale = Math.Min(
             1d,
             Math.Min(
