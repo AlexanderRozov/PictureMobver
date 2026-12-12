@@ -8,6 +8,54 @@ internal sealed class ResponseOwnedStream(Stream inner, HttpResponseMessage resp
 {
     private bool _disposed;
 
+    public const string ImageAccept = "image/avif,image/webp,image/apng,image/*,*/*;q=0.8";
+
+    /// <summary>
+    /// GETs <paramref name="uri"/> with headers-only buffering, runs the provider's own response validation and
+    /// returns the body wrapped so that disposing it also disposes the response.
+    /// </summary>
+    public static async Task<Stream> OpenAsync(
+        HttpClient client,
+        Uri uri,
+        Action<HttpRequestMessage> configure,
+        Action<HttpResponseMessage> validate,
+        CancellationToken cancellationToken)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Get, uri);
+        configure(request);
+        var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
+        try
+        {
+            validate(response);
+            return new ResponseOwnedStream(await response.Content.ReadAsStreamAsync(cancellationToken), response);
+        }
+        catch
+        {
+            response.Dispose();
+            throw;
+        }
+    }
+
+    /// <summary>Standard image GET: success status plus a guard against HTML/JSON/XML challenge pages.</summary>
+    public static Task<Stream> OpenImageAsync(
+        HttpClient client, Uri uri, Uri? referrer, CancellationToken cancellationToken) =>
+        OpenAsync(
+            client,
+            uri,
+            request =>
+            {
+                if (referrer is not null)
+                    request.Headers.Referrer = referrer;
+                request.Headers.Accept.ParseAdd(ImageAccept);
+            },
+            response =>
+            {
+                response.EnsureSuccessStatusCode();
+                MediaResponseValidator.EnsureImageContentType(
+                    response.Content.Headers.ContentType?.MediaType, uri.Host);
+            },
+            cancellationToken);
+
     public override bool CanRead => inner.CanRead;
     public override bool CanSeek => inner.CanSeek;
     public override bool CanWrite => false;

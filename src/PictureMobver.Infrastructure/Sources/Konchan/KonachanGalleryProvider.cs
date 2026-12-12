@@ -44,12 +44,7 @@ public sealed class KonachanGalleryProvider : SimpleBooruGalleryProviderBase
         if (document.RootElement.ValueKind != JsonValueKind.Array)
             return [];
 
-        return document.RootElement.EnumerateArray()
-            .Select(item => String(item, "name"))
-            .Where(name => !string.IsNullOrWhiteSpace(name))
-            .Distinct(StringComparer.OrdinalIgnoreCase)
-            .Take(12)
-            .ToArray()!;
+        return ReadTagNames(document.RootElement);
     }
 }
 

@@ -138,17 +138,15 @@ public sealed class PixivGalleryProvider : IGallerySourceProvider, IViewerMediaP
     public async Task<Stream> OpenReadAsync(Uri mediaUri, CancellationToken cancellationToken = default)
     {
         ValidateMediaUri(mediaUri);
-        using var request = new HttpRequestMessage(HttpMethod.Get, mediaUri);
-        request.Headers.Referrer = SiteUri;
-        request.Headers.Accept.ParseAdd("image/avif,image/webp,image/apng,image/*,*/*;q=0.8");
-        var response = await _client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
-        try
-        {
-            EnsureImageResponse(response, mediaUri);
-            var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
-            return new ResponseOwnedStream(stream, response);
-        }
-        catch { response.Dispose(); throw; }
+        return await ResponseOwnedStream.OpenAsync(
+            _client, mediaUri,
+            request =>
+            {
+                request.Headers.Referrer = SiteUri;
+                request.Headers.Accept.ParseAdd(ResponseOwnedStream.ImageAccept);
+            },
+            response => EnsureImageResponse(response, mediaUri),
+            cancellationToken);
     }
 
     public async Task<GalleryMediaResponse> OpenDownloadAsync(

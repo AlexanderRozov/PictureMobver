@@ -189,20 +189,11 @@ public sealed class WallhavenGalleryProvider : IGallerySourceProvider, IViewerMe
     public async Task<Stream> OpenReadAsync(Uri mediaUri, CancellationToken cancellationToken = default)
     {
         ValidateMediaUri(mediaUri);
-        using var request = new HttpRequestMessage(HttpMethod.Get, mediaUri);
-        var response = await _httpClient.SendAsync(
-            request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
-        try
-        {
-            EnsureMediaResponse(response, mediaUri);
-            var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
-            return new ResponseOwnedStream(stream, response);
-        }
-        catch
-        {
-            response.Dispose();
-            throw;
-        }
+        return await ResponseOwnedStream.OpenAsync(
+            _httpClient, mediaUri,
+            _ => { },
+            response => EnsureMediaResponse(response, mediaUri),
+            cancellationToken);
     }
 
     public async Task<GalleryMediaResponse> OpenDownloadAsync(

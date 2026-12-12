@@ -149,17 +149,8 @@ public sealed class PinterestWebViewGalleryProvider : IGallerySourceProvider, IV
     public async Task<Stream> OpenReadAsync(Uri mediaUri, CancellationToken cancellationToken = default)
     {
         ValidateMediaUri(mediaUri);
-        using var request = new HttpRequestMessage(HttpMethod.Get, mediaUri);
-        request.Headers.Referrer = new Uri("https://www.pinterest.com/");
-        request.Headers.Accept.ParseAdd("image/avif,image/webp,image/apng,image/*,*/*;q=0.8");
-        var response = await _client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
-        try
-        {
-            response.EnsureSuccessStatusCode();
-            MediaResponseValidator.EnsureImageContentType(response.Content.Headers.ContentType?.MediaType, mediaUri.Host);
-            return new ResponseOwnedStream(await response.Content.ReadAsStreamAsync(cancellationToken), response);
-        }
-        catch { response.Dispose(); throw; }
+        return await ResponseOwnedStream.OpenImageAsync(
+            _client, mediaUri, new Uri("https://www.pinterest.com/"), cancellationToken);
     }
 
     public async Task<string> DownloadAsync(GalleryPost post, string destinationDirectory, CancellationToken cancellationToken = default)

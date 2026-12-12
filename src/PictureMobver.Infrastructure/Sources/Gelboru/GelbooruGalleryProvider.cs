@@ -244,8 +244,7 @@ public class GelbooruGalleryProvider : BooruGalleryProviderBase
             var root = json.RootElement.ValueKind == JsonValueKind.Array ? json.RootElement :
                 json.RootElement.ValueKind == JsonValueKind.Object && json.RootElement.TryGetProperty("tag", out var tags) ? tags : default;
             if (root.ValueKind != JsonValueKind.Array) return [];
-            return root.EnumerateArray().Select(x => String(x, "name"))
-                .Where(x => !string.IsNullOrWhiteSpace(x)).Distinct(StringComparer.OrdinalIgnoreCase).Take(12).ToArray()!;
+            return ReadTagNames(root);
         }
         catch (HttpRequestException ex) when (ex.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
         {

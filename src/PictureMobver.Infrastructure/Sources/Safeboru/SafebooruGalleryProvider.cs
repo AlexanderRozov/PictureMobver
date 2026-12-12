@@ -64,11 +64,6 @@ public sealed class SafebooruGalleryProvider : SimpleBooruGalleryProviderBase
         if (!TryGetArray(document.RootElement, out var tags))
             return [];
 
-        return tags.EnumerateArray()
-            .Select(item => String(item, "name"))
-            .Where(name => !string.IsNullOrWhiteSpace(name))
-            .Distinct(StringComparer.OrdinalIgnoreCase)
-            .Take(12)
-            .ToArray()!;
+        return ReadTagNames(tags);
     }
 }

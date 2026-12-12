@@ -128,19 +128,16 @@ public sealed class ZerochanGalleryProvider : IGallerySourceProvider, IDisposabl
     public async Task<Stream> OpenReadAsync(Uri mediaUri, CancellationToken cancellationToken = default)
     {
         ValidateMediaUri(mediaUri);
-        var request = new HttpRequestMessage(HttpMethod.Get, mediaUri);
-        request.Headers.UserAgent.ParseAdd(Volatile.Read(ref _userAgent));
-        request.Headers.Referrer = _baseUri;
-        request.Headers.Accept.ParseAdd("image/avif,image/webp,image/apng,image/*,*/*;q=0.8");
-        var response = await _client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
-        request.Dispose();
-        try
-        {
-            EnsureImageResponse(response, mediaUri);
-            var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
-            return new ResponseOwnedStream(stream, response);
-        }
-        catch { response.Dispose(); throw; }
+        return await ResponseOwnedStream.OpenAsync(
+            _client, mediaUri,
+            request =>
+            {
+                request.Headers.UserAgent.ParseAdd(Volatile.Read(ref _userAgent));
+                request.Headers.Referrer = _baseUri;
+                request.Headers.Accept.ParseAdd(ResponseOwnedStream.ImageAccept);
+            },
+            response => EnsureImageResponse(response, mediaUri),
+            cancellationToken);
     }
 
     public async Task<GalleryMediaResponse> OpenDownloadAsync(

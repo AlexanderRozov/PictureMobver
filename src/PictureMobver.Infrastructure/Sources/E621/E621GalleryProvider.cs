@@ -122,7 +122,6 @@ public sealed class E621GalleryProvider(HttpClient? client = null)
         await WaitForRequestSlotAsync(cancellationToken);
         using var json = await GetJsonAsync(url, cancellationToken);
         if (json.RootElement.ValueKind != JsonValueKind.Array) return [];
-        return json.RootElement.EnumerateArray().Select(x => String(x, "name"))
-            .Where(x => !string.IsNullOrWhiteSpace(x)).Distinct(StringComparer.OrdinalIgnoreCase).Take(12).ToArray()!;
+        return ReadTagNames(json.RootElement);
     }
 }

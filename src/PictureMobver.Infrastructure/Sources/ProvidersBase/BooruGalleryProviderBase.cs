@@ -342,7 +342,14 @@ public abstract class BooruGalleryProviderBase : IGalleryProgressSourceProvider,
     protected static IReadOnlyList<string> SplitTags(string? value) =>
         string.IsNullOrWhiteSpace(value) ? [] : value.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
 
+    /// <summary>Distinct, non-empty "name" values of a JSON tag array, capped for autocomplete lists.</summary>
+    protected static IReadOnlyList<string> ReadTagNames(JsonElement tagArray, int limit = 12) =>
+        tagArray.EnumerateArray()
+            .Select(x => String(x, "name"))
+            .Where(x => !string.IsNullOrWhiteSpace(x))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .Take(limit)
+            .ToArray()!;
+
     public void Dispose() { if (_ownsClient) _client.Dispose(); }
-
-
 }
