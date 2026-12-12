@@ -69,7 +69,7 @@ public sealed class SkiaImageFilePreviewDecoder : IImageFilePreviewDecoder
                 SKColorType.Rgba8888, SKAlphaType.Premul,
                 SkiaBitmapDecoder.MaximumFullPreviewPixels)
                 ?? throw new InvalidDataException(
-                    $"Skia image decode failed ({fallbackResult}) for {sourceName}."),
+                    $"Skia image decode failed ({result}); RGBA fallback failed ({fallbackResult}) for {sourceName}."),
             cancellationToken).ConfigureAwait(false);
         using var normalized = SkiaBitmapDecoder.ResizeAndNormalize(
             fallback, maxWidth, maxHeight, SkiaBitmapDecoder.MaximumFullPreviewPixels);
