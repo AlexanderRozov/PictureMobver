@@ -73,7 +73,7 @@ public sealed class ComfyUiClient : ICharacterAiBackend
             nodeTypes.Add(property.Name);
 
         return new CharacterAiCapabilities(
-            new HashSet<string>(["workflowExecution", "imageUpload", "history", "cancellation"], StringComparer.Ordinal),
+            new HashSet<string>(new[] { "workflowExecution", "imageUpload", "history", "cancellation" }, StringComparer.Ordinal),
             nodeTypes);
     }
 
@@ -90,10 +90,21 @@ public sealed class ComfyUiClient : ICharacterAiBackend
         if (imageBytes.Length > MaxImageResponseBytes)
             throw new ArgumentException("Image exceeds the configured ComfyUI upload limit.", nameof(imageBytes));
 
+        var safeFileName = Path.GetFileName(fileName);
+        if (string.IsNullOrWhiteSpace(safeFileName))
+            throw new ArgumentException("A valid image file name is required.", nameof(fileName));
+
+        var parsedContentType = MediaTypeHeaderValue.Parse(contentType);
+        if (parsedContentType.MediaType is null ||
+            !parsedContentType.MediaType.StartsWith("image/", StringComparison.OrdinalIgnoreCase))
+        {
+            throw new ArgumentException("ComfyUI upload content type must be an image media type.", nameof(contentType));
+        }
+
         using var form = new MultipartFormDataContent();
         var imageContent = new ByteArrayContent(imageBytes);
-        imageContent.Headers.ContentType = MediaTypeHeaderValue.Parse(contentType);
-        form.Add(imageContent, "image", Path.GetFileName(fileName));
+        imageContent.Headers.ContentType = parsedContentType;
+        form.Add(imageContent, "image", safeFileName);
         form.Add(new StringContent("true"), "overwrite");
         form.Add(new StringContent("input"), "type");
 
