@@ -10,11 +10,14 @@ namespace PictureMobver.App;
 /// <summary>Copies a Skia BGRA preview buffer into an Avalonia-owned writable surface.</summary>
 internal static class SkiaPreviewBitmapFactory
 {
+    public const int MaximumImageDimension = 10_000;
+
     public static unsafe WriteableBitmap Create(SKBitmap preview)
     {
         ArgumentNullException.ThrowIfNull(preview);
         var info = preview.Info;
         if (info.Width <= 0 || info.Height <= 0 ||
+            info.Width > MaximumImageDimension || info.Height > MaximumImageDimension ||
             info.ColorType != SKColorType.Bgra8888 ||
             info.AlphaType != SKAlphaType.Premul ||
             preview.RowBytes < checked(info.Width * 4) ||
@@ -54,6 +57,7 @@ internal static class SkiaPreviewBitmapFactory
     {
         ArgumentNullException.ThrowIfNull(preview);
         if (preview.Width <= 0 || preview.Height <= 0 ||
+            preview.Width > MaximumImageDimension || preview.Height > MaximumImageDimension ||
             preview.RowBytes < checked(preview.Width * 4) ||
             preview.Pixels.Length < checked(preview.RowBytes * preview.Height))
             throw new InvalidDataException("The Skia preview buffer has invalid dimensions or stride.");
