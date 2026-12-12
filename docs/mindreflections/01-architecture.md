@@ -2,9 +2,9 @@
 
 ## Processes
 ```
-MindReflections.App (Avalonia) ───────────┐
-mref (CLI) ────────────────────────────┼─ HTTP + SSE on loopback ─▶ mref-host (.NET 10)
-mref-mcp (stdio) ◀── AI agent ────────┘                             │
+PictureMobver.App (embedded Character Studio) ──┐
+mref (CLI) ─────────────────────────────────────┼─ HTTP + SSE on loopback ─▶ mref-host (.NET 10)
+mref-mcp (stdio) ◀── AI agent ──────────────────┘                             │
                                   ┌──────────────────┬──────────────────┤
                                   ▼                  ▼                  ▼
                         ComfyUI (Python venv)  Blender --background  pm_native (C++)
