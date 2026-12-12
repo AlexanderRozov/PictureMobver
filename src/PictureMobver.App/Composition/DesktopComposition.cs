@@ -139,6 +139,7 @@ public sealed class DesktopComposition : IDisposable
         var imageConverter = new SkiaImageConverter();
         IImageCompressor imageCompressor = new SkiaImageCompressor();
         IAnimatedImageDecoder animationDecoder = new SkiaAnimatedImageDecoderAdapter();
+        IImageFilePreviewDecoder imageFilePreviewDecoder = new SkiaImageFilePreviewDecoder();
         IWeightedCache<string, byte[]> thumbnailByteCache = new WeightedLruCache<string, byte[]>(64L * 1024 * 1024);
         IGalleryThumbnailRenderer thumbnailRenderer = new SkiaGalleryThumbnailRendererAdapter();
 
@@ -181,6 +182,7 @@ public sealed class DesktopComposition : IDisposable
         services.AddSingleton(imageConverter);
         services.AddSingleton<IImageConverter>(imageConverter);
         services.AddSingleton<IAnimatedImageDecoder>(animationDecoder);
+        services.AddSingleton<IImageFilePreviewDecoder>(imageFilePreviewDecoder);
         services.AddSingleton(imageCompressor);
         services.AddSingleton<IImageCompressor>(imageCompressor);
         services.AddSingleton(thumbnailByteCache);
@@ -267,6 +269,7 @@ public sealed class DesktopComposition : IDisposable
         CreateLogger<GalleryImageViewerWindow>(),
         _services.GetRequiredService<IImageConverter>(),
         _services.GetRequiredService<IAnimatedImageDecoder>(),
+        _services.GetRequiredService<IImageFilePreviewDecoder>(),
         _services.GetRequiredService<IWeightedCache<string, byte[]>>(),
         _services.GetRequiredService<IGalleryThumbnailRenderer>(),
         CreateXCaptureProviderBridge(),
