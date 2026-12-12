@@ -243,20 +243,27 @@ public sealed class CharacterProjectStore : ICharacterProjectStore
             throw new InvalidDataException("Character project identifier does not match its directory.");
         if (string.IsNullOrWhiteSpace(project.Name) || project.Name.Length > 160)
             throw new InvalidDataException("Character project name is invalid.");
+        if (project.Canvas is null || project.Source is null)
+            throw new InvalidDataException("Character project canvas and source are required.");
         ValidateCanvas(project.Canvas.Width, project.Canvas.Height);
+        ValidateAssetReference(project.Source);
         if (project.Source.Width != project.Canvas.Width || project.Source.Height != project.Canvas.Height)
             throw new InvalidDataException("Character canvas dimensions must match the source image.");
         if (project.Layers is null || project.Layers.Count > MaximumLayers)
             throw new InvalidDataException($"Character project cannot contain more than {MaximumLayers} layers.");
-        ValidateAssetReference(project.Source);
 
         var ids = new HashSet<Guid>();
+        var zIndexes = new HashSet<int>();
         foreach (var layer in project.Layers)
         {
+            if (layer is null)
+                throw new InvalidDataException("Character project contains an empty layer entry.");
             if (layer.Id == Guid.Empty || !ids.Add(layer.Id))
                 throw new InvalidDataException("Character layer identifiers must be unique and non-empty.");
             if (string.IsNullOrWhiteSpace(layer.Name) || layer.Name.Length > 160)
                 throw new InvalidDataException("Character layer name is invalid.");
+            if (!Enum.IsDefined(layer.Role) || !zIndexes.Add(layer.ZIndex))
+                throw new InvalidDataException("Character layer roles must be valid and z-order values must be unique.");
             if (!double.IsFinite(layer.Opacity) || layer.Opacity is < 0 or > 1)
                 throw new InvalidDataException("Character layer opacity must be between zero and one.");
             ValidateAssetReference(layer.Asset);
