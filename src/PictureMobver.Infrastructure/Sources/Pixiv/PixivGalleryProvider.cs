@@ -7,6 +7,7 @@ using System.Globalization;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Text.Json;
+using PictureMobver.Application.Gallery.Download;
 
 namespace PictureMobver.Infrastructure.Sources.Pixiv;
 

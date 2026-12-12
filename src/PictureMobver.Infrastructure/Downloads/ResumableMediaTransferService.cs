@@ -5,6 +5,7 @@ using System.Net;
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using PictureMobver.Infrastructure.Diagnostics;
+using PictureMobver.Application.Gallery.Download;
 
 namespace PictureMobver.Infrastructure.Downloads;
 
