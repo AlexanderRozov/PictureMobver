@@ -124,14 +124,17 @@ public sealed partial class CompressorView : UserControl
                     eligible++;
 
                 var status = !supported ? Strings.Status_CompressionUnsupported :
-                    info.Length <= threshold ? "Below threshold" : "Ready";
+                    info.Length <= threshold ? Strings.Status_CompressionRowBelowThreshold : Strings.Status_CompressionReady;
                 _rows.Add(new CompressionRow(
                     Path.GetFileName(file),
                     FormatBytes(info.Length),
                     "—",
                     "—",
                     status,
-                    file));
+                    file)
+                {
+                    IsEligible = isEligible
+                });
             }
 
             ScanSummaryLabel.Text = string.Format(Strings.Status_CompressionScanSummary, found, eligible);
@@ -150,7 +153,7 @@ public sealed partial class CompressorView : UserControl
         if (_isRunning || string.IsNullOrWhiteSpace(_sourceDirectory))
             return;
 
-        var candidates = _rows.Where(row => row.Status == "Ready").ToArray();
+        var candidates = _rows.Where(row => row.IsEligible).ToArray();
         if (candidates.Length == 0)
         {
             ProgressLabel.Text = Strings.Status_CompressionNoEligible;
