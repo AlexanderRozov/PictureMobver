@@ -44,9 +44,9 @@ public sealed class OpenCvInpaintingEngine : IInpaintingEngine
             if (info.Width <= 0 || info.Height <= 0 ||
                 info.Width > ImageDecodeLimits.MaximumImageDimension ||
                 info.Height > ImageDecodeLimits.MaximumImageDimension ||
-                pixelCount > 16_777_216)
+                pixelCount > 8_000_000)
                 throw new InvalidDataException(
-                    $"Retouch input exceeds the {ImageDecodeLimits.MaximumImageDimension} × {ImageDecodeLimits.MaximumImageDimension} dimension or 16 MP working-set limit.");
+                    $"Retouch input exceeds the {ImageDecodeLimits.MaximumImageDimension} × {ImageDecodeLimits.MaximumImageDimension} dimension or 8 MP working-set limit.");
         }
 
         using var source = Cv2.ImRead(request.SourcePath, ImreadModes.Unchanged);
