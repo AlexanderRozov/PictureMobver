@@ -74,7 +74,8 @@ public sealed class CharacterProjectStoreTests
             await Assert.ThrowsAsync<InvalidDataException>(() =>
                 store.CreateAsync("Invalid", "invalid.png", new byte[] { 1, 2, 3, 4 }, 1, 1));
 
-            Assert.Empty(Directory.Exists(root) ? Directory.EnumerateFileSystemEntries(root) : []);
+            if (Directory.Exists(root))
+                Assert.Empty(Directory.EnumerateFileSystemEntries(root));
         }
         finally
         {
