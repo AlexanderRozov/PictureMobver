@@ -1,5 +1,5 @@
 # M22. Embedded Character Studio UI
-**Path:** `src/PictureMobver.App/CharacterStudio` · **Depends on:** M19 typed client and Character API contract
+**Path:** `src/PictureMobver.App/Features/CharacterStudio` · **Depends on:** M19 typed client and Character API contract
 
 ## Product decision
 The Character Studio editor is part of the existing PictureMobver Avalonia application. Do not create `PictureMobver.MindReflections.App` or a second desktop application. MindReflections remains a headless local daemon; its `IMrefClient` is the only integration surface used by the editor.
