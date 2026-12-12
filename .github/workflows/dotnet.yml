@@ -8,6 +8,7 @@ on:
       - feature/x-webview2-gallery
       - feature/gallery-viewer-architecture
       - feature/media-library-foundation
+      - feature/localize-status-strings-issue-30
   workflow_dispatch:
 
 jobs:
