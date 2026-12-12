@@ -139,6 +139,7 @@ internal sealed partial class GalleryController : IDisposable
         _downloadAllViewModel = new DownloadAllViewModel();
 
         _view.GalleryResultsList.ItemsSource = _galleryPosts;
+        ConfigureWebCaptureBrowsers();
     }
 
     private bool _galleryDownloadRunning
@@ -285,12 +286,9 @@ internal sealed partial class GalleryController : IDisposable
         _view.GalleryDestinationButton.Click += async (_, _) =>
         {
             await ChooseGalleryDestinationAsync();
-            _view.PinterestBrowserDestinationLabel.Text = _galleryDestination ?? "No download folder selected";
-            UpdateSiteBrowserDestinationLabels();
-            await QueuePendingXMediaAsync();
-            await QueuePendingPinterestMediaAsync();
-            await QueuePendingSiteMediaAsync(_zerochanWebViewProvider, new SiteBrowserControls(_view.ZerochanBrowserAddressBox, _view.ZerochanBrowserOpenButton, _view.ZerochanBrowserCaptureButton, _view.ZerochanBrowserDestinationButton, _view.ZerochanBrowserStatusLabel, _view.ZerochanBrowserStartButton, _view.ZerochanBrowserStopButton, _view.ZerochanBrowserDestinationLabel, _view.ZerochanCaptureStatsLabel, _view.ZerochanScrollSpeedSlider, _view.ZerochanScrollSpeedLabel, _view.ZerochanBrowserWebView));
-            await QueuePendingSiteMediaAsync(_rule34WebViewProvider, new SiteBrowserControls(_view.Rule34BrowserAddressBox, _view.Rule34BrowserOpenButton, _view.Rule34BrowserCaptureButton, _view.Rule34BrowserDestinationButton, _view.Rule34BrowserStatusLabel, _view.Rule34BrowserStartButton, _view.Rule34BrowserStopButton, _view.Rule34BrowserDestinationLabel, _view.Rule34CaptureStatsLabel, _view.Rule34ScrollSpeedSlider, _view.Rule34ScrollSpeedLabel, _view.Rule34BrowserWebView));
+            UpdateWebCaptureDestinationLabels();
+            foreach (var browser in _webCaptureBrowsers)
+                await browser.QueuePendingAsync();
         };
         _view.SettingsButton.Click += async (_, _) => await ShowGallerySettingsAsync();
         _view.SettingsButton2.Click += async (_, _) => await ShowGallerySettingsAsync();
@@ -320,15 +318,11 @@ internal sealed partial class GalleryController : IDisposable
 
         UpdateGalleryLoadingPauseButton();
         _ = RestoreGalleryBrowserSessionAsync();
-        _view.XBrowserDestinationLabel.Text = string.IsNullOrWhiteSpace(_galleryDestination)
-            ? "No download folder selected"
-            : _galleryDestination;
-        _view.PinterestBrowserDestinationLabel.Text = _view.XBrowserDestinationLabel.Text;
+        UpdateWebCaptureDestinationLabels();
         _ = EnsureLocalGalleryFileIndexAsync();
 
-        ConfigureXBrowser();
-        ConfigurePinterestBrowser();
-        ConfigureSiteBrowsers();
+        foreach (var browser in _webCaptureBrowsers)
+            browser.Attach();
     }
 
     private void BuildSourceSelectors()
@@ -415,8 +409,8 @@ internal sealed partial class GalleryController : IDisposable
         _galleryLocalTagsCancellation?.Dispose();
         _galleryLocalTagSuggestionsCancellation?.Cancel();
         _galleryLocalTagSuggestionsCancellation?.Dispose();
-        foreach (var gate in _siteBrowserBatchGates.Values)
-            gate.Dispose();
-        _siteBrowserBatchGates.Clear();
+        foreach (var browser in _webCaptureBrowsers)
+            browser.Dispose();
+        _webCaptureBrowsers.Clear();
     }
 }

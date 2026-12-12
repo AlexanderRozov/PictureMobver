@@ -28,8 +28,6 @@ internal sealed partial class GalleryController
     private DownloadAllRun? _downloadAllRun;
     private int _downloadAllPageLimit;
     private int _downloadAllImageLimit;
-    private bool _xCollectionRunning;
-    private bool _xBatchProcessing;
 
     private bool _downloadAllRunning
     {
