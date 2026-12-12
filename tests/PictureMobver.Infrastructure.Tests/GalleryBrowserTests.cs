@@ -373,6 +373,103 @@ public sealed class GalleryBrowserTests
     }
 
     [Fact]
+    public async Task GelbooruProvider_MarksPostPageSampleAsSampleAndDoesNotDownloadItTwice()
+    {
+        const string json = """
+        {"post":[{"id":912,"file_url":"https://img.example.test/original/912.png","preview_url":"https://img.example.test/preview/912.jpg","sample_url":"https://img.example.test/sample/912.jpg","tags":"cat","image":"912.png"}]}
+        """;
+        var directory = Path.Combine(Path.GetTempPath(), "PictureMobverTests", Guid.NewGuid().ToString("N"));
+        var requests = new List<string>();
+        using var client = new HttpClient(new GalleryBrowserStubHandler(request =>
+        {
+            var url = request.RequestUri!.AbsoluteUri;
+            requests.Add(url);
+            if (url.Contains("json=1", StringComparison.Ordinal))
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent(json, Encoding.UTF8, "application/json")
+                };
+            if (url.EndsWith("/original/912.png", StringComparison.Ordinal))
+                return new HttpResponseMessage(HttpStatusCode.NotFound);
+            if (url.Contains("page=post&s=view&id=912", StringComparison.Ordinal))
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent(
+                        """<a id="image" href="https://img.example.test/original/912.png"><img src="https://img.example.test/sample/912.jpg"></a>""",
+                        Encoding.UTF8, "text/html")
+                };
+            if (url.EndsWith("/sample/912.jpg", StringComparison.Ordinal))
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new ByteArrayContent([9, 8, 7, 6])
+                };
+            return new HttpResponseMessage(HttpStatusCode.NotFound);
+        }));
+        using var provider = new GelbooruGalleryProvider(client);
+
+        try
+        {
+            var post = Assert.Single((await provider.SearchAsync(new GallerySearchRequest("cat"))).Posts);
+            var path = await provider.DownloadWithProgressAsync(post, directory, null);
+
+            Assert.EndsWith("gelbooru_912_sample.jpg", path);
+            Assert.Equal(new byte[] { 9, 8, 7, 6 }, await File.ReadAllBytesAsync(path));
+            Assert.Single(requests.Where(url => url.EndsWith("/sample/912.jpg", StringComparison.Ordinal)));
+        }
+        finally
+        {
+            if (Directory.Exists(directory)) Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task GelbooruProvider_UsesPostPageFallbackForResumableDownloads()
+    {
+        const string json = """
+        {"post":[{"id":913,"file_url":"https://img.example.test/original/913.png","preview_url":"https://img.example.test/preview/913.jpg","sample_url":"https://img.example.test/sample/913.jpg","tags":"cat","image":"913.png"}]}
+        """;
+        var directory = Path.Combine(Path.GetTempPath(), "PictureMobverTests", Guid.NewGuid().ToString("N"));
+        using var client = new HttpClient(new GalleryBrowserStubHandler(request =>
+        {
+            var url = request.RequestUri!.AbsoluteUri;
+            if (url.Contains("json=1", StringComparison.Ordinal))
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent(json, Encoding.UTF8, "application/json")
+                };
+            if (url.EndsWith("/original/913.png", StringComparison.Ordinal))
+                return new HttpResponseMessage(HttpStatusCode.NotFound);
+            if (url.Contains("page=post&s=view&id=913", StringComparison.Ordinal))
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent(
+                        """<a id="image" href="https://img.example.test/original/913.png"><img src="https://img.example.test/sample/913.jpg"></a>""",
+                        Encoding.UTF8, "text/html")
+                };
+            if (url.EndsWith("/sample/913.jpg", StringComparison.Ordinal))
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new ByteArrayContent([1, 3, 5, 7])
+                };
+            return new HttpResponseMessage(HttpStatusCode.NotFound);
+        }));
+        using var provider = new GelbooruGalleryProvider(client);
+
+        try
+        {
+            var post = Assert.Single((await provider.SearchAsync(new GallerySearchRequest("cat"))).Posts);
+            var path = await provider.DownloadResumableAsync(post, directory, null);
+
+            Assert.EndsWith("gelbooru_913_sample.jpg", path);
+            Assert.Equal(new byte[] { 1, 3, 5, 7 }, await File.ReadAllBytesAsync(path));
+        }
+        finally
+        {
+            if (Directory.Exists(directory)) Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [Fact]
     public async Task GelbooruProvider_ReadsTotalCountFromXmlResponse()
     {
         const string xml = """
