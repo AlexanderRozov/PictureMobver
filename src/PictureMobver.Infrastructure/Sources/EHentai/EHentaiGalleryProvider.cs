@@ -589,7 +589,7 @@ public sealed class EHentaiGalleryProvider(HttpClient? client = null)
                 new EHentaiArchiveManifest(
                     SourceId, post.Id, galleryUrl, expectedCount, imageIndex, imageIndex,
                     completed, DateTimeOffset.UtcNow),
-                InfrastructureJsonContext.CamelCaseIndented.EHentaiArchiveManifest);
+                InfrastructureJsonContext.Indented.EHentaiArchiveManifest);
             await File.WriteAllTextAsync(manifestTemp, manifest, cancellationToken);
             File.Move(manifestTemp, manifestPath, overwrite: true);
         }
