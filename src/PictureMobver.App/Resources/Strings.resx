@@ -297,4 +297,5 @@
 <data name="Status_DownloadAllStatusWithMessage" xml:space="preserve"><value>Download all · {0} · {1}</value></data>
 <data name="Status_DownloadAllNotDownloadedLog" xml:space="preserve"><value> · {0:N0} not downloaded (see download-all-failed.log)</value></data>
 <data name="Status_DuplicateCurrentPath" xml:space="preserve"><value> · {0}</value></data>
+<data name="Status_CompressionRowFailed" xml:space="preserve"><value>Failed</value></data>
 </root>
