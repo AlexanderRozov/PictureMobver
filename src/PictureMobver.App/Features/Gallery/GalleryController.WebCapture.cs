@@ -28,7 +28,7 @@ internal sealed partial class GalleryController
             () => _galleryDestination,
             ChooseGalleryDestinationAsync,
             UpdateWebCaptureDestinationLabels,
-            () => _galleryQueueInitialization));
+            () => _queuePresenter.Initialization));
 
         _webCaptureBrowsers.Add(new WebCaptureBrowserController(
             WebCaptureProfiles.Pinterest,
@@ -50,7 +50,7 @@ internal sealed partial class GalleryController
             () => _galleryDestination,
             ChooseGalleryDestinationAsync,
             UpdateWebCaptureDestinationLabels,
-            () => _galleryQueueInitialization));
+            () => _queuePresenter.Initialization));
 
         _webCaptureBrowsers.Add(CreateSiteWebCaptureBrowser(
             WebCaptureProfiles.Zerochan,
@@ -93,7 +93,7 @@ internal sealed partial class GalleryController
             () => _galleryDestination,
             ChooseGalleryDestinationAsync,
             UpdateWebCaptureDestinationLabels,
-            () => _galleryQueueInitialization);
+            () => _queuePresenter.Initialization);
 
     private void UpdateWebCaptureDestinationLabels()
     {

@@ -49,6 +49,8 @@ internal sealed partial class GalleryController : IDisposable
     private readonly GalleryThumbnailCoordinator _thumbnailCoordinator;
     private readonly GalleryThumbnailAcquisitionService _thumbnailAcquisition;
     private readonly GalleryQueueViewModel _galleryQueueViewModel;
+    private readonly GalleryDownloadQueuePresenter _queuePresenter;
+    private readonly GalleryLocalTagsPresenter _localTagsPresenter;
 
     private readonly ObservableCollection<GalleryPostPreview> _galleryPosts = [];
     // Complete search result set. The observable collection contains only items matching
@@ -70,7 +72,6 @@ internal sealed partial class GalleryController : IDisposable
     private string? _localGalleryIndexedDirectory;
     private string? _localGalleryIndexBuildingDirectory;
     private Task _localGalleryIndexRefreshTask = Task.CompletedTask;
-    private Task _galleryQueueInitialization = Task.CompletedTask;
     private ScrollViewer? _galleryResultsScrollViewer;
     private GalleryImageViewerWindow? _sequentialGalleryViewer;
     private string? _galleryDestination;
@@ -90,20 +91,14 @@ internal sealed partial class GalleryController : IDisposable
     private bool _galleryThumbnailsSuppressedForLargeResult;
     private bool _gallerySearchInProgress;
     private bool _isSyncingGallerySelection;
-    private bool _isApplyingQueueOrder;
     private bool _isRestoringGallerySession;
     private int? _galleryRestoreThumbnailCursor;
     private double _galleryRestoreScrollOffset;
     private Bitmap? _galleryPreviewBitmap;
     private CancellationTokenSource? _galleryPreviewCancellation;
     private CancellationTokenSource? _galleryThumbnailsCancellation;
-    private CancellationTokenSource? _galleryDownloadCancellation;
     private CancellationTokenSource? _galleryTagSuggestionCancellation;
     private CancellationTokenSource? _galleryNegativeTagSuggestionCancellation;
-    private CancellationTokenSource? _galleryLocalTagsCancellation;
-    private CancellationTokenSource? _galleryLocalTagSuggestionsCancellation;
-    private Guid? _selectedGalleryTagAssetId;
-    private GalleryPostPreview? _selectedGalleryTagsPreview;
 
     public GalleryController(
         GalleryView view,
@@ -137,16 +132,29 @@ internal sealed partial class GalleryController : IDisposable
         _galleryTags = services.LocalTags;
         _galleryQueueViewModel = new GalleryQueueViewModel(_galleryQueue);
         _downloadAllViewModel = new DownloadAllViewModel();
+        _queuePresenter = new GalleryDownloadQueuePresenter(
+            _view,
+            _galleryQueueViewModel,
+            () => _galleryProviders.Providers,
+            () => _gallerySearchInProgress,
+            () => _downloadAllRunning,
+            EnsureGalleryDestinationAsync,
+            () => _galleryDestination,
+            () => EnsureLocalGalleryFileIndexAsync(forceRefresh: true, reloadThumbnails: true));
+        _localTagsPresenter = new GalleryLocalTagsPresenter(
+            _view,
+            _galleryTags,
+            preview => _galleryDiscoveredPosts.Contains(preview),
+            () => (_criteria.IncludedTags.Count > 0 || _criteria.ExcludedTags.Count > 0) &&
+                  _galleryDiscoveredPosts.Count > 0,
+            InvalidateLocalGalleryFile,
+            ApplyGalleryFiltersToCurrentResults);
 
         _view.GalleryResultsList.ItemsSource = _galleryPosts;
         ConfigureWebCaptureBrowsers();
     }
 
-    private bool _galleryDownloadRunning
-    {
-        get => _galleryQueueViewModel.IsProcessing;
-        set => _galleryQueueViewModel.SetProcessing(value);
-    }
+    private bool _galleryDownloadRunning => _queuePresenter.IsRunning;
 
     /// <summary>Wires every gallery control to presenter behavior. Called once by the window.</summary>
     public void Attach()
@@ -248,15 +256,15 @@ internal sealed partial class GalleryController : IDisposable
             }
         };
         _view.GalleryLocalTagInput.TextChanged += async (_, _) =>
-            await RefreshGalleryLocalTagSuggestionsAsync();
+            await _localTagsPresenter.RefreshSuggestionsAsync();
         _view.GalleryAddLocalTagButton.Click += async (_, _) =>
-            await AddLocalGalleryTagAsync(_view.GalleryLocalTagInput.Text);
+            await _localTagsPresenter.AddAsync(_view.GalleryLocalTagInput.Text);
         _view.GalleryLocalTagInput.KeyDown += async (_, e) =>
         {
             if (e.Key == Key.Enter)
             {
                 e.Handled = true;
-                await AddLocalGalleryTagAsync(_view.GalleryLocalTagInput.Text);
+                await _localTagsPresenter.AddAsync(_view.GalleryLocalTagInput.Text);
             }
         };
         _view.GalleryLocalTagSuggestions.PointerReleased += async (_, e) =>
@@ -264,14 +272,14 @@ internal sealed partial class GalleryController : IDisposable
             if (e.GetCurrentPoint(_view.GalleryLocalTagSuggestions).Properties.PointerUpdateKind ==
                     PointerUpdateKind.LeftButtonReleased &&
                 _view.GalleryLocalTagSuggestions.SelectedItem is string tag)
-                await AddLocalGalleryTagAsync(tag);
+                await _localTagsPresenter.AddAsync(tag);
         };
         _view.GalleryLocalTagSuggestions.KeyDown += async (_, e) =>
         {
             if (e.Key == Key.Enter && _view.GalleryLocalTagSuggestions.SelectedItem is string tag)
             {
                 e.Handled = true;
-                await AddLocalGalleryTagAsync(tag);
+                await _localTagsPresenter.AddAsync(tag);
                 _view.GalleryLocalTagInput.Focus();
             }
         };
@@ -298,15 +306,15 @@ internal sealed partial class GalleryController : IDisposable
         _view.GallerySequentialButton.Click += async (_, _) => await StartSequentialGalleryLoadingAsync();
         _view.GallerySequentialStopButton.Click += async (_, _) => await StopSequentialGalleryLoadingFromPanelAsync();
         _view.GalleryDownloadAllStopButton.Click += (_, _) => StopDownloadAll();
-        _view.GalleryQueuePauseButton.Click += (_, _) => PauseGalleryDownloads();
-        _view.GalleryQueueResumeButton.Click += async (_, _) => await ResumeGalleryDownloadsAsync();
-        _view.GalleryQueueOrderComboBox.SelectionChanged += async (_, _) => await ChangeGalleryQueueOrderAsync();
-        _view.GalleryQueueRetryButton.Click += async (_, _) => await RetryFailedGalleryDownloadsAsync();
-        _view.GalleryQueueRemoveSelectedButton.Click += async (_, _) => await RemoveSelectedGalleryQueueItemsAsync();
-        _view.GalleryQueueClearCompletedButton.Click += async (_, _) => await ClearCompletedGalleryQueueItemsAsync();
-        _view.GalleryQueueClearAllButton.Click += async (_, _) => await ClearAllGalleryQueueItemsAsync();
+        _view.GalleryQueuePauseButton.Click += (_, _) => _queuePresenter.Pause();
+        _view.GalleryQueueResumeButton.Click += async (_, _) => await _queuePresenter.ResumeAsync();
+        _view.GalleryQueueOrderComboBox.SelectionChanged += async (_, _) => await _queuePresenter.ChangeOrderAsync();
+        _view.GalleryQueueRetryButton.Click += async (_, _) => await _queuePresenter.RetryFailedAsync();
+        _view.GalleryQueueRemoveSelectedButton.Click += async (_, _) => await _queuePresenter.RemoveSelectedAsync();
+        _view.GalleryQueueClearCompletedButton.Click += async (_, _) => await _queuePresenter.ClearCompletedAsync();
+        _view.GalleryQueueClearAllButton.Click += async (_, _) => await _queuePresenter.ClearAllAsync();
 
-        _galleryQueueInitialization = LoadGalleryQueueAsync();
+        _queuePresenter.Initialize();
 
         LoadDownloadAllSettings();
 
@@ -395,20 +403,16 @@ internal sealed partial class GalleryController : IDisposable
         }
         _galleryDiscoveredPosts.Clear();
         _galleryPreviewBitmap?.Dispose();
-        _galleryDownloadCancellation?.Cancel();
-        _galleryDownloadCancellation?.Dispose();
         _downloadAllRun?.Cancel();
         _downloadAllCancellation?.Cancel();
         _downloadAllCancellation?.Dispose();
+        _queuePresenter.Cancel();
         _galleryThumbnailCache.Clear();
         _galleryTagSuggestionCancellation?.Cancel();
         _galleryTagSuggestionCancellation?.Dispose();
         _galleryNegativeTagSuggestionCancellation?.Cancel();
         _galleryNegativeTagSuggestionCancellation?.Dispose();
-        _galleryLocalTagsCancellation?.Cancel();
-        _galleryLocalTagsCancellation?.Dispose();
-        _galleryLocalTagSuggestionsCancellation?.Cancel();
-        _galleryLocalTagSuggestionsCancellation?.Dispose();
+        _localTagsPresenter.Dispose();
         foreach (var browser in _webCaptureBrowsers)
             browser.Dispose();
         _webCaptureBrowsers.Clear();
