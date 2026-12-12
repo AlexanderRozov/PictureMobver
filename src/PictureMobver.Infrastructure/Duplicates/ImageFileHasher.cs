@@ -1,4 +1,5 @@
 using PictureMobver.Core.Duplicates;
+using PictureMobver.Application.Imaging;
 using PictureMobver.Infrastructure.Imaging;
 using SkiaSharp;
 using System.Security.Cryptography;
@@ -13,8 +14,6 @@ namespace PictureMobver.Infrastructure.Duplicates;
 public sealed class ImageFileHasher
 {
     private const int DctInputSize = 32;
-    private const int MaximumImageDimension = 32_768;
-    private const long MaximumDecodedPixels = 100_000_000;
 
     public async Task<DuplicateFileRecord> HashAsync(
         string path,
@@ -65,8 +64,8 @@ public sealed class ImageFileHasher
             encodedOrigin = codec.EncodedOrigin;
 
             if (width <= 0 || height <= 0 ||
-                width > MaximumImageDimension || height > MaximumImageDimension ||
-                (long)width * height > MaximumDecodedPixels)
+                width > ImageDecodeLimits.MaximumImageDimension || height > ImageDecodeLimits.MaximumImageDimension ||
+                (long)width * height > ImageDecodeLimits.MaximumDecodedPixels)
                 throw new InvalidDataException($"Image dimensions are outside the supported limit ({width}x{height}).");
 
             isAnimated = codec.FrameCount > 1;
@@ -77,10 +76,14 @@ public sealed class ImageFileHasher
         if (!isAnimated)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            using var decoded = SKBitmap.Decode(fullPath)
-                ?? throw new InvalidDataException("Skia could not decode the image.");
-            using var oriented = SkiaImageOrientation.Apply(decoded, encodedOrigin);
-            using var normalized = Normalize(oriented);
+            await using var hashImageStream = new FileStream(
+                fullPath, FileMode.Open, FileAccess.Read,
+                FileShare.ReadWrite | FileShare.Delete,
+                bufferSize: 64 * 1024,
+                options: FileOptions.Asynchronous | FileOptions.SequentialScan);
+            using var decoded = SkiaBitmapDecoder.DecodeBounded(
+                hashImageStream, DctInputSize, DctInputSize, fullPath);
+            using var normalized = Normalize(decoded);
             pHash = ComputePHash(normalized);
             dHash = ComputeDHash(normalized);
 
