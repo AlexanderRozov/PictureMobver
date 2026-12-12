@@ -14,7 +14,7 @@ Single source of truth for Character Studio progress. Architecture: [Character S
 |---|---|---:|---|
 | M0 | Architecture and ownership alignment with MindReflections | [x] | Embedded editor decision and boundaries documented |
 | M1 | AI backend boundary and typed client | [~] | No direct ComfyUI coupling in editor; fake-host and transport tests pass |
-| M2 | Local CharacterProject storage and image import | [ ] | Versioned manifest, safe paths, atomic writes, image validation and recovery |
+| M2 | Local CharacterProject storage and image import | [~] | Versioned manifest, safe paths, atomic writes, image validation and recovery |
 | M3 | Character understanding and decomposition | [ ] | Editable semantic proposal with masks, confidence and occlusion metadata |
 | M4 | Layer reconstruction and editor workflow | [ ] | Review/accept flow, independent RGBA layers and persistent editor stack |
 | M5 | Rigging and animation | [ ] | Editable rig, deterministic runtime, expressions and bounded physics |
@@ -53,15 +53,15 @@ Single source of truth for Character Studio progress. Architecture: [Character S
 
 **Goal:** Durable editor document independent of AI runtime availability.
 
-- [ ] Finalize versioned `.character` manifest and semantic role vocabulary.
-- [ ] Implement create/open/save and atomic asset/manifest writes.
-- [ ] Validate relative paths, traversal, hashes, signatures and decoded dimensions.
-- [ ] Enforce maximum image dimensions of 10,000 × 10,000 and bounded decoded memory.
-- [ ] Preserve immutable original source and stable IDs for layers/assets.
-- [ ] Implement project recovery and missing/corrupt asset diagnostics.
-- [ ] Add source-generated JSON metadata and round-trip tests.
+- [x] Add versioned `.character` manifest and initial semantic role vocabulary.
+- [x] Implement create/open/save for project manifest and immutable source image.
+- [x] Add atomic source/manifest writes, relative-path containment and reparse-point rejection.
+- [x] Validate hashes, image signatures, encoded dimensions (10,000 px maximum) and decoded preview bounds.
+- [x] Preserve immutable original source and stable IDs for layers/assets.
+- [~] Add source-generated JSON metadata and storage tests; authored but not executed.
+- [ ] Add recovery diagnostics and migration handling for future schema versions.
 
-**Exit:** project survives close/reopen; failed writes cannot expose a manifest referencing incomplete assets.
+**Exit:** project survives close/reopen; failed writes cannot expose a manifest referencing incomplete assets. Initial create/open/save implementation is present; tests and recovery diagnostics remain pending.
 
 ## M3 — Character understanding and decomposition
 
