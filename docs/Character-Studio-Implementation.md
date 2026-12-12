@@ -128,9 +128,11 @@ The milestone definitions, task-level checklists, completion gates and current s
 
 ## 9. Current implementation status
 
-The initial branch contains a direct ComfyUI HTTP transport spike, provider-neutral request records and offline HTTP tests. This work is **not the final integration boundary** after the MindReflections decision. The direct ComfyUI client/settings registration in PictureMobver is transitional and must be replaced by the typed MindReflections client before M1 can be considered complete. The test suite has not been executed in this environment.
+The initial branch contains a direct ComfyUI HTTP transport spike, provider-neutral request records and offline HTTP tests. This is **not the final integration boundary**: direct ComfyUI settings/client registration in PictureMobver is transitional and must be replaced by the typed MindReflections client before M1 is complete. Tests have not been executed.
 
-MindReflections documentation now defines a headless daemon and typed client; no MindReflections runtime projects currently exist in this repository. The next implementation sequence is: (1) finish/re-align the transport spike and test it, (2) implement versioned local CharacterProject storage in PictureMobver, (3) implement/consume the Mref client contract and fake-host tests, (4) add the embedded editor shell, then (5) connect the character analysis/decomposition pipeline. Do not claim end-to-end generation until the daemon, workflows and GPU smoke test exist.
+MindReflections documentation now defines a headless daemon/client and M23 Character Pipeline; no MindReflections runtime projects currently exist in this repository. M2 has started: Core character manifest records, an Application project-store contract, Infrastructure create/open/save persistence, atomic writes, safe relative paths, reparse-point rejection, SHA-256 verification and bounded image validation have been added. Persistence tests are authored but not executed.
+
+Next: finish M2 validation/recovery and execute tests; implement the AOT-safe Mref client/launcher contract; add the embedded editor shell; then connect character analysis/decomposition. Do not claim end-to-end generation until the daemon, workflows and GPU smoke test exist.
 
 ## 10. Integration decision
 
