@@ -39,7 +39,6 @@ internal sealed class GalleryViewerImagePresenter
 
     public async Task<Bitmap> DecodePngAsync(
         byte[] pngBytes,
-        bool limitWidth,
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(pngBytes);
