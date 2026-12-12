@@ -1,3 +1,4 @@
+using PictureMobver.App.Resources;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
@@ -114,7 +115,7 @@ public sealed class DuplicateFinderWindow : Window
         root.Children.Add(_progressBar);
         _status = new TextBlock
         {
-            Text = "Ready. No scan is running.",
+            Text = Strings.Status_DuplicateReady,
             Foreground = Avalonia.Media.Brushes.LightGray,
             TextWrapping = Avalonia.Media.TextWrapping.Wrap
         };
@@ -138,7 +139,7 @@ public sealed class DuplicateFinderWindow : Window
             if (_resultRowGroups.TryGetValue(_resultsList.SelectedIndex, out var group))
             {
                 await new DuplicateReviewWindow(group, _repository).ShowDialog(this);
-                _status.Text = "Review closed. Run a new scan to refresh the duplicate results after any file operation.";
+                _status.Text = Strings.Status_DuplicateReviewClosed;
             }
         };
         _resultsList.SelectionChanged += (_, _) =>
@@ -199,12 +200,12 @@ public sealed class DuplicateFinderWindow : Window
                 _dHashThresholdSlider.Value = previousScan.DHashDistanceThreshold ?? 10;
                 UpdateThresholdLabel();
                 RenderResults(previousScan);
-                _status.Text = $"Showing last completed scan from {previousScan.CompletedAtUtc.LocalDateTime:g}. Start a new scan when ready.";
+                _status.Text = string.Format(Strings.Status_DuplicateLoadSavedScan, previousScan.CompletedAtUtc.LocalDateTime);
             }
         }
         catch (Exception exception)
         {
-            _status.Text = $"Could not load saved folders: {exception.Message}";
+            _status.Text = string.Format(Strings.Status_DuplicateLoadFoldersFailed, exception.Message);
         }
     }
 
@@ -214,7 +215,7 @@ public sealed class DuplicateFinderWindow : Window
         if (path is null || _persistentRoots.Contains(path, StringComparer.OrdinalIgnoreCase)) return;
         await _repository.AddPersistentRootAsync(path);
         _persistentRoots.Add(path);
-        _status.Text = "Permanent folder added. Scanning has not started.";
+        _status.Text = Strings.Status_DuplicatePermanentAdded;
     }
 
     private async Task RemovePersistentRootAsync()
@@ -222,7 +223,7 @@ public sealed class DuplicateFinderWindow : Window
         if (_persistentList.SelectedItem is not string path) return;
         await _repository.RemovePersistentRootAsync(path);
         _persistentRoots.Remove(path);
-        _status.Text = "Folder removed from the permanent list. Existing files were not changed.";
+        _status.Text = Strings.Status_DuplicatePermanentRemoved;
     }
 
     private async Task AddTemporaryRootAsync()
@@ -230,7 +231,7 @@ public sealed class DuplicateFinderWindow : Window
         var path = await PickFolderAsync("Add one-time folder");
         if (path is null || _temporaryRoots.Contains(path, StringComparer.OrdinalIgnoreCase)) return;
         _temporaryRoots.Add(path);
-        _status.Text = "Temporary folder added. It will not be saved between runs.";
+        _status.Text = Strings.Status_DuplicateTemporaryAdded;
     }
 
     private Task ClearTemporaryRoots()
@@ -254,7 +255,7 @@ public sealed class DuplicateFinderWindow : Window
             .Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
         if (directories.Length == 0)
         {
-            _status.Text = "Add at least one permanent or one-time folder first.";
+            _status.Text = Strings.Status_DuplicateAddFolderFirst;
             return;
         }
 
@@ -266,11 +267,7 @@ public sealed class DuplicateFinderWindow : Window
             _progressBar.Value = value.DiscoveredFiles == 0
                 ? 0
                 : value.ProcessedFiles * 100d / value.DiscoveredFiles;
-            _status.Text = $"Scanning {value.ProcessedFiles:N0}/{value.DiscoveredFiles:N0} · " +
-                           $"failed {value.FailedFiles:N0}" +
-                           (string.IsNullOrWhiteSpace(value.CurrentPath)
-                               ? string.Empty
-                               : $" · {Path.GetFileName(value.CurrentPath)}");
+            _status.Text = string.Format(Strings.Status_DuplicateScanning, value.ProcessedFiles, value.DiscoveredFiles, value.FailedFiles, string.IsNullOrWhiteSpace(value.CurrentPath) ? string.Empty : $" · {Path.GetFileName(value.CurrentPath)}");
         });
 
         try
@@ -293,8 +290,7 @@ public sealed class DuplicateFinderWindow : Window
             var unavailableRoot = result.Errors.Any(error => selectedRoots.Contains(Path.GetFullPath(error.Path)));
             if (unavailableRoot)
             {
-                _status.Text = "Scan incomplete: at least one selected folder was unavailable. " +
-                               "The last completed results were retained; accessible file hashes were cached.";
+                _status.Text = Strings.Status_DuplicateScanIncomplete;
                 foreach (var error in result.Errors.Take(20))
                     _results.Add($"[SCAN ERROR] {error.Path} — {error.Message}");
             }
@@ -304,24 +300,16 @@ public sealed class DuplicateFinderWindow : Window
                     await _repository.SaveLastCompletedScanAsync(result);
 
                 RenderResults(result);
-                _status.Text = (_temporaryRoots.Count == 0
-                               ? "Completed"
-                               : "One-time scan completed (results are session-only)") +
-                               $" · {result.Files.Count:N0} files · " +
-                               $"{result.ExactGroups.Count:N0} exact groups · " +
-                               $"{result.VisualGroups.Count:N0} visual groups " +
-                               $"(pHash ≤ {result.PHashDistanceThreshold}, dHash ≤ {result.DHashDistanceThreshold}) · " +
-                               $"{result.Errors.Count:N0} file errors · " +
-                               $"recoverable {FormatBytes(result.ExactGroups.Concat(result.VisualGroups).Sum(group => group.WastedBytes))}";
+                _status.Text = string.Format(Strings.Status_DuplicateScanComplete, _temporaryRoots.Count == 0 ? Strings.Status_DuplicateScanCompleted : Strings.Status_DuplicateOneTimeCompleted, result.Files.Count, result.ExactGroups.Count, result.VisualGroups.Count, result.PHashDistanceThreshold, result.DHashDistanceThreshold, result.Errors.Count, FormatBytes(result.ExactGroups.Concat(result.VisualGroups).Sum(group => group.WastedBytes)));
             }
         }
         catch (OperationCanceledException)
         {
-            _status.Text = "Scan cancelled. Completed hashes were cached; previous displayed results were kept.";
+            _status.Text = Strings.Status_DuplicateScanCanceled;
         }
         catch (Exception exception)
         {
-            _status.Text = $"Scan failed: {exception.Message}";
+            _status.Text = string.Format(Strings.Status_DuplicateScanFailed, exception.Message);
         }
         finally
         {
