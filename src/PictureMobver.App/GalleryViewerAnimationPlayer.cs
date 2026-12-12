@@ -76,7 +76,7 @@ internal sealed class GalleryViewerAnimationPlayer : IDisposable
             EnsureGeneration(generation);
             playbackCancellation.Token.ThrowIfCancellationRequested();
             firstFrame = await _imagePresenter.DecodePngAsync(
-                firstFramePng, limitWidth: true, playbackCancellation.Token);
+                firstFramePng, playbackCancellation.Token);
             EnsureGeneration(generation);
             playbackCancellation.Token.ThrowIfCancellationRequested();
 
@@ -236,7 +236,7 @@ internal sealed class GalleryViewerAnimationPlayer : IDisposable
         if (!ReferenceEquals(encodedBytes, _encodedBytes))
             return;
 
-        var frameBitmap = await _imagePresenter.DecodePngAsync(pngBytes, limitWidth: false, token);
+        var frameBitmap = await _imagePresenter.DecodePngAsync(pngBytes, token);
         if (generation != _playbackGeneration ||
             token.IsCancellationRequested ||
             !ReferenceEquals(encodedBytes, _encodedBytes))
