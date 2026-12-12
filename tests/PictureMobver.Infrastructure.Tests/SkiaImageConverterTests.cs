@@ -19,7 +19,7 @@ public sealed class SkiaImageConverterTests
         var sourcePath = CreateTemporaryImage();
         try
         {
-            var converter = new SkiaImageConverter();
+            IImageConverter converter = new SkiaImageConverter();
 
             var result = await converter.ConvertAsync(sourcePath, outputFormat);
 
