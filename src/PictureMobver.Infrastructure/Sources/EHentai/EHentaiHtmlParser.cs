@@ -12,9 +12,6 @@ internal static class EHentaiHtmlParser
 {
     private const RegexOptions IgnoreCaseSingleLine = RegexOptions.IgnoreCase | RegexOptions.Singleline;
 
-    private static readonly Regex BareNextLink = new(
-        @"<a\b[^>]*\bid=[""']unext[""'][^>]*\bhref=[""'](?<url>[^""']+)[""']", IgnoreCaseSingleLine);
-
     private static readonly Regex NextLinkTag = new(
         @"<a\b(?=[^>]*\bid\s*=\s*[""']unext[""'])(?=[^>]*\bhref\s*=\s*[""'](?<url>[^""']+)[""'])[^>]*>",
         IgnoreCaseSingleLine);
