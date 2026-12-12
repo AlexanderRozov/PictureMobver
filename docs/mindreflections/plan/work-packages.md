@@ -14,6 +14,7 @@ Sizes: S, M, L are relative effort, not time. `requires` marks work needing a GP
 | M6 | Unreal and custom engine |
 | M7 | sprites and motion |
 | M8 | release |
+| M9 | Character Studio: understanding, semantic layers, reconstruction and editable rig; editor embedded in PictureMobver |
 
 ## Milestone M0
 | WP | Wave | Size | Requires | Depends on | Deliverable | Done when |
@@ -96,7 +97,7 @@ Sizes: S, M, L are relative effort, not time. `requires` marks work needing a GP
 | WP16-03 | 8 | M | engine | WP16-02, WP12-02, WP13-02 | Unity sprites, clips, video | engine test |
 | WP17-02 | 8 | M | engine | WP17-01, WP12-02, WP13-02 | Unreal flipbooks and media | engine test |
 
-## Milestone M8
+## Milestone M9 — Character Studio\n| WP | Wave | Size | Requires | Depends on | Deliverable | Done when |\n|---|---|---|---|---|---|---|\n| WP23-01 | 1 | M | - | WP01-01 | Character domain and proposal contracts | schema and deterministic validation tests |\n| WP23-02 | 2 | L | gpu | WP05-01, WP07-02, WP14-01 | pose/keypoint and semantic segmentation stages | fixture and model smoke tests; confidence/occlusion metadata |\n| WP23-03 | 3 | L | gpu | WP23-02, WP12-01 | occlusion reconstruction, layer composition and QA | extracted/reconstructed provenance and human review gate |\n| WP23-04 | 4 | L | gpu | WP23-03 | rig proposal and deterministic 2D runtime | rig round-trip and deformation/physics tests |\n| WP23-05 | 5 | M | - | WP19-03, WP22-01, WP23-03 | Character API/client endpoints and embedded editor integration | fake-host end-to-end inside PictureMobver |\n\n## Milestone M8
 | WP | Wave | Size | Requires | Depends on | Deliverable | Done when |
 |---|---|---|---|---|---|---|
 | WP08-03 | 4 | M | - | WP08-02 | Repair, update, rollback, uninstall | M08 acceptance |
