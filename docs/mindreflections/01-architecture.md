@@ -21,10 +21,11 @@ MindReflections/src/
   PictureMobver.MindReflections.Contracts       HTTP/SSE DTOs, source-generated JSON
   PictureMobver.MindReflections.Client          typed daemon client
   PictureMobver.MindReflections.Host / .Cli / .Mcp    M19–M21
-  PictureMobver.MindReflections.App             M22
+  PictureMobver.MindReflections.Client / .Contracts  typed AOT-safe API client
   PictureMobver.MindReflections.Export.Gltf / .Unity / .Unreal
 MindReflections/native, python, recipes, profiles, policy, integrations, tests
-shared/PictureMobver.Bridge                     the only shared project
+shared/PictureMobver.Bridge                     selection/provenance package contract
+PictureMobver.App                               embedded Character Studio UI via Client
 ```
 
 ## Dependency rules
