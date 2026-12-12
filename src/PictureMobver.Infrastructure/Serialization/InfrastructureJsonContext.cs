@@ -1,11 +1,11 @@
-using System.Text.Json;
-using System.Text.Json.Serialization;
 using PictureMobver.Application.Gallery;
 using PictureMobver.Application.Gallery.Download;
 using PictureMobver.Core.Duplicates;
 using PictureMobver.Core.Models;
 using PictureMobver.Infrastructure.Diagnostics;
 using PictureMobver.Infrastructure.Downloads;
+using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace PictureMobver.Infrastructure.Serialization;
 

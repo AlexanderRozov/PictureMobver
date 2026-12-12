@@ -1,7 +1,7 @@
-using PictureMobver.Core.Models;
-using PictureMobver.Application.Sources;
-using System.Net;
 using PictureMobver.Application.Gallery.Download;
+using PictureMobver.Application.Sources;
+using PictureMobver.Core.Models;
+using System.Net;
 
 namespace PictureMobver.Application.Gallery;
 
@@ -63,7 +63,7 @@ public sealed class SearchGalleryPageUseCase
             {
                 lastError = ex;
             }
-            
+
             var delay = GetRetryDelay(lastError!, attempt);
             await Task.Delay(delay, cancellationToken);
         }

@@ -1,5 +1,5 @@
-using PictureMobver.Infrastructure.Imaging;
 using PictureMobver.Application.Compression;
+using PictureMobver.Infrastructure.Imaging;
 using SkiaSharp;
 
 namespace PictureMobver.Infrastructure.Compression;

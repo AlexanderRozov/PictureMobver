@@ -1,12 +1,11 @@
-using PictureMobver.App.Resources;
-using PictureMobver.Application.LocalLibrary;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
 using PictureMobver.App.Features.Duplicates;
+using PictureMobver.App.Resources;
 using PictureMobver.Core;
 using PictureMobver.Core.Duplicates;
-using System.Collections.ObjectModel;
 using PictureMobver.Infrastructure.Duplicates;
+using System.Collections.ObjectModel;
 
 namespace PictureMobver.App.Features.LocalLibrary;
 

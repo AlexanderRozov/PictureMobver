@@ -57,31 +57,31 @@ internal sealed class GalleryViewerController
         switch (_navigator.PlanNext())
         {
             case ViewerStep.NextMedia:
-            {
-                var previousMediaIndex = _navigator.MediaIndex;
-                _navigator.MediaIndex++;
-                PublishNavigation();
-                var result = await LoadCurrentMediaAsync(cancellationToken);
-                if (result == GalleryViewerLoadResult.Loaded) return;
-
-                if (result == GalleryViewerLoadResult.OutOfRange)
                 {
-                    _navigator.MarkMediaEnded(previousMediaIndex);
-                    if (_navigator.TryMoveToGallery(1))
-                        await LoadCurrentMediaAsync(cancellationToken);
-                    else
+                    var previousMediaIndex = _navigator.MediaIndex;
+                    _navigator.MediaIndex++;
+                    PublishNavigation();
+                    var result = await LoadCurrentMediaAsync(cancellationToken);
+                    if (result == GalleryViewerLoadResult.Loaded) return;
+
+                    if (result == GalleryViewerLoadResult.OutOfRange)
                     {
-                        PublishNavigation();
-                        await LoadCurrentMediaAsync(cancellationToken);
+                        _navigator.MarkMediaEnded(previousMediaIndex);
+                        if (_navigator.TryMoveToGallery(1))
+                            await LoadCurrentMediaAsync(cancellationToken);
+                        else
+                        {
+                            PublishNavigation();
+                            await LoadCurrentMediaAsync(cancellationToken);
+                        }
+                        return;
                     }
+
+                    _navigator.MediaIndex = previousMediaIndex;
+                    PublishNavigation();
+                    await LoadCurrentMediaAsync(cancellationToken);
                     return;
                 }
-
-                _navigator.MediaIndex = previousMediaIndex;
-                PublishNavigation();
-                await LoadCurrentMediaAsync(cancellationToken);
-                return;
-            }
             case ViewerStep.NextGallery:
                 if (_navigator.TryMoveToGallery(1))
                 {

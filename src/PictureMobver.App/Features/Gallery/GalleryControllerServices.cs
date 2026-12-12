@@ -1,12 +1,10 @@
 using Microsoft.Extensions.Logging;
-using PictureMobver.App;
 using PictureMobver.App.Configuration;
-using PictureMobver.Application.Gallery;
 using PictureMobver.Application.Caching;
+using PictureMobver.Application.Gallery;
 using PictureMobver.Application.Gallery.Download;
 using PictureMobver.Application.Imaging;
 using PictureMobver.Application.Sources;
-using PictureMobver.Core.Abstractions;
 
 namespace PictureMobver.App.Features.Gallery;
 

@@ -1,18 +1,15 @@
-using PictureMobver.App.Resources;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
-using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Threading;
 using PictureMobver.App.Configuration;
+using PictureMobver.App.Resources;
 using PictureMobver.App.ViewModels;
-using PictureMobver.Application.Gallery;
 using PictureMobver.Application.Caching;
-using PictureMobver.Application.Gallery.Download;
+using PictureMobver.Application.Gallery;
 using PictureMobver.Application.Sources;
 using PictureMobver.Core.Abstractions;
-using PictureMobver.Core.Models;
 using System.Collections.ObjectModel;
 
 namespace PictureMobver.App.Features.Gallery;

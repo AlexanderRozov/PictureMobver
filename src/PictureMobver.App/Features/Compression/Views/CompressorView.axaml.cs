@@ -1,6 +1,6 @@
-using PictureMobver.App.Resources;
 using Avalonia.Controls;
 using Avalonia.Platform.Storage;
+using PictureMobver.App.Resources;
 using PictureMobver.Application.Compression;
 using System.Collections.ObjectModel;
 using System.Globalization;

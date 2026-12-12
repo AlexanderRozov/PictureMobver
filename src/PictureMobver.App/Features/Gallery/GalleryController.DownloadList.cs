@@ -1,8 +1,4 @@
 using PictureMobver.App.Resources;
-using Avalonia;
-using Avalonia.Controls;
-using Avalonia.Media;
-using PictureMobver.Application.Gallery;
 using PictureMobver.Core.Abstractions;
 using PictureMobver.Core.Models;
 

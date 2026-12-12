@@ -1,6 +1,8 @@
-using PictureMobver.Application.Gallery;
+using Microsoft.Extensions.Logging;
+using PictureMobver.Application.Gallery.Download;
 using PictureMobver.Core.Abstractions;
 using PictureMobver.Core.Models;
+using PictureMobver.Infrastructure.Diagnostics;
 using PictureMobver.Infrastructure.Downloads;
 using System.Collections.Concurrent;
 using System.Diagnostics;
@@ -8,9 +10,6 @@ using System.Globalization;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Text.Json;
-using Microsoft.Extensions.Logging;
-using PictureMobver.Infrastructure.Diagnostics;
-using PictureMobver.Application.Gallery.Download;
 
 namespace PictureMobver.Infrastructure.Sources.WallHeaven;
 

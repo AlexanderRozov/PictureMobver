@@ -5,13 +5,12 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform.Storage;
+using Microsoft.Extensions.Logging;
+using PictureMobver.App.Features.Gallery;
 using PictureMobver.Application.Gallery;
 using PictureMobver.Application.Imaging;
-using PictureMobver.App.Features.Gallery;
 using PictureMobver.Application.Sources;
-using PictureMobver.Core.Abstractions;
 using PictureMobver.Core.Models;
-using Microsoft.Extensions.Logging;
 
 namespace PictureMobver.App;
 

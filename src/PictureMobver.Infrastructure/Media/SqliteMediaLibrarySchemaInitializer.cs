@@ -1,5 +1,3 @@
-using Microsoft.Data.Sqlite;
-
 namespace PictureMobver.Infrastructure.Media;
 
 /// <summary>Shared schema bootstrapper for Media Library repositories.</summary>

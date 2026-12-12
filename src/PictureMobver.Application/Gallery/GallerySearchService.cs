@@ -1,6 +1,6 @@
-using System.Collections.Concurrent;
 using PictureMobver.Core.Abstractions;
 using PictureMobver.Core.Models;
+using System.Collections.Concurrent;
 
 namespace PictureMobver.Application.Gallery;
 

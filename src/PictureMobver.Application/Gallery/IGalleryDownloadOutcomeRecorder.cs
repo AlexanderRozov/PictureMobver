@@ -1,5 +1,3 @@
-using PictureMobver.Core.Models;
-
 namespace PictureMobver.Application.Gallery;
 
 /// <summary>Application port for recording the durable outcome of any gallery download workflow.</summary>

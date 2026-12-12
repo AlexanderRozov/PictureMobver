@@ -1,14 +1,14 @@
-using PictureMobver.App.Resources;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Media;
+using PictureMobver.App.Resources;
+using PictureMobver.Application.LocalLibrary;
 using PictureMobver.Application.Tags;
 using PictureMobver.Core;
 using PictureMobver.Core.Media;
 using PictureMobver.Core.Tags;
 using System.Collections.ObjectModel;
-using PictureMobver.Application.LocalLibrary;
 
 namespace PictureMobver.App.Features.LocalLibrary;
 
