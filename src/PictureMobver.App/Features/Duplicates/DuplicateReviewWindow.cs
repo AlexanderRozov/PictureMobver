@@ -122,14 +122,16 @@ public sealed class DuplicateReviewWindow : Window
             using var codec = SKCodec.Create(path)
                 ?? throw new InvalidDataException("Unsupported image.");
             var sourceInfo = codec.Info;
+            if (sourceInfo.Width <= 0 || sourceInfo.Height <= 0 ||
+                sourceInfo.Width > ImageDecodeLimits.MaximumImageDimension ||
+                sourceInfo.Height > ImageDecodeLimits.MaximumImageDimension)
+                throw new InvalidDataException("Image dimensions exceed the 10000px safety limit.");
+
             var decodedBytes = (long)sourceInfo.Width * sourceInfo.Height * 4;
             var peakDecodedBytes = codec.EncodedOrigin == SKEncodedOrigin.TopLeft
                 ? decodedBytes
                 : checked(decodedBytes * 2);
-            if (sourceInfo.Width <= 0 || sourceInfo.Height <= 0 ||
-                sourceInfo.Width > ImageDecodeLimits.MaximumImageDimension ||
-                sourceInfo.Height > ImageDecodeLimits.MaximumImageDimension ||
-                peakDecodedBytes > ImageDecodeLimits.MaximumDecodedImageBytes)
+            if (peakDecodedBytes > ImageDecodeLimits.MaximumDecodedImageBytes)
                 throw new InvalidDataException(
                     $"Image exceeds the {ImageDecodeLimits.MaximumImageDimension} × {ImageDecodeLimits.MaximumImageDimension} dimension or 128 MiB decoded working-set limit.");
             using var decoded = SKBitmap.Decode(path)
