@@ -122,7 +122,7 @@ public sealed class CharacterProjectStore : ICharacterProjectStore
             throw new ArgumentException("A valid character project identifier is required.", nameof(projectId));
 
         var projectDirectory = GetProjectDirectory(projectId);
-        var manifestPath = Path.Combine(projectDirectory, "project.json");
+        var manifestPath = ResolveProjectPath(projectDirectory, "project.json");
         if (!File.Exists(manifestPath))
             return null;
 
@@ -305,7 +305,28 @@ public sealed class CharacterProjectStore : ICharacterProjectStore
             throw new InvalidDataException("Character asset path escapes the project directory.");
         }
 
+        var currentPath = Path.GetFullPath(projectDirectory);
+        RejectReparsePoint(currentPath);
+        var relative = Path.GetRelativePath(currentPath, fullPath);
+        foreach (var segment in relative.Split(
+                     [Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar],
+                     StringSplitOptions.RemoveEmptyEntries))
+        {
+            currentPath = Path.Combine(currentPath, segment);
+            if (File.Exists(currentPath) || Directory.Exists(currentPath))
+                RejectReparsePoint(currentPath);
+        }
+
         return fullPath;
+    }
+
+    private static void RejectReparsePoint(string path)
+    {
+        if ((File.Exists(path) || Directory.Exists(path)) &&
+            (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0)
+        {
+            throw new InvalidDataException("Character project assets cannot use symbolic links or reparse points.");
+        }
     }
 
     private static string GetSafeExtension(string fileName)
