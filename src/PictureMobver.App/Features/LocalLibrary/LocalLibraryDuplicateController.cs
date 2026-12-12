@@ -4,7 +4,6 @@ using Avalonia.Interactivity;
 using PictureMobver.App.Features.Duplicates;
 using PictureMobver.Core;
 using PictureMobver.Core.Duplicates;
-using PictureMobver.Infrastructure.Duplicates;
 using System.Collections.ObjectModel;
 
 namespace PictureMobver.App.Features.LocalLibrary;
@@ -17,7 +16,7 @@ internal sealed class LocalLibraryDuplicateController
 {
     private readonly Window _owner;
     private readonly TextBlock _status;
-    private readonly SqliteDuplicateIndexRepository _repository;
+    private readonly IDuplicateIndexRepository _repository;
     private readonly IDuplicateScanner _scanner;
     private readonly ObservableCollection<ImageFileRecord> _allImages;
     private readonly ObservableCollection<ImageFileRecord> _visibleImages;
@@ -25,7 +24,7 @@ internal sealed class LocalLibraryDuplicateController
     public LocalLibraryDuplicateController(
         Window owner,
         TextBlock status,
-        SqliteDuplicateIndexRepository repository,
+        IDuplicateIndexRepository repository,
         IDuplicateScanner scanner,
         ObservableCollection<ImageFileRecord> allImages,
         ObservableCollection<ImageFileRecord> visibleImages)

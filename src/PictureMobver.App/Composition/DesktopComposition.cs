@@ -143,6 +143,7 @@ public sealed class DesktopComposition : IDisposable
         services.AddSingleton(catalog);
         services.AddSingleton(previewProvider);
         services.AddSingleton(duplicateRepository);
+        services.AddSingleton<IDuplicateIndexRepository>(duplicateRepository);
         services.AddSingleton<IMediaLibraryRepository>(mediaLibraryRepository);
         services.AddSingleton<IMediaAssetRegistrar>(mediaAssetRegistrar);
         services.AddSingleton<ITagRepository>(tagRepository);
@@ -186,7 +187,7 @@ public sealed class DesktopComposition : IDisposable
             _services.GetRequiredService<StreamImageCatalog>(),
             _services.GetRequiredService<IImagePreviewProvider>(),
             _services.GetRequiredService<IFileSortService>(),
-            _services.GetRequiredService<SqliteDuplicateIndexRepository>(),
+            _services.GetRequiredService<IDuplicateIndexRepository>(),
             _services.GetRequiredService<IDuplicateScanner>(),
             _services.GetRequiredService<IMediaAssetRegistrar>(),
             _services.GetRequiredService<IMediaLibraryRepository>(),
@@ -218,6 +219,7 @@ public sealed class DesktopComposition : IDisposable
     private GalleryControllerServices CreateGalleryControllerServices(IGalleryBrowserSessionStore browserStore) => new(
         new GalleryBrowserSessionCoordinator(browserStore),
         new GalleryBrowserNavigationState(),
+        new AsyncPauseGate(),
         _services.GetRequiredService<GalleryProviderSettingsStore>(),
         _services.GetRequiredService<GallerySourceProviderRegistry>(),
         _services.GetRequiredService<ILocalGalleryFileIndexFactory>(),

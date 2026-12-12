@@ -290,3 +290,11 @@ Official API references:
 |---|---|---|
 | Konachan | Implemented, CI pending | Moebooru JSON search, tag suggestions, pagination and media host validation. |
 | Safebooru | Implemented, CI pending | Gelbooru 0.2 DAPI JSON search, zero-based pagination, tag suggestions and media host validation. |
+
+## Application orchestration boundary follow-up
+
+The desktop shell must not depend on feature controllers. `ShellController` receives a narrow keyboard-event callback from the composition layer and remains responsible only for window-level presentation concerns.
+
+Local Library duplicate workflows depend on the Core `IDuplicateIndexRepository` port. The SQLite implementation is created and registered by `DesktopComposition`; Local Library and Duplicate Finder views do not depend on the concrete repository. This preserves the existing SQLite storage and scan behavior without a data migration.
+
+Gallery's asynchronous pause gate is an Application service supplied through the feature-scoped controller services. Avalonia controls still own the pause/resume interaction and status rendering; the gate itself is independent of the UI framework.

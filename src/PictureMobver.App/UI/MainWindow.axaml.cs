@@ -211,7 +211,7 @@ public sealed partial class MainWindow : Window
         var galleryBrowserSessionStore = new JsonGalleryBrowserSessionStore();
         _galleryController = _composition.CreateGalleryController(
             galleryView, this, PickFolderAsync, galleryBrowserSessionStore);
-        _shellController = new ShellController(shellView, _localLibraryController);
+        _shellController = new ShellController(shellView, _localLibraryController.HandleKeyDown);
 
         _localLibraryController.Attach();
         _galleryController.Attach();

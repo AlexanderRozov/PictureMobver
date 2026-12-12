@@ -16,7 +16,6 @@ using PictureMobver.Core.Duplicates;
 using PictureMobver.Core.Models;
 using PictureMobver.Core.Media;
 using PictureMobver.Core.Tags;
-using PictureMobver.Infrastructure.Duplicates;
 using System.Collections.ObjectModel;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
@@ -87,7 +86,7 @@ internal sealed class LocalLibraryController : IDisposable
         StreamImageCatalog catalog,
         IImagePreviewProvider previewProvider,
         IFileSortService sorter,
-        SqliteDuplicateIndexRepository duplicateRepository,
+        IDuplicateIndexRepository duplicateRepository,
         IDuplicateScanner duplicateScanner,
         IMediaAssetRegistrar mediaAssetRegistrar,
         IMediaLibraryRepository mediaLibraryRepository,

@@ -2,7 +2,6 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Media;
-using PictureMobver.App.Features.LocalLibrary;
 using PictureMobver.App.Configuration;
 
 namespace PictureMobver.App.Features.Shell;
@@ -15,14 +14,14 @@ namespace PictureMobver.App.Features.Shell;
 internal sealed class ShellController : IDisposable
 {
     private readonly ShellView _view;
-    private readonly LocalLibraryController _localLibrary;
+    private readonly Action<object?, KeyEventArgs> _handleFeatureKeyDown;
     private bool _updatingUiScale;
     private readonly AppThemeSettingsStore _themeSettingsStore = new();
 
-    public ShellController(ShellView view, LocalLibraryController localLibrary)
+    public ShellController(ShellView view, Action<object?, KeyEventArgs> handleFeatureKeyDown)
     {
         _view = view ?? throw new ArgumentNullException(nameof(view));
-        _localLibrary = localLibrary ?? throw new ArgumentNullException(nameof(localLibrary));
+        _handleFeatureKeyDown = handleFeatureKeyDown ?? throw new ArgumentNullException(nameof(handleFeatureKeyDown));
     }
 
     public void Attach(Window window)
@@ -63,7 +62,7 @@ internal sealed class ShellController : IDisposable
         if (IsTextInputFocused())
             return;
 
-        _localLibrary.HandleKeyDown(sender, e);
+        _handleFeatureKeyDown(sender, e);
     }
 
     private bool IsTextInputFocused() =>

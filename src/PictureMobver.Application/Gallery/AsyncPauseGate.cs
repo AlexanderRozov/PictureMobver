@@ -1,11 +1,11 @@
-namespace PictureMobver.App;
+namespace PictureMobver.Application.Gallery;
 
 /// <summary>
 /// An asynchronous pause gate for long-running gallery discovery and thumbnail
 /// workers. Pausing does not cancel the operation or discard its current cursor.
 /// In-flight HTTP requests may finish; no subsequent work starts until resumed.
 /// </summary>
-internal sealed class AsyncPauseGate
+public sealed class AsyncPauseGate
 {
     private readonly object _sync = new();
     private TaskCompletionSource _resumeSignal = CompletedSignal();

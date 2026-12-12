@@ -313,3 +313,14 @@ Scheduler tests cover viewport geometry, visible priority, cursor progression an
 ### Implementation note — browser navigation state
 
 `GalleryBrowserNavigationState` now owns selected provider IDs, current page and the has-more state. It provides explicit transitions for source selection, session restore, search start/reset, search outcome application and guarded page advancement. `GalleryController` resolves selected IDs through the provider registry and mirrors the current page into status labels; it no longer mutates a source-ID set or owns pagination state. Download All session capture/restore and browser-session capture use the same Application state. Focused navigation tests were added but not run.
+
+## Issue #28 follow-up — boundary cleanup
+
+The current implementation slice makes two dependency-boundary corrections:
+
+- `ShellController` no longer references `LocalLibraryController`. The desktop window passes a narrow keyboard-event callback, so Shell remains a window-level UI coordinator and does not depend on a feature controller.
+- Local Library duplicate workflows now consume `IDuplicateIndexRepository` from Core rather than `SqliteDuplicateIndexRepository`. The SQLite implementation is resolved only by `DesktopComposition`; `DuplicateFinderWindow` and the Local Library presenters use the port.
+
+The duplicate finder remains explicitly user-initiated and keeps the same persisted SQLite implementation and behavior. No schema or stored data migration is involved.
+
+Remaining work for this issue: move Gallery search-run cancellation/pause/progress ownership into Application, finish the Local Library use-case boundary audit, remove obsolete contracts only after call-site migration, update the architecture overview, then run the focused/full test and Native AOT verification pass.

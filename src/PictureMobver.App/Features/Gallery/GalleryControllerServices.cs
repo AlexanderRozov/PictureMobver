@@ -17,6 +17,7 @@ namespace PictureMobver.App.Features.Gallery;
 internal sealed record GalleryControllerServices(
     GalleryBrowserSessionCoordinator BrowserSession,
     GalleryBrowserNavigationState BrowserNavigation,
+    AsyncPauseGate LoadingPauseGate,
     GalleryProviderSettingsStore ProviderSettingsStore,
     GallerySourceProviderRegistry Providers,
     ILocalGalleryFileIndexFactory LocalGalleryFileIndexFactory,

@@ -58,7 +58,7 @@ internal sealed partial class GalleryController : IDisposable
     // Complete search result set. The observable collection contains only items matching
     // the current live include/exclude filters, so changing filters can reveal older posts.
     private readonly List<GalleryPostPreview> _galleryDiscoveredPosts = [];
-    private readonly AsyncPauseGate _galleryLoadingPauseGate = new();
+    private readonly AsyncPauseGate _galleryLoadingPauseGate;
     // Byte-bounded LRU: only disposable thumbnail/preview bytes live here; user originals never do.
     private readonly WeightedLruCache<string, byte[]> _galleryThumbnailCache =
         new(64L * 1024 * 1024);
@@ -117,6 +117,7 @@ internal sealed partial class GalleryController : IDisposable
         _pickFolder = pickFolder ?? throw new ArgumentNullException(nameof(pickFolder));
         _services = services ?? throw new ArgumentNullException(nameof(services));
         _browserNavigation = _services.BrowserNavigation;
+        _galleryLoadingPauseGate = _services.LoadingPauseGate;
         _xProvider = xProvider ?? throw new ArgumentNullException(nameof(xProvider));
         _pinterestWebViewProvider = pinterestWebViewProvider ?? throw new ArgumentNullException(nameof(pinterestWebViewProvider));
         _zerochanWebViewProvider = zerochanWebViewProvider ?? throw new ArgumentNullException(nameof(zerochanWebViewProvider));

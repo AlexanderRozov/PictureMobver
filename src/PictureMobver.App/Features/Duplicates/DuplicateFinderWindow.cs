@@ -4,7 +4,6 @@ using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Platform.Storage;
 using PictureMobver.Core.Duplicates;
-using PictureMobver.Infrastructure.Duplicates;
 using System.Collections.ObjectModel;
 
 namespace PictureMobver.App.Features.Duplicates;
@@ -12,7 +11,7 @@ namespace PictureMobver.App.Features.Duplicates;
 /// <summary>Explicit on-demand duplicate-finder UI. No scan starts automatically.</summary>
 public sealed class DuplicateFinderWindow : Window
 {
-    private readonly SqliteDuplicateIndexRepository _repository;
+    private readonly IDuplicateIndexRepository _repository;
     private readonly IDuplicateScanner _scanner;
     private readonly ObservableCollection<string> _persistentRoots = [];
     private readonly ObservableCollection<string> _temporaryRoots = [];
@@ -33,7 +32,7 @@ public sealed class DuplicateFinderWindow : Window
     private readonly TextBlock _status;
     private CancellationTokenSource? _scanCancellation;
 
-    public DuplicateFinderWindow(SqliteDuplicateIndexRepository repository, IDuplicateScanner scanner)
+    public DuplicateFinderWindow(IDuplicateIndexRepository repository, IDuplicateScanner scanner)
     {
         _repository = repository ?? throw new ArgumentNullException(nameof(repository));
         _scanner = scanner ?? throw new ArgumentNullException(nameof(scanner));
