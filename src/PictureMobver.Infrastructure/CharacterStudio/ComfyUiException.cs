@@ -1,3 +1,5 @@
+using System.Net;
+
 namespace PictureMobver.Infrastructure.CharacterStudio;
 
 /// <summary>A classified failure returned by the ComfyUI transport adapter.</summary>
