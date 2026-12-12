@@ -1,3 +1,5 @@
+using Avalonia.Controls;
+using Microsoft.Extensions.DependencyInjection;
 using PictureMobver.Application.Sources;
 using PictureMobver.Application.Catalog;
 using PictureMobver.Infrastructure.Caching;
@@ -12,10 +14,12 @@ using PictureMobver.Application.Tags;
 using PictureMobver.Core.Abstractions;
 using PictureMobver.Core.Duplicates;
 using PictureMobver.Core.Media;
+using PictureMobver.Core.Tags;
 using PictureMobver.Infrastructure.Files;
 using PictureMobver.Infrastructure.Sources;
 using PictureMobver.App.Configuration;
 using PictureMobver.App.Features.Gallery;
+using PictureMobver.App.Features.LocalLibrary;
 using PictureMobver.Infrastructure.Diagnostics;
 using Microsoft.Extensions.Logging;
 using PictureMobver.Infrastructure.Sources.XProvider;
@@ -37,146 +41,20 @@ using PictureMobver.Application.Gallery.Download;
 namespace PictureMobver.App.Composition;
 
 /// <summary>
-/// Desktop composition root. Concrete gallery adapters are created here rather than in Avalonia windows.
-/// The X provider is supplied by the desktop host because its capture bridge is wired to the WebView UI.
+/// Desktop composition root. All registrations are explicit so the graph remains
+/// predictable for trimming and Native AOT. Feature controllers receive narrow dependencies.
 /// </summary>
 public sealed class DesktopComposition : IDisposable
 {
+    private readonly ServiceProvider _services;
     private readonly IDisposable[] _ownedProviders;
     private bool _disposed;
-    public SkiaImageConverter ImageConverter { get; } = new();
 
-    private DesktopComposition(
-        GallerySourceProviderRegistry galleryProviders,
-        Rule34GalleryProvider rule34Provider,
-        PixivGalleryProvider pixivProvider,
-        PinterestGalleryProvider pinterestProvider,
-        PinterestWebViewGalleryProvider pinterestWebViewProvider,
-        ZerochanGalleryProvider zerochanProvider,
-        SiteWebViewGalleryProvider zerochanWebViewProvider,
-        SiteWebViewGalleryProvider rule34WebViewProvider,
-        IFileSortService fileSortService,
-        GalleryProviderSettingsStore providerSettingsStore,
-        IDisposable[] ownedProviders,
-        LocalFolderImageSourceProvider sourceProvider,
-        StreamImageCatalog catalog,
-        IImagePreviewProvider previewProvider,
-        SqliteDuplicateIndexRepository duplicateRepository,
-        SqliteMediaLibraryRepository mediaLibraryRepository,
-        IMediaAssetRegistrar mediaAssetRegistrar,
-        SqliteTagRepository tagRepository,
-        SqliteMediaSearchRepository mediaSearchRepository,
-        IGalleryDownloadQueue galleryQueue,
-        IGalleryDownloadOutcomeRecorder galleryOutcomeJournal,
-        IMediaFileStore mediaFileStore,
-        GalleryPostDownloadService postDownloader,
-        DownloadAllCoordinator downloadAllCoordinator,
-        IDownloadAllSettingsStore downloadAllSettingsStore,
-        ILocalGalleryFileIndexFactory localGalleryFileIndexFactory,
-        GalleryThumbnailCoordinator galleryThumbnailCoordinator,
-        IDuplicateScanner duplicateScanner)
+    private DesktopComposition(ServiceProvider services, IDisposable[] ownedProviders)
     {
-        GalleryProviders = galleryProviders;
-        Rule34Provider = rule34Provider;
-        PixivProvider = pixivProvider;
-        PinterestProvider = pinterestProvider;
-        PinterestWebViewProvider = pinterestWebViewProvider;
-        ZerochanProvider = zerochanProvider;
-        ZerochanWebViewProvider = zerochanWebViewProvider;
-        Rule34WebViewProvider = rule34WebViewProvider;
-        FileSortService = fileSortService;
-        ProviderSettingsStore = providerSettingsStore;
-        SearchGalleryPage = new SearchGalleryPageUseCase(galleryProviders);
-        GallerySearch = new GallerySearchService(SearchGalleryPage);
+        _services = services;
         _ownedProviders = ownedProviders;
-        SourceProvider = sourceProvider;
-        Catalog = catalog;
-        PreviewProvider = previewProvider;
-        DuplicateRepository = duplicateRepository;
-        MediaLibraryRepository = mediaLibraryRepository;
-        MediaAssetRegistrar = mediaAssetRegistrar;
-        TagRepository = tagRepository;
-        GalleryTags = new GalleryLocalTagService(mediaLibraryRepository, mediaAssetRegistrar, tagRepository);
-        AssignTags = new AssignTagsUseCase(tagRepository);
-        RemoveTags = new RemoveTagsUseCase(tagRepository);
-        GetOrCreateTag = new GetOrCreateTagUseCase(tagRepository);
-        MediaSearchRepository = mediaSearchRepository;
-        GalleryQueue = galleryQueue;
-        GalleryOutcomeJournal = galleryOutcomeJournal;
-        MediaFileStore = mediaFileStore;
-        PostDownloader = postDownloader;
-        DownloadAllCoordinator = downloadAllCoordinator;
-        DownloadAllSettingsStore = downloadAllSettingsStore;
-        LocalGalleryFileIndexFactory = localGalleryFileIndexFactory;
-        GalleryThumbnailCoordinator = galleryThumbnailCoordinator;
-        GalleryThumbnailAcquisition = new GalleryThumbnailAcquisitionService(galleryProviders, galleryQueue);
-        DuplicateScanner = duplicateScanner;
     }
-
-    public GallerySourceProviderRegistry GalleryProviders { get; }
-    public Rule34GalleryProvider Rule34Provider { get; }
-    public PixivGalleryProvider PixivProvider { get; }
-    public PinterestGalleryProvider PinterestProvider { get; }
-    public PinterestWebViewGalleryProvider PinterestWebViewProvider { get; }
-    public ZerochanGalleryProvider ZerochanProvider { get; }
-    public SiteWebViewGalleryProvider ZerochanWebViewProvider { get; }
-    public SiteWebViewGalleryProvider Rule34WebViewProvider { get; }
-    public IFileSortService FileSortService { get; }
-    public GalleryProviderSettingsStore ProviderSettingsStore { get; }
-    public SearchGalleryPageUseCase SearchGalleryPage { get; }
-    public GallerySearchService GallerySearch { get; }
-
-    public ILogger<T> CreateLogger<T>() => PictureMobverLogging.CreateLogger<T>();
-    public LocalFolderImageSourceProvider SourceProvider { get; }
-    public StreamImageCatalog Catalog { get; }
-    public IImagePreviewProvider PreviewProvider { get; }
-    public SqliteDuplicateIndexRepository DuplicateRepository { get; }
-    public SqliteMediaLibraryRepository MediaLibraryRepository { get; }
-    public IMediaAssetRegistrar MediaAssetRegistrar { get; }
-    public SqliteTagRepository TagRepository { get; }
-    public GalleryLocalTagService GalleryTags { get; }
-    public AssignTagsUseCase AssignTags { get; }
-    public RemoveTagsUseCase RemoveTags { get; }
-    public GetOrCreateTagUseCase GetOrCreateTag { get; }
-    public SqliteMediaSearchRepository MediaSearchRepository { get; }
-    public IGalleryDownloadQueue GalleryQueue { get; }
-    public IGalleryDownloadOutcomeRecorder GalleryOutcomeJournal { get; }
-    public IMediaFileStore MediaFileStore { get; }
-    public GalleryPostDownloadService PostDownloader { get; }
-    public DownloadAllCoordinator DownloadAllCoordinator { get; }
-    public IDownloadAllSettingsStore DownloadAllSettingsStore { get; }
-    public ILocalGalleryFileIndexFactory LocalGalleryFileIndexFactory { get; }
-    public GalleryThumbnailCoordinator GalleryThumbnailCoordinator { get; }
-    public GalleryThumbnailAcquisitionService GalleryThumbnailAcquisition { get; }
-    public IDuplicateScanner DuplicateScanner { get; }
-
-    /// <summary>Creates a viewer-scoped cache. Ownership transfers to the viewer window, which disposes it on close.</summary>
-    public ViewerMediaDiskCache CreateViewerMediaCache(long capacityBytes = 768L * 1024 * 1024) =>
-        new(MediaFileStore, capacityBytes);
-
-    internal GalleryControllerServices CreateGalleryControllerServices(IGalleryBrowserSessionStore browserStore) => new(
-        new GalleryBrowserSessionCoordinator(browserStore),
-        new GalleryBrowserNavigationState(),
-        ProviderSettingsStore,
-        GalleryProviders,
-        LocalGalleryFileIndexFactory,
-        GalleryQueue,
-        GalleryOutcomeJournal,
-        MediaFileStore,
-        GallerySearch,
-        SearchGalleryPage,
-        GalleryTags,
-        GalleryThumbnailCoordinator,
-        GalleryThumbnailAcquisition,
-        DownloadAllSettingsStore,
-        DownloadAllCoordinator,
-        Rule34Provider.SetCredentials,
-        PixivProvider.SetSessionId,
-        PinterestProvider.SetAccessToken,
-        ZerochanProvider.SetUserName,
-        () => CreateViewerMediaCache(),
-        CreateLogger<GalleryImageViewerWindow>(),
-        ImageConverter);
 
     public static DesktopComposition Create(
         XWebViewGalleryProvider xProvider,
@@ -233,44 +111,133 @@ public sealed class DesktopComposition : IDisposable
         var failureLog = new DownloadAllFailureLog();
         var postDownloader = new GalleryPostDownloadService();
         var downloadAllCoordinator = new DownloadAllCoordinator(registry, postDownloader, outcomeJournal, failureLog);
-        var downloadAllSettingsStore = new JsonDownloadAllSettingsStore();
-        var localGalleryFileIndexFactory = new LocalGalleryFileIndexFactory();
+        IDownloadAllSettingsStore downloadAllSettingsStore = new JsonDownloadAllSettingsStore();
+        ILocalGalleryFileIndexFactory localGalleryFileIndexFactory = new LocalGalleryFileIndexFactory();
         var galleryThumbnailCoordinator = new GalleryThumbnailCoordinator();
         var duplicateRepository = new SqliteDuplicateIndexRepository();
         var mediaLibraryRepository = new SqliteMediaLibraryRepository();
-        var mediaAssetRegistrar = new MediaAssetRegistrar(mediaLibraryRepository);
+        IMediaAssetRegistrar mediaAssetRegistrar = new MediaAssetRegistrar(mediaLibraryRepository);
         var tagRepository = new SqliteTagRepository();
         var mediaSearchRepository = new SqliteMediaSearchRepository();
-        return new DesktopComposition(
-            registry,
-            rule34,
-            pixiv,
-            pinterest,
-            pinterestWebView,
-            zerochan,
-            zerochanWebView,
-            rule34WebView,
-            new FileSortService(),
-            providerSettingsStore,
-            [danbooru, gelbooru, safebooru, konachan, e621, yandere, rule34, ehentai, wallhaven, pixiv, pinterest, pinterestWebView, zerochan, zerochanWebView, rule34WebView],
-            sourceProvider,
-            catalog,
-            previewProvider,
-            duplicateRepository,
-            mediaLibraryRepository,
-            mediaAssetRegistrar,
-            tagRepository,
-            mediaSearchRepository,
-            queue,
-            outcomeJournal,
-            new AtomicMediaFileStore(),
-            postDownloader,
-            downloadAllCoordinator,
-            downloadAllSettingsStore,
-            localGalleryFileIndexFactory,
-            galleryThumbnailCoordinator,
-            new DuplicateScanner(repository: duplicateRepository));
+        var duplicateScanner = new DuplicateScanner(repository: duplicateRepository);
+        IMediaFileStore mediaFileStore = new AtomicMediaFileStore();
+        var searchGalleryPage = new SearchGalleryPageUseCase(registry);
+        var gallerySearch = new GallerySearchService(searchGalleryPage);
+        var galleryTags = new GalleryLocalTagService(mediaLibraryRepository, mediaAssetRegistrar, tagRepository);
+        var thumbnailAcquisition = new GalleryThumbnailAcquisitionService(registry, queue);
+        var imageConverter = new SkiaImageConverter();
+
+        var services = new ServiceCollection();
+        services.AddSingleton(registry);
+        services.AddSingleton<Rule34GalleryProvider>(rule34);
+        services.AddSingleton<PixivGalleryProvider>(pixiv);
+        services.AddSingleton<PinterestGalleryProvider>(pinterest);
+        services.AddSingleton<PinterestWebViewGalleryProvider>(pinterestWebView);
+        services.AddSingleton<ZerochanGalleryProvider>(zerochan);
+        services.AddSingleton<XWebViewGalleryProvider>(xProvider);
+        services.AddKeyedSingleton<SiteWebViewGalleryProvider>("zerochan", zerochanWebView);
+        services.AddKeyedSingleton<SiteWebViewGalleryProvider>("rule34", rule34WebView);
+        services.AddSingleton(providerSettingsStore);
+        services.AddSingleton<IFileSortService>(new FileSortService());
+        services.AddSingleton(sourceProvider);
+        services.AddSingleton(catalog);
+        services.AddSingleton(previewProvider);
+        services.AddSingleton(duplicateRepository);
+        services.AddSingleton<IMediaLibraryRepository>(mediaLibraryRepository);
+        services.AddSingleton<IMediaAssetRegistrar>(mediaAssetRegistrar);
+        services.AddSingleton<ITagRepository>(tagRepository);
+        services.AddSingleton(mediaSearchRepository);
+        services.AddSingleton<IGalleryDownloadQueue>(queue);
+        services.AddSingleton<IGalleryDownloadOutcomeRecorder>(outcomeJournal);
+        services.AddSingleton<IMediaFileStore>(mediaFileStore);
+        services.AddSingleton(postDownloader);
+        services.AddSingleton(downloadAllCoordinator);
+        services.AddSingleton(downloadAllSettingsStore);
+        services.AddSingleton(localGalleryFileIndexFactory);
+        services.AddSingleton(galleryThumbnailCoordinator);
+        services.AddSingleton<IDuplicateScanner>(duplicateScanner);
+        services.AddSingleton(searchGalleryPage);
+        services.AddSingleton(gallerySearch);
+        services.AddSingleton(galleryTags);
+        services.AddSingleton(thumbnailAcquisition);
+        services.AddSingleton(imageConverter);
+        services.AddSingleton(new AssignTagsUseCase(tagRepository));
+        services.AddSingleton(new RemoveTagsUseCase(tagRepository));
+        services.AddSingleton(new GetOrCreateTagUseCase(tagRepository));
+
+        var serviceProvider = services.BuildServiceProvider();
+        IDisposable[] ownedProviders =
+        [
+            danbooru, gelbooru, safebooru, konachan, e621, yandere, rule34, ehentai,
+            wallhaven, pixiv, pinterest, pinterestWebView, zerochan, zerochanWebView, rule34WebView
+        ];
+
+        return new DesktopComposition(serviceProvider, ownedProviders);
     }
+
+    internal LocalLibraryController CreateLocalLibraryController(
+        LocalLibraryView view,
+        Window owner,
+        Func<string, Task<string?>> pickFolder) =>
+        new(
+            view,
+            owner,
+            pickFolder,
+            _services.GetRequiredService<StreamImageCatalog>(),
+            _services.GetRequiredService<IImagePreviewProvider>(),
+            _services.GetRequiredService<IFileSortService>(),
+            _services.GetRequiredService<SqliteDuplicateIndexRepository>(),
+            _services.GetRequiredService<IDuplicateScanner>(),
+            _services.GetRequiredService<IMediaAssetRegistrar>(),
+            _services.GetRequiredService<IMediaLibraryRepository>(),
+            _services.GetRequiredService<ITagRepository>(),
+            _services.GetRequiredService<AssignTagsUseCase>(),
+            _services.GetRequiredService<RemoveTagsUseCase>(),
+            _services.GetRequiredService<GetOrCreateTagUseCase>());
+
+    internal GalleryController CreateGalleryController(
+        GalleryView view,
+        Window owner,
+        Func<string, Task<string?>> pickFolder,
+        IGalleryBrowserSessionStore browserStore) =>
+        new(
+            view,
+            owner,
+            pickFolder,
+            CreateGalleryControllerServices(browserStore),
+            _services.GetRequiredService<XWebViewGalleryProvider>(),
+            _services.GetRequiredService<PinterestWebViewGalleryProvider>(),
+            _services.GetRequiredKeyedService<SiteWebViewGalleryProvider>("zerochan"),
+            _services.GetRequiredKeyedService<SiteWebViewGalleryProvider>("rule34"));
+
+    private ViewerMediaDiskCache CreateViewerMediaCache(long capacityBytes = 768L * 1024 * 1024) =>
+        new(_services.GetRequiredService<IMediaFileStore>(), capacityBytes);
+
+    private ILogger<T> CreateLogger<T>() => PictureMobverLogging.CreateLogger<T>();
+
+    private GalleryControllerServices CreateGalleryControllerServices(IGalleryBrowserSessionStore browserStore) => new(
+        new GalleryBrowserSessionCoordinator(browserStore),
+        new GalleryBrowserNavigationState(),
+        _services.GetRequiredService<GalleryProviderSettingsStore>(),
+        _services.GetRequiredService<GallerySourceProviderRegistry>(),
+        _services.GetRequiredService<ILocalGalleryFileIndexFactory>(),
+        _services.GetRequiredService<IGalleryDownloadQueue>(),
+        _services.GetRequiredService<IGalleryDownloadOutcomeRecorder>(),
+        _services.GetRequiredService<IMediaFileStore>(),
+        _services.GetRequiredService<GallerySearchService>(),
+        _services.GetRequiredService<SearchGalleryPageUseCase>(),
+        _services.GetRequiredService<GalleryLocalTagService>(),
+        _services.GetRequiredService<GalleryThumbnailCoordinator>(),
+        _services.GetRequiredService<GalleryThumbnailAcquisitionService>(),
+        _services.GetRequiredService<IDownloadAllSettingsStore>(),
+        _services.GetRequiredService<DownloadAllCoordinator>(),
+        _services.GetRequiredService<Rule34GalleryProvider>().SetCredentials,
+        _services.GetRequiredService<PixivGalleryProvider>().SetSessionId,
+        _services.GetRequiredService<PinterestGalleryProvider>().SetAccessToken,
+        _services.GetRequiredService<ZerochanGalleryProvider>().SetUserName,
+        () => CreateViewerMediaCache(),
+        CreateLogger<GalleryImageViewerWindow>(),
+        _services.GetRequiredService<SkiaImageConverter>());
 
     public void Dispose()
     {
@@ -278,6 +245,7 @@ public sealed class DesktopComposition : IDisposable
             return;
 
         _disposed = true;
+        _services.Dispose();
         foreach (var provider in _ownedProviders)
             provider.Dispose();
     }

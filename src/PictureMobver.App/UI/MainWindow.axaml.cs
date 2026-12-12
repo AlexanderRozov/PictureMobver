@@ -206,31 +206,11 @@ public sealed partial class MainWindow : Window
             GalleryDownloadPageLimitInput,
             XBrowserAddressBox);
 
-        _localLibraryController = new LocalLibraryController(
-            localLibraryView,
-            this,
-            PickFolderAsync,
-            _composition.Catalog,
-            _composition.PreviewProvider,
-            _composition.FileSortService,
-            _composition.DuplicateRepository,
-            _composition.DuplicateScanner,
-            _composition.MediaAssetRegistrar,
-            _composition.MediaLibraryRepository,
-            _composition.TagRepository,
-            _composition.AssignTags,
-            _composition.RemoveTags,
-            _composition.GetOrCreateTag);
+        _localLibraryController = _composition.CreateLocalLibraryController(
+            localLibraryView, this, PickFolderAsync);
         var galleryBrowserSessionStore = new JsonGalleryBrowserSessionStore();
-        _galleryController = new GalleryController(
-            galleryView,
-            this,
-            PickFolderAsync,
-            _composition.CreateGalleryControllerServices(galleryBrowserSessionStore),
-            _xProvider,
-            _composition.PinterestWebViewProvider,
-            _composition.ZerochanWebViewProvider,
-            _composition.Rule34WebViewProvider);
+        _galleryController = _composition.CreateGalleryController(
+            galleryView, this, PickFolderAsync, galleryBrowserSessionStore);
         _shellController = new ShellController(shellView, _localLibraryController);
 
         _localLibraryController.Attach();
