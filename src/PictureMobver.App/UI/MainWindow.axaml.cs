@@ -220,7 +220,6 @@ public sealed partial class MainWindow : Window
             _composition.TagRepository,
             _composition.AssignTags,
             _composition.RemoveTags,
-            _composition.SearchTags,
             _composition.GetOrCreateTag);
         var galleryBrowserSessionStore = new JsonGalleryBrowserSessionStore();
         _galleryController = new GalleryController(
