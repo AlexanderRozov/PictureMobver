@@ -1,7 +1,7 @@
 using PictureMobver.App.Features.Gallery;
 using PictureMobver.Core.Duplicates;
 
-namespace PictureMobver.Application.LocalLibrary;
+namespace PictureMobver.App.Features.LocalLibrary;
 
 /// <summary>
 /// Converts the last completed duplicate scan into path-based labels for the library.
