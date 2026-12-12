@@ -1,3 +1,4 @@
+using PictureMobver.App.Resources;
 using Avalonia.Controls;
 using Avalonia.Media;
 using PictureMobver.App.Features.Shell;
@@ -179,7 +180,7 @@ internal sealed class GalleryLocalTagsPresenter
     {
         if (!_assetId.HasValue || _preview is not { } preview)
         {
-            _view.GalleryStatusLabel.Text = "Select a downloaded or local image before assigning local tags";
+            _view.GalleryStatusLabel.Text = Strings.Status_LocalSelectImageForTags;
             return;
         }
 
@@ -194,7 +195,7 @@ internal sealed class GalleryLocalTagsPresenter
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
-            _view.GalleryStatusLabel.Text = $"Could not assign local tag: {exception.Message}";
+            _view.GalleryStatusLabel.Text = string.Format(Strings.Status_LocalAssignTagFailed, exception.Message);
         }
     }
 
@@ -212,7 +213,7 @@ internal sealed class GalleryLocalTagsPresenter
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
-            _view.GalleryStatusLabel.Text = $"Could not remove local tag: {exception.Message}";
+            _view.GalleryStatusLabel.Text = string.Format(Strings.Status_LocalRemoveTagFailed, exception.Message);
         }
     }
 
