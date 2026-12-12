@@ -89,7 +89,8 @@ internal sealed partial class GalleryController
         var viewer = new GalleryImageViewerWindow(_galleryProviders, posts, index, localFiles, _galleryDestination,
             mediaFileStore: _mediaFileStore, viewerMediaCache: _services.CreateViewerMediaCache(),
             logger: _services.ViewerLogger, outcomeRecorder: _outcomeJournal,
-            imageConverter: _services.ImageConverter, animationDecoder: _services.AnimationDecoder);
+            imageConverter: _services.ImageConverter, animationDecoder: _services.AnimationDecoder,
+            imageFilePreviewDecoder: _services.ImageFilePreviewDecoder);
         await viewer.ShowDialog(_owner);
     }
 }
