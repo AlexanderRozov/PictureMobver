@@ -83,6 +83,8 @@ public sealed class SkiaImageConverter : IImageConverter
         cancellationToken.ThrowIfCancellationRequested();
 
         var bytes = encoded.ToArray();
+        cancellationToken.ThrowIfCancellationRequested();
+
         var hash = Convert.ToHexString(SHA256.HashData(bytes));
         return new ImageConversionResult(bytes, hash);
     }
