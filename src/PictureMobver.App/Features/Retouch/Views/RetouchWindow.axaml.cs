@@ -1,3 +1,4 @@
+using PictureMobver.App.Resources;
 using Avalonia.Controls;
 using PictureMobver.Core.Retouch.Models;
 using PictureMobver.Infrastructure.Retouch;
@@ -66,7 +67,7 @@ public sealed partial class RetouchWindow : Window
 
         UpdateMaskStatus();
         SetImageActionsEnabled(false);
-        ProcessingStatusLabel.Text = "No image loaded.";
+        ProcessingStatusLabel.Text = Strings.Status_RetouchNoImage;
     }
 
     private void LoadImage(string imagePath)
@@ -81,7 +82,7 @@ public sealed partial class RetouchWindow : Window
         ImageCanvas.LoadImage(_sourcePath);
         FileNameLabel.Text = Path.GetFileName(_sourcePath);
         ToolTip.SetTip(FileNameLabel, _sourcePath);
-        ProcessingStatusLabel.Text = "Ready. Paint a mask to begin.";
+        ProcessingStatusLabel.Text = Strings.Status_RetouchReady;
         SetImageActionsEnabled(true);
     }
 
@@ -99,14 +100,14 @@ public sealed partial class RetouchWindow : Window
     {
         if (string.IsNullOrWhiteSpace(_sourcePath))
         {
-            ProcessingStatusLabel.Text = "No image loaded.";
+            ProcessingStatusLabel.Text = Strings.Status_RetouchNoImage;
             return;
         }
 
         var strokes = ImageCanvas.GetRetouchStrokes();
         if (strokes.Count == 0)
         {
-            ProcessingStatusLabel.Text = "Paint over the area you want to remove first.";
+            ProcessingStatusLabel.Text = Strings.Status_RetouchPaintArea;
             return;
         }
 
@@ -115,7 +116,7 @@ public sealed partial class RetouchWindow : Window
         SaveCopyButton.IsEnabled = false;
         ShowOriginalButton.IsEnabled = false;
         ShowResultButton.IsEnabled = false;
-        ProcessingStatusLabel.Text = "Preparing…";
+        ProcessingStatusLabel.Text = Strings.Status_RetouchPreparing;
 
         var outputDirectory = Path.Combine(Path.GetTempPath(), "PictureMobver", "Retouch");
         Directory.CreateDirectory(outputDirectory);
@@ -148,7 +149,7 @@ public sealed partial class RetouchWindow : Window
         }
         catch (Exception exception)
         {
-            ProcessingStatusLabel.Text = $"Retouch failed: {exception.Message}";
+            ProcessingStatusLabel.Text = string.Format(Strings.Status_RetouchFailed, exception.Message);
             if (File.Exists(outputPath))
                 File.Delete(outputPath);
         }
@@ -164,7 +165,7 @@ public sealed partial class RetouchWindow : Window
             string.IsNullOrWhiteSpace(_previewPath) ||
             !File.Exists(_previewPath))
         {
-            ProcessingStatusLabel.Text = "There is no processed result to save.";
+            ProcessingStatusLabel.Text = Strings.Status_RetouchNoResult;
             return;
         }
 
@@ -175,11 +176,11 @@ public sealed partial class RetouchWindow : Window
         try
         {
             File.Copy(_previewPath, destination);
-            ProcessingStatusLabel.Text = $"Saved copy: {destination}";
+            ProcessingStatusLabel.Text = string.Format(Strings.Status_RetouchSavedCopy, destination);
         }
         catch (Exception exception)
         {
-            ProcessingStatusLabel.Text = $"Could not save result: {exception.Message}";
+            ProcessingStatusLabel.Text = string.Format(Strings.Status_RetouchSaveFailed, exception.Message);
         }
     }
 
@@ -195,7 +196,7 @@ public sealed partial class RetouchWindow : Window
     {
         UpdateMaskStatus();
         InvalidateResult();
-        ProcessingStatusLabel.Text = "Mask changed. Process again to update the result.";
+        ProcessingStatusLabel.Text = Strings.Status_RetouchMaskChanged;
     }
 
     private void InvalidateResult()
@@ -209,6 +210,6 @@ public sealed partial class RetouchWindow : Window
 
     private void UpdateMaskStatus() =>
         MaskStatusLabel.Text = ImageCanvas.HasMask
-            ? $"Mask: {ImageCanvas.StrokeCount} stroke(s)"
-            : "Mask: empty";
+            ? string.Format(Strings.Status_RetouchMaskStrokes, ImageCanvas.StrokeCount)
+            : Strings.Status_RetouchMaskEmpty;
 }
