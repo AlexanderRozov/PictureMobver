@@ -10,7 +10,7 @@ namespace PictureMobver.Infrastructure.Imaging;
 public static class AnimatedImageDecoder
 {
     private const int MaximumFrameCount = 1000;
-    private const long MaximumDecodedFrameBytes = 256L * 1024 * 1024;
+    private const long MaximumDecodedFrameBytes = ImageDecodeLimits.MaximumDecodedImageBytes;
 
     public static AnimatedImageMetadata? TryGetMetadata(byte[] encodedImage) =>
         TryGetMetadata(encodedImage, encodedImage?.Length ?? 0);
@@ -102,12 +102,14 @@ public static class AnimatedImageDecoder
 
     private static void ValidateDimensions(int width, int height)
     {
-        if (width <= 0 || height <= 0)
-            throw new InvalidDataException("The image has invalid dimensions.");
+        if (width <= 0 || height <= 0 ||
+            width > ImageDecodeLimits.MaximumImageDimension ||
+            height > ImageDecodeLimits.MaximumImageDimension)
+            throw new InvalidDataException($"Image dimensions exceed the {ImageDecodeLimits.MaximumImageDimension} × {ImageDecodeLimits.MaximumImageDimension} pixel limit.");
 
         var decodedBytes = (long)width * height * 4;
         if (decodedBytes > MaximumDecodedFrameBytes)
             throw new InvalidDataException(
-                $"An animation frame would require {decodedBytes / 1024d / 1024d:N0} MB of decoded memory; the limit is 256 MB.");
+                $"An animation frame would require {decodedBytes / 1024d / 1024d:N0} MB of decoded memory; the limit is 128 MB.");
     }
 }
