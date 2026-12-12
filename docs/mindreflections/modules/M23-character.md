@@ -41,10 +41,10 @@ Generation is advisory. No generated mask, reconstructed pixel region, layer or 
 
 ## Contracts and persistence
 Add Character-specific versioned contracts without mutating frozen shared contracts in `03-contracts.md` without an ADR:
-- `CharacterProjectSnapshot`, `CharacterCanvas`, `CharacterPartProposal`, `CharacterLayerAsset`, `CharacterAnalysisProposal`
+- `CharacterAnalysisRequest`, `CharacterPartProposal`, `CharacterLayerArtifact`, `CharacterAnalysisProposal`
 - `CharacterRig`, `CharacterBone`, `CharacterMesh`, `CharacterExpression`, `CharacterParameter`
 - `CharacterOperationRequest`, `CharacterOperationSnapshot`
-All durable images/masks/meshes are ArtifactRefs; never persist ComfyUI prompt IDs or absolute machine paths as asset identity.
+All generated images/masks/meshes are ArtifactRefs. The authoritative editable `.character` manifest, canvas, local layer ordering and rig/animation document belong to PictureMobver Core/Infrastructure, not the MindReflections database. Never persist ComfyUI prompt IDs or absolute machine paths as asset identity.
 
 ## Acceptance
 - Fixture tests prove deterministic mapping and validation for fixed inputs/workflow versions.
