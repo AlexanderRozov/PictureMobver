@@ -11,12 +11,12 @@ namespace PictureMobver.Infrastructure.Imaging;
 /// </summary>
 internal static class SkiaBitmapDecoder
 {
-    internal const int MaximumPreviewDimension = 4096;
+    internal const int MaximumPreviewDimension = ImageDecodeLimits.MaximumImageDimension;
     internal const long MaximumPreviewPixels = 4_194_304;
     // A 4194x6000 source is about 25.2 MP. Some PNG codecs cannot scale during
     // GetPixels, so allow a bounded native decode for this class of large artwork.
     // The preview itself is still resized to MaximumPreviewPixels before publication.
-    private const long MaximumNativeDecodePixels = 32_000_000;
+    private const long MaximumNativeDecodePixels = ImageDecodeLimits.MaximumDecodedPixels;
 
     // Linear filtering avoids nearest-neighbour artifacts during thumbnail and preview downscaling.
     public static readonly SKSamplingOptions ResizeSampling = new(SKFilterMode.Linear);
@@ -52,7 +52,9 @@ internal static class SkiaBitmapDecoder
 
         encodedOrigin = codec.EncodedOrigin;
         var sourceInfo = codec.Info;
-        if (sourceInfo.Width <= 0 || sourceInfo.Height <= 0)
+        if (sourceInfo.Width <= 0 || sourceInfo.Height <= 0 ||
+            sourceInfo.Width > ImageDecodeLimits.MaximumImageDimension ||
+            sourceInfo.Height > ImageDecodeLimits.MaximumImageDimension)
             throw new InvalidDataException(
                 $"The image has invalid dimensions{FormatSourceName(sourceName)}.");
 
