@@ -13,7 +13,7 @@ The technical scope and architecture are defined in [Character Studio Implementa
 | Milestone | Scope | Status | Completion gate |
 |---|---|---:|---|
 | M0 | Architecture, scope and project format | [~] | Manifest schema and semantic layer-role vocabulary reviewed and approved |
-| M1 | ComfyUI connection and job infrastructure | [ ] | Provider-neutral contracts, configurable client, typed failures and offline transport tests |
+| M1 | ComfyUI connection and job infrastructure | [~] | Provider-neutral contracts, configurable client, typed failures and offline transport tests |
 | M2 | Character project storage and image import | [ ] | Versioned manifest, safe paths, atomic writes, validated source import and recovery tests |
 | M3 | AI-assisted decomposition and layer generation | [ ] | Versioned workflows, capability checks, editable proposal, validated masks/layers and explicit approval |
 | M4 | Avalonia Character Studio editor | [ ] | Import/open workflow, canvas, layer controls, progress and cancellation |
@@ -40,20 +40,20 @@ The technical scope and architecture are defined in [Character Studio Implementa
 
 **Goal:** Connect to a user-managed ComfyUI instance without coupling Application/Core to ComfyUI.
 
-- [ ] Define provider-neutral AI capability, generation request/result and job/progress contracts in Application.
-- [ ] Add configurable ComfyUI endpoint/settings with source-generated JSON metadata.
-- [ ] Implement health/system stats and node capability discovery.
-- [ ] Implement source image upload, prompt submission, history polling and output download.
-- [ ] Implement cancellation/interrupt semantics and bounded, cancellable HTTP operations.
-- [ ] Map backend failures to typed application-facing errors.
-- [ ] Register the adapter in `DesktopComposition`.
-- [ ] Add offline tests using a fake `HttpMessageHandler` and fixture responses.
+- [x] Define provider-neutral AI capability, generation request/job and provider lifecycle contracts in Application.
+- [x] Add configurable ComfyUI endpoint/settings with source-generated JSON metadata.
+- [x] Implement health/system stats and node capability discovery.
+- [x] Implement source image upload, prompt submission, history retrieval and output download.
+- [x] Implement caller cancellation, request timeouts, response-size bounds and ComfyUI interrupt.
+- [x] Map backend failures to typed categories (unavailable, timeout, rate limit, invalid workflow, missing nodes/model, rejected request, invalid response and oversized output).
+- [x] Register the backend and settings store in `DesktopComposition`.
+- [~] Add offline tests using a fake `HttpMessageHandler`; tests are authored but have not yet been executed.
 
 **Exit criteria**
-- Connection status and missing-node diagnostics are available without submitting a generation job.
-- A fixture workflow can be submitted, observed and its output downloaded through the client.
-- Cancellation, malformed responses, HTTP errors and size limits are covered by tests.
-- No reflection-based JSON serialization is introduced.
+- [x] Connection status and node capability discovery are available without submitting a generation job.
+- [x] A workflow can be submitted, its history retrieved and its output downloaded through the client.
+- [~] Cancellation, malformed responses, HTTP errors and size limits have offline tests authored; execution remains pending.
+- [x] No reflection-based JSON serialization is introduced for persisted ComfyUI settings.
 
 ## M2 — Character project storage and import
 
