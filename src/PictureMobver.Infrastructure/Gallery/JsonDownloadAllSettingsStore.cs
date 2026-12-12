@@ -1,7 +1,6 @@
 using PictureMobver.Infrastructure.Serialization;
 using PictureMobver.Application.Gallery;
 using PictureMobver.Application.Gallery.Download;
-using System.Text.Json;
 
 namespace PictureMobver.Infrastructure.Gallery;
 
@@ -11,28 +10,23 @@ namespace PictureMobver.Infrastructure.Gallery;
 /// </summary>
 public sealed class JsonDownloadAllSettingsStore : IDownloadAllSettingsStore
 {
-    private readonly string _path;
+    private readonly JsonFileStore<GalleryDownloadAllSettings> _store;
 
     public JsonDownloadAllSettingsStore(string? path = null)
     {
-        _path = path ?? Path.Combine(
+        var filePath = path ?? Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
             "PictureMobver",
             "gallery-download-all.json");
+        _store = new JsonFileStore<GalleryDownloadAllSettings>(
+            filePath, InfrastructureJsonContext.Indented.GalleryDownloadAllSettings);
     }
 
     public GalleryDownloadAllSettings Load()
     {
         try
         {
-            if (!File.Exists(_path))
-                return new GalleryDownloadAllSettings();
-
-            using var stream = File.OpenRead(_path);
-            return JsonSerializer.Deserialize(
-                stream,
-                InfrastructureJsonContext.Indented.GalleryDownloadAllSettings)
-                ?? new GalleryDownloadAllSettings();
+            return _store.Load() ?? new GalleryDownloadAllSettings();
         }
         catch (Exception exception) when (
             exception is IOException or JsonException or UnauthorizedAccessException)
@@ -46,20 +40,7 @@ public sealed class JsonDownloadAllSettingsStore : IDownloadAllSettingsStore
         ArgumentNullException.ThrowIfNull(settings);
         try
         {
-            var directory = Path.GetDirectoryName(_path);
-            if (!string.IsNullOrWhiteSpace(directory))
-                Directory.CreateDirectory(directory);
-
-            var temporaryPath = _path + ".tmp";
-            using (var stream = File.Create(temporaryPath))
-            {
-                JsonSerializer.Serialize(
-                    stream,
-                    settings,
-                    InfrastructureJsonContext.Indented.GalleryDownloadAllSettings);
-            }
-
-            File.Move(temporaryPath, _path, overwrite: true);
+            _store.Save(settings);
         }
         catch (Exception exception) when (
             exception is IOException or UnauthorizedAccessException)

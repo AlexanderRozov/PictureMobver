@@ -1,4 +1,5 @@
-using System.Text.Json;
+
+using PictureMobver.Infrastructure.Serialization;
 
 namespace PictureMobver.App.Configuration;
 
@@ -9,19 +10,14 @@ public sealed class AppThemeSettingsStore
         Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
         "PictureMobver",
         "app-theme-settings.json");
+    private readonly JsonFileStore<AppThemeSettings> _store =
+        new(SettingsPath, AppJsonContext.Default.AppThemeSettings);
 
     public AppThemeSettings Load()
     {
         try
         {
-            if (!File.Exists(SettingsPath))
-                return new AppThemeSettings();
-
-            using var stream = File.OpenRead(SettingsPath);
-            var value = JsonSerializer.Deserialize(
-                stream,
-                AppJsonContext.Default.AppThemeSettings);
-            return Normalize(value ?? new AppThemeSettings());
+            return Normalize(_store.Load() ?? new AppThemeSettings());
         }
         catch (Exception exception) when (
             exception is IOException or UnauthorizedAccessException or JsonException)
@@ -34,17 +30,7 @@ public sealed class AppThemeSettingsStore
     {
         ArgumentNullException.ThrowIfNull(settings);
         var normalized = Normalize(settings);
-        var directory = Path.GetDirectoryName(SettingsPath)!;
-        Directory.CreateDirectory(directory);
-        var temporaryPath = SettingsPath + ".tmp";
-        using (var stream = File.Create(temporaryPath))
-        {
-            JsonSerializer.Serialize(
-                stream,
-                normalized,
-                AppJsonContext.Default.AppThemeSettings);
-        }
-        File.Move(temporaryPath, SettingsPath, overwrite: true);
+        _store.Save(normalized);
     }
 
     private static AppThemeSettings Normalize(AppThemeSettings settings) => new()

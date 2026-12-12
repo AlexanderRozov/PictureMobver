@@ -1,6 +1,6 @@
 using System.Security.Cryptography;
 using System.Text;
-using System.Text.Json;
+using PictureMobver.Infrastructure.Serialization;
 
 namespace PictureMobver.App.Configuration;
 
@@ -10,16 +10,15 @@ public sealed class GalleryProviderSettingsStore
     private static readonly byte[] Entropy = Encoding.UTF8.GetBytes("PictureMobver.ProviderSettings.v1");
     private static readonly byte[] PinterestEntropy = Encoding.UTF8.GetBytes("PictureMobver.PinterestToken.v1");
     private static readonly string SettingsPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "PictureMobver", "gallery-provider-settings.json");
+    private readonly JsonFileStore<StoredSettings> _store =
+        new(SettingsPath, AppJsonContext.Default.StoredSettings);
     public GalleryProviderSettings Current { get; private set; } = new();
 
     public GalleryProviderSettings Load()
     {
         try
         {
-            if (!File.Exists(SettingsPath)) return Current = new GalleryProviderSettings();
-            var stored = JsonSerializer.Deserialize(
-                File.ReadAllText(SettingsPath),
-                AppJsonContext.Default.StoredSettings) ?? new StoredSettings();
+            var stored = _store.Load() ?? new StoredSettings();
             string? session = null;
             string? pinterestToken = null;
             if (OperatingSystem.IsWindows())
@@ -91,13 +90,7 @@ public sealed class GalleryProviderSettingsStore
             ProtectedPinterestAccessToken = protectedPinterestToken,
             ZerochanUserName = userName
         };
-        var directory = Path.GetDirectoryName(SettingsPath)!;
-        Directory.CreateDirectory(directory);
-        var temporaryPath = SettingsPath + ".tmp";
-        File.WriteAllText(temporaryPath, JsonSerializer.Serialize(
-            stored,
-            AppJsonContext.Default.StoredSettings));
-        File.Move(temporaryPath, SettingsPath, overwrite: true);
+        _store.Save(stored);
         Current = new GalleryProviderSettings(pixivSessionId, userName, pinterestAccessToken);
     }
 

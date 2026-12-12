@@ -1,6 +1,5 @@
 using PictureMobver.Infrastructure.Serialization;
 using PictureMobver.Application.Gallery;
-using System.Text.Json;
 
 namespace PictureMobver.Infrastructure.Gallery;
 
@@ -10,27 +9,23 @@ namespace PictureMobver.Infrastructure.Gallery;
 /// </summary>
 public sealed class JsonGalleryBrowserSessionStore : IGalleryBrowserSessionStore
 {
-    private readonly string _path;
+    private readonly JsonFileStore<GalleryBrowserSessionState> _store;
 
     public JsonGalleryBrowserSessionStore(string? path = null)
     {
-        _path = path ?? Path.Combine(
+        var filePath = path ?? Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
             "PictureMobver",
             "gallery-browser-state.json");
+        _store = new JsonFileStore<GalleryBrowserSessionState>(
+            filePath, InfrastructureJsonContext.Indented.GalleryBrowserSessionState);
     }
 
     public GalleryBrowserSessionState Load()
     {
         try
         {
-            if (!File.Exists(_path))
-                return new GalleryBrowserSessionState();
-
-            return JsonSerializer.Deserialize(
-                       File.ReadAllText(_path),
-                       InfrastructureJsonContext.Indented.GalleryBrowserSessionState)
-                   ?? new GalleryBrowserSessionState();
+            return _store.Load() ?? new GalleryBrowserSessionState();
         }
         catch (Exception exception) when (
             exception is IOException or UnauthorizedAccessException or JsonException)
@@ -42,12 +37,6 @@ public sealed class JsonGalleryBrowserSessionStore : IGalleryBrowserSessionStore
     public void Save(GalleryBrowserSessionState state)
     {
         ArgumentNullException.ThrowIfNull(state);
-        var directory = Path.GetDirectoryName(_path)!;
-        Directory.CreateDirectory(directory);
-        var temporaryPath = _path + ".tmp";
-        File.WriteAllText(
-            temporaryPath,
-            JsonSerializer.Serialize(state, InfrastructureJsonContext.Indented.GalleryBrowserSessionState));
-        File.Move(temporaryPath, _path, overwrite: true);
+        _store.Save(state);
     }
 }
