@@ -9,7 +9,7 @@ namespace PictureMobver.Application.LocalLibrary;
 /// Streams local image records from the catalog in bounded batches.
 /// It knows nothing about UI controls, preview selection, tags or search filters.
 /// </summary>
-internal sealed class LocalLibraryLoader
+public sealed class LocalLibraryLoader
 {
     private readonly StreamImageCatalog _catalog;
 

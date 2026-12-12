@@ -9,7 +9,7 @@ namespace PictureMobver.Application.LocalLibrary;
 /// Parses and evaluates the Local Library search syntax.
 /// Kept independent from the view so the rules can be tested without Avalonia.
 /// </summary>
-internal static class LocalLibrarySearch
+public static class LocalLibrarySearch
 {
     private const string TermPattern = "\"(?:\\\\.|[^\"\\\\])*\"|\\S+";
 

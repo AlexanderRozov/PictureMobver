@@ -1,6 +1,6 @@
 namespace PictureMobver.App.Configuration;
 
-internal sealed class StoredSettings
+public sealed class StoredSettings
 {
     public string? ProtectedPixivSession { get; set; }
     public string? ProtectedPinterestAccessToken { get; set; }

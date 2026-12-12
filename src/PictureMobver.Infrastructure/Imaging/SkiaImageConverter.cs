@@ -100,4 +100,9 @@ public sealed class SkiaImageConverter : IImageConverter
         var hash = Convert.ToHexString(SHA256.HashData(bytes));
         return new ImageConversionResult(bytes, hash);
     }
+
+    public Task<Application.Imaging.ImageConversionResult> ConvertAsync(string sourcePath, ImageConversionFormat format, CancellationToken cancellationToken = default)
+    {
+      
+    }
 }

@@ -6,6 +6,7 @@ using PictureMobver.App.Features.Duplicates;
 using PictureMobver.Core;
 using PictureMobver.Core.Duplicates;
 using System.Collections.ObjectModel;
+using PictureMobver.Infrastructure.Duplicates;
 
 namespace PictureMobver.App.Features.LocalLibrary;
 
@@ -21,6 +22,12 @@ internal sealed class LocalLibraryDuplicateController
     private readonly IDuplicateScanner _scanner;
     private readonly ObservableCollection<ImageFileRecord> _allImages;
     private readonly ObservableCollection<ImageFileRecord> _visibleImages;
+
+    public TextBlock StatusLabel { get; }
+    public IDuplicateIndexRepository DuplicateIndexRepository { get; }
+    public IDuplicateScanner DuplicateScanner { get; }
+    public ObservableCollection<ImageFileRecord> AllImagesRecords { get; }
+    public ObservableCollection<ImageFileRecord> ImagesRecords { get; }
 
     public LocalLibraryDuplicateController(
         Window owner,
@@ -38,9 +45,19 @@ internal sealed class LocalLibraryDuplicateController
         _visibleImages = visibleImages ?? throw new ArgumentNullException(nameof(visibleImages));
     }
 
+    public LocalLibraryDuplicateController(Window owner, TextBlock statusLabel, IDuplicateIndexRepository duplicateIndexRepository, IDuplicateScanner duplicateScanner, ObservableCollection<ImageFileRecord> allImagesRecords, ObservableCollection<ImageFileRecord> imagesRecords)
+    {
+        _owner = owner;
+        StatusLabel = statusLabel;
+        DuplicateIndexRepository = duplicateIndexRepository;
+        DuplicateScanner = duplicateScanner;
+        AllImagesRecords = allImagesRecords;
+        ImagesRecords = imagesRecords;
+    }
+
     public void OpenFinder()
     {
-        var window = new DuplicateFinderWindow(_repository, _scanner);
+        var window = new DuplicateFinderWindow((SqliteDuplicateIndexRepository)_repository, _scanner);
         window.Closed += async (_, _) => await RefreshHighlightsAsync();
         window.Show(_owner);
     }

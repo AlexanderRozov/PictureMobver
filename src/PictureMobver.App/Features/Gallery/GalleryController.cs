@@ -93,6 +93,7 @@ internal sealed partial class GalleryController : IDisposable
     private Bitmap? _galleryPreviewBitmap;
     private CancellationTokenSource? _galleryPreviewCancellation;
     private CancellationTokenSource? _galleryTagSuggestionCancellation;
+    private CancellationTokenSource? _gallerySearchCancellation;
     private CancellationTokenSource? _galleryNegativeTagSuggestionCancellation;
 
     public GalleryController(

@@ -5,6 +5,7 @@ using Avalonia.Controls.Primitives;
 using Avalonia.Platform.Storage;
 using PictureMobver.Core.Duplicates;
 using System.Collections.ObjectModel;
+using PictureMobver.Infrastructure.Duplicates;
 
 namespace PictureMobver.App.Features.Duplicates;
 

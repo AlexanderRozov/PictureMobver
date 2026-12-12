@@ -3,7 +3,7 @@ namespace PictureMobver.Application.LocalLibrary;
 /// <summary>
 /// Normalizes user-entered local tag text into the namespace and name stored by the tag repository.
 /// </summary>
-internal static class LocalLibraryTagName
+public static class LocalLibraryTagName
 {
     public static (string Namespace, string Name) Parse(string? rawTag)
     {

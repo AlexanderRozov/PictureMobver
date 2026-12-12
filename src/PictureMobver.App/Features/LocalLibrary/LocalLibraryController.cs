@@ -29,17 +29,17 @@ namespace PictureMobver.App.Features.LocalLibrary;
 /// Catalog enumeration, filtering/tag hydration, sorting/undo and duplicate workflows
 /// are delegated to focused feature components.
 /// </summary>
-internal sealed class LocalLibraryController : IDisposable
+public sealed class LocalLibraryController : IDisposable
 {
     private const int ScanBatchSize = 128;
 
     private readonly LocalLibraryView _view;
     private readonly Window _owner;
     private readonly Func<string, Task<string?>> _pickFolder;
-    private readonly LocalLibraryLoader _loader;
-    private readonly LocalLibraryFilter _filter;
+    public readonly LocalLibraryLoader _loader;
+    public readonly LocalLibraryFilter _filter;
     private readonly IImagePreviewProvider _previewProvider;
-    private readonly LocalLibrarySortingService _sorting;
+    public readonly LocalLibrarySortingService _sorting;
     private readonly LocalLibraryDuplicateController _duplicates;
     private readonly LocalLibraryTagController _tags;
     private readonly IInpaintingEngine _retouchEngine;

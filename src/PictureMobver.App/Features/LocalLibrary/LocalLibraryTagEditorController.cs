@@ -8,6 +8,7 @@ using PictureMobver.Core;
 using PictureMobver.Core.Media;
 using PictureMobver.Core.Tags;
 using System.Collections.ObjectModel;
+using PictureMobver.Application.LocalLibrary;
 
 namespace PictureMobver.App.Features.LocalLibrary;
 

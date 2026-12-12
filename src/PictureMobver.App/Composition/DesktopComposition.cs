@@ -43,6 +43,8 @@ using PictureMobver.Infrastructure.Sources.Konchan;
 using PictureMobver.Infrastructure.Sources.EHentai;
 using PictureMobver.Infrastructure.Sources.E621;
 using PictureMobver.Application.Gallery.Download;
+using PictureMobver.Application.Imaging;
+using PictureMobver.Infrastructure.Compression;
 
 namespace PictureMobver.App.Composition;
 
@@ -235,7 +237,7 @@ public sealed class DesktopComposition : IDisposable
             CreateGalleryControllerServices(browserStore));
 
     private IViewerMediaCache CreateViewerMediaCache(long capacityBytes = 768L * 1024 * 1024) =>
-        new(_services.GetRequiredService<IMediaFileStore>(), capacityBytes);
+        new ViewerMediaDiskCache(_services.GetRequiredService<IMediaFileStore>(), capacityBytes);
 
     private ILogger<T> CreateLogger<T>() => PictureMobverLogging.CreateLogger<T>();
 

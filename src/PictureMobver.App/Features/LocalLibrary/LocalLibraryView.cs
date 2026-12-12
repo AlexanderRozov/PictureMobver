@@ -6,7 +6,7 @@ namespace PictureMobver.App.Features.LocalLibrary;
 /// Immutable bundle of the local-library view elements. The presenter owns behavior;
 /// the window only exposes its named controls through this record.
 /// </summary>
-internal sealed record LocalLibraryView(
+public sealed record LocalLibraryView(
     ListBox ImageList,
     Image PreviewImage,
     WrapPanel ProviderTagsPanel,

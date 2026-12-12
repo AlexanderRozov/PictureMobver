@@ -350,7 +350,7 @@ internal sealed partial class GalleryController
             DecodeAndCreateThumbnailBitmap(bitmapStream), token);
     }
 
-    private static Bitmap DecodeAndCreateThumbnailBitmap(Stream stream)
+    private Bitmap DecodeAndCreateThumbnailBitmap(Stream stream)
     {
         var tile = _services.ThumbnailRenderer.DecodeGalleryTile(stream, tileSize: 256);
         return SkiaPreviewBitmapFactory.Create(tile);

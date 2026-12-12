@@ -7,7 +7,7 @@ namespace PictureMobver.Application.LocalLibrary;
 /// Owns Local Browser tag-metadata hydration and delegates matching to the shared
 /// LocalLibrarySearch rules. It does not mutate the library or persist tag changes.
 /// </summary>
-internal sealed class LocalLibraryFilter
+public sealed class LocalLibraryFilter
 {
     private readonly ITagRepository _tagRepository;
 

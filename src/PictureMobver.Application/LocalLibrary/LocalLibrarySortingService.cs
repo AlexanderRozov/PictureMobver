@@ -7,7 +7,7 @@ namespace PictureMobver.Application.LocalLibrary;
 /// Owns file-sort execution and the Local Browser undo history.
 /// Presentation code remains responsible for updating the visible image collections.
 /// </summary>
-internal sealed class LocalLibrarySortingService
+public sealed class LocalLibrarySortingService
 {
     private readonly IFileSortService _fileSortService;
     private readonly Stack<SortOperation> _undoOperations = new();
