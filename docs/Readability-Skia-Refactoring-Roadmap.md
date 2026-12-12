@@ -450,3 +450,15 @@ No build, tests or CI were run during this implementation pass.
 - [ ] Verify locally that Danbooru post 7388236 opens in Local Browser and that transparency/orientation remain correct.
 - [ ] Build and run the focused `SkiaImagePreviewProviderTests` plus the full test suite when the user authorizes validation.
 - No build, tests or CI were run for this change.
+
+
+## Current image decode policy — December 2026
+
+This section supersedes the historical 4096px/3072px viewer limits and the earlier 32,768px export / 256 MiB animation limits recorded above.
+
+- Shared Application policy: maximum encoded width or height **10,000 px**; maximum single decoded BGRA working buffer **128 MiB**.
+- Gallery thumbnails and Local Library previews retain their smaller 4,194,304-pixel output budget.
+- Full-size viewer previews use a 16,777,216-pixel output budget to account for the Skia bitmap, provider-neutral pixel buffer and Avalonia presentation copy. Sources may be larger but are downscaled within the common 10,000px side limit.
+- Conversion, compression, animation frames, duplicate hashing/review and retouch validate dimensions before allocating their image buffers. Pipelines with multiple full-frame buffers apply their own lower working-set/pixel budget.
+- The full-size viewer no longer decodes originals with Avalonia's file decoder. App consumes `IImageFilePreviewDecoder`; Infrastructure implements it with SkiaSharp and returns Core `ImagePreview` data.
+- 10,000 × 10,000 is a maximum side-length policy, not a guarantee that a 100 MP image is materialized as a full-size bitmap. Memory limits remain authoritative.
