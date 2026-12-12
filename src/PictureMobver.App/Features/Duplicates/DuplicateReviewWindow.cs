@@ -3,6 +3,7 @@ using Avalonia.Controls;
 using Avalonia.Media.Imaging;
 using Microsoft.VisualBasic.FileIO;
 using PictureMobver.Core.Duplicates;
+using PictureMobver.Application.Imaging;
 using SkiaSharp;
 
 namespace PictureMobver.App.Features.Duplicates;
@@ -118,10 +119,18 @@ public sealed class DuplicateReviewWindow : Window
     {
         try
         {
-            using var decoded = SKBitmap.Decode(path);
-            if (decoded is null)
-                throw new InvalidDataException("Unsupported image.");
-            using var codec = SKCodec.Create(path);
+            using var codec = SKCodec.Create(path)
+                ?? throw new InvalidDataException("Unsupported image.");
+            var sourceInfo = codec.Info;
+            var decodedBytes = (long)sourceInfo.Width * sourceInfo.Height * 4;
+            if (sourceInfo.Width <= 0 || sourceInfo.Height <= 0 ||
+                sourceInfo.Width > ImageDecodeLimits.MaximumImageDimension ||
+                sourceInfo.Height > ImageDecodeLimits.MaximumImageDimension ||
+                decodedBytes > ImageDecodeLimits.MaximumDecodedImageBytes)
+                throw new InvalidDataException(
+                    $"Image exceeds the {ImageDecodeLimits.MaximumImageDimension} × {ImageDecodeLimits.MaximumImageDimension} dimension or 128 MiB decode limit.");
+            using var decoded = SKBitmap.Decode(path)
+                ?? throw new InvalidDataException("Skia could not decode the image.");
             using var oriented = ApplyOrientation(
                 decoded, codec?.EncodedOrigin ?? SKEncodedOrigin.TopLeft);
 
