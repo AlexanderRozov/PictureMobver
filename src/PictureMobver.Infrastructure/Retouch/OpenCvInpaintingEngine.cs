@@ -1,4 +1,6 @@
 using OpenCvSharp;
+using PictureMobver.Application.Imaging;
+using SkiaSharp;
 using PictureMobver.Core.Retouch.Abstractions;
 using PictureMobver.Core.Retouch.Models;
 
@@ -33,6 +35,19 @@ public sealed class OpenCvInpaintingEngine : IInpaintingEngine
 
         cancellationToken.ThrowIfCancellationRequested();
         progress?.Report("Loading source image…");
+
+        using (var codec = SKCodec.Create(request.SourcePath)
+            ?? throw new InvalidDataException("The source image format is not supported."))
+        {
+            var info = codec.Info;
+            var pixelCount = (long)info.Width * info.Height;
+            if (info.Width <= 0 || info.Height <= 0 ||
+                info.Width > ImageDecodeLimits.MaximumImageDimension ||
+                info.Height > ImageDecodeLimits.MaximumImageDimension ||
+                pixelCount > 16_777_216)
+                throw new InvalidDataException(
+                    $"Retouch input exceeds the {ImageDecodeLimits.MaximumImageDimension} × {ImageDecodeLimits.MaximumImageDimension} dimension or 16 MP working-set limit.");
+        }
 
         using var source = Cv2.ImRead(request.SourcePath, ImreadModes.Unchanged);
         if (source.Empty())
