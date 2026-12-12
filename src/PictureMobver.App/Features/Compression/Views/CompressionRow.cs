@@ -1,3 +1,4 @@
+using PictureMobver.App.Resources;
 using PictureMobver.App.Features.Compression.Views;
 using PictureMobver.Infrastructure.Compression;
 
@@ -17,12 +18,12 @@ internal sealed record CompressionRow(
     {
         var status = result.Status switch
         {
-            CompressionStatus.Compressed => "Compressed",
-            CompressionStatus.SkippedNoSavings => "No savings",
-            CompressionStatus.SkippedExisting => "Already exists",
-            CompressionStatus.SkippedAnimated => "Animated · skipped",
-            CompressionStatus.SkippedBelowThreshold => "Below threshold",
-            CompressionStatus.SkippedUnsupported => "Skipped",
+            CompressionStatus.Compressed => Strings.Status_CompressionRowCompressed,
+            CompressionStatus.SkippedNoSavings => Strings.Status_CompressionRowNoSavings,
+            CompressionStatus.SkippedExisting => Strings.Status_CompressionRowAlreadyExists,
+            CompressionStatus.SkippedAnimated => Strings.Status_CompressionRowAnimatedSkipped,
+            CompressionStatus.SkippedBelowThreshold => Strings.Status_CompressionRowBelowThreshold,
+            CompressionStatus.SkippedUnsupported => Strings.Status_CompressionRowSkipped,
             _ => "Failed"
         };
         return new CompressionRow(
