@@ -1,4 +1,5 @@
 using PictureMobver.Application.Imaging;
+using PictureMobver.Core.Models;
 using Xunit;
 
 namespace PictureMobver.App.Tests;
@@ -13,7 +14,8 @@ public sealed class GalleryViewerAnimationPlayerTests
         var releaseFirstMetadata = new TaskCompletionSource(
             TaskCreationOptions.RunContinuationsAsynchronously);
         var decoder = new ControlledAnimatedImageDecoder(firstMetadataStarted, releaseFirstMetadata);
-        using var player = new GalleryViewerAnimationPlayer(new GalleryViewerImagePresenter(), decoder);
+        using var player = new GalleryViewerAnimationPlayer(
+            new GalleryViewerImagePresenter(new UnusedImageFilePreviewDecoder()), decoder);
 
         var firstPath = Path.GetTempFileName();
         var secondPath = Path.GetTempFileName();
@@ -40,6 +42,15 @@ public sealed class GalleryViewerAnimationPlayerTests
             File.Delete(firstPath);
             File.Delete(secondPath);
         }
+    }
+
+    private sealed class UnusedImageFilePreviewDecoder : IImageFilePreviewDecoder
+    {
+        public Task<ImagePreview> DecodeFileAsync(string path, int maxWidth, int maxHeight, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException("This test never decodes image previews.");
+
+        public Task<ImagePreview> DecodeAsync(ReadOnlyMemory<byte> encodedImage, int maxWidth, int maxHeight, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException("This test never decodes image previews.");
     }
 
     private sealed class ControlledAnimatedImageDecoder(
