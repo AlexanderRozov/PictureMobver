@@ -95,31 +95,59 @@ public class GelbooruGalleryProvider : BooruGalleryProviderBase
         return GelbooruResponseParser.ParseHtmlSearch(html, page, offset, ResolveMedia, CreatePost);
     }
 
-    public override async Task<string> DownloadResumableAsync(
+    public override Task<string> DownloadResumableAsync(
         GalleryPost post,
         string destinationDirectory,
         IProgress<GalleryDownloadProgress>? progress,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default) =>
+        DownloadWithFallbackAsync(
+            candidate => base.DownloadResumableAsync(candidate, destinationDirectory, progress, cancellationToken),
+            post,
+            cancellationToken);
+
+    public override Task<string> DownloadWithProgressAsync(
+        GalleryPost post,
+        string destinationDirectory,
+        IProgress<GalleryDownloadProgress>? progress,
+        CancellationToken cancellationToken = default) =>
+        DownloadWithFallbackAsync(
+            candidate => base.DownloadWithProgressAsync(candidate, destinationDirectory, progress, cancellationToken),
+            post,
+            cancellationToken);
+
+    private async Task<string> DownloadWithFallbackAsync(
+        Func<GalleryPost, Task<string>> download,
+        GalleryPost post,
+        CancellationToken cancellationToken)
     {
         try
         {
-            return await base.DownloadResumableAsync(post, destinationDirectory, progress, cancellationToken);
+            return await download(post);
         }
         catch (HttpRequestException ex) when (ex.StatusCode == HttpStatusCode.NotFound)
         {
             var candidates = await ResolveOriginalMediaUrlsAsync(post, cancellationToken);
-            HttpRequestException lastNotFound = ex;
+            var attemptedUrls = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+            {
+                post.FileUrl
+            };
+            var lastNotFound = ex;
+
             foreach (var candidate in candidates)
             {
+                if (!IsSafeMediaUri(candidate) || !attemptedUrls.Add(candidate.AbsoluteUri))
+                    continue;
+
                 var correctedPost = post with
                 {
                     FileUrl = candidate.AbsoluteUri,
-                    FileExtension = Path.GetExtension(candidate.AbsolutePath) is { Length: > 1 } extension
-                        ? extension : post.FileExtension
+                    FileExtension = GetMediaExtension(candidate, post.FileExtension),
+                    IsSample = post.IsSample || IsSameMediaUrl(candidate, post.SampleUrl)
                 };
+
                 try
                 {
-                    return await base.DownloadResumableAsync(correctedPost, destinationDirectory, progress, cancellationToken);
+                    return await download(correctedPost);
                 }
                 catch (HttpRequestException retryError) when (retryError.StatusCode == HttpStatusCode.NotFound)
                 {
@@ -129,91 +157,46 @@ public class GelbooruGalleryProvider : BooruGalleryProviderBase
 
             if (!string.IsNullOrWhiteSpace(post.SampleUrl) &&
                 Uri.TryCreate(post.SampleUrl, UriKind.Absolute, out var sampleUri) &&
-                sampleUri.Scheme == Uri.UriSchemeHttps &&
-                !string.Equals(sampleUri.AbsoluteUri, post.FileUrl, StringComparison.OrdinalIgnoreCase))
+                IsSafeMediaUri(sampleUri) &&
+                attemptedUrls.Add(sampleUri.AbsoluteUri))
             {
                 var samplePost = post with
                 {
                     FileUrl = sampleUri.AbsoluteUri,
-                    FileExtension = Path.GetExtension(sampleUri.AbsolutePath) is { Length: > 1 } sampleExtension
-                        ? sampleExtension : post.FileExtension,
+                    FileExtension = GetMediaExtension(sampleUri, post.FileExtension),
                     IsSample = true
                 };
+
                 try
                 {
-                    return await base.DownloadResumableAsync(samplePost, destinationDirectory, progress, cancellationToken);
+                    return await download(samplePost);
                 }
                 catch (HttpRequestException sampleError) when (sampleError.StatusCode == HttpStatusCode.NotFound)
                 {
                     lastNotFound = sampleError;
                 }
             }
+
             throw new HttpRequestException(
-                $"Gelbooru post #{post.Id}: indexed original, alternate URLs and sample returned 404. URL: {post.FileUrl}",
-                lastNotFound, HttpStatusCode.NotFound);
+                $"Gelbooru post #{post.Id}: indexed original, post-page candidates and sample returned 404. Indexed URL: {post.FileUrl}",
+                lastNotFound,
+                HttpStatusCode.NotFound);
         }
     }
 
-    public override async Task<string> DownloadWithProgressAsync(
-        GalleryPost post,
-        string destinationDirectory,
-        IProgress<GalleryDownloadProgress>? progress,
-        CancellationToken cancellationToken = default)
+    private static bool IsSafeMediaUri(Uri uri) =>
+        uri.IsAbsoluteUri &&
+        uri.Scheme == Uri.UriSchemeHttps &&
+        string.IsNullOrEmpty(uri.UserInfo);
+
+    private static bool IsSameMediaUrl(Uri candidate, string? value) =>
+        Uri.TryCreate(value, UriKind.Absolute, out var uri) &&
+        string.Equals(candidate.AbsoluteUri, uri.AbsoluteUri, StringComparison.OrdinalIgnoreCase);
+
+    private static string GetMediaExtension(Uri uri, string fallback)
     {
-        try
-        {
-            return await base.DownloadWithProgressAsync(post, destinationDirectory, progress, cancellationToken);
-        }
-        catch (HttpRequestException ex) when (ex.StatusCode == HttpStatusCode.NotFound)
-        {
-            var candidates = await ResolveOriginalMediaUrlsAsync(post, cancellationToken);
-            HttpRequestException lastNotFound = ex;
-            foreach (var candidate in candidates)
-            {
-                var correctedPost = post with
-                {
-                    FileUrl = candidate.AbsoluteUri,
-                    FileExtension = Path.GetExtension(candidate.AbsolutePath) is { Length: > 1 } extension
-                        ? extension
-                        : post.FileExtension
-                };
-                try
-                {
-                    return await base.DownloadWithProgressAsync(correctedPost, destinationDirectory, progress, cancellationToken);
-                }
-                catch (HttpRequestException retryError) when (retryError.StatusCode == HttpStatusCode.NotFound)
-                {
-                    lastNotFound = retryError;
-                }
-            }
-
-            if (!string.IsNullOrWhiteSpace(post.SampleUrl) &&
-                Uri.TryCreate(post.SampleUrl, UriKind.Absolute, out var sampleUri) &&
-                sampleUri.Scheme == Uri.UriSchemeHttps &&
-                !string.Equals(sampleUri.AbsoluteUri, post.FileUrl, StringComparison.OrdinalIgnoreCase))
-            {
-                var samplePost = post with
-                {
-                    FileUrl = sampleUri.AbsoluteUri,
-                    FileExtension = Path.GetExtension(sampleUri.AbsolutePath) is { Length: > 1 } sampleExtension
-                        ? sampleExtension
-                        : post.FileExtension,
-                    IsSample = true
-                };
-                try
-                {
-                    return await base.DownloadWithProgressAsync(samplePost, destinationDirectory, progress, cancellationToken);
-                }
-                catch (HttpRequestException sampleError) when (sampleError.StatusCode == HttpStatusCode.NotFound)
-                {
-                    lastNotFound = sampleError;
-                }
-            }
-
-            throw new HttpRequestException(
-                $"Gelbooru post #{post.Id}: the indexed original, post-page candidates and sample returned 404. Indexed URL: {post.FileUrl}",
-                lastNotFound, HttpStatusCode.NotFound);
-        }
+        var extension = Path.GetExtension(uri.AbsolutePath);
+        return extension.Length > 1 ? extension : fallback;
     }
 
     /// <summary>Returns alternative original-media URLs discovered on the post page after the indexed URL fails.</summary>
