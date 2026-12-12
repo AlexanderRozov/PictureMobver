@@ -165,6 +165,10 @@ public sealed class DesktopComposition : IDisposable
         services.AddSingleton(providerSettingsStore);
         services.AddSingleton(themeSettingsStore);
         services.AddSingleton(comfyUiSettingsStore);
+        var characterProjectStore = new CharacterProjectStore(
+            CharacterProjectStore.DefaultProjectsRoot,
+            imageFilePreviewDecoder);
+        services.AddSingleton<ICharacterProjectStore>(characterProjectStore);
         services.AddSingleton(comfyUiHttpClient);
         services.AddSingleton<ICharacterAiBackend>(
             new ComfyUiClient(comfyUiHttpClient, new Uri(comfyUiSettings.BaseUrl)));
@@ -220,6 +224,7 @@ public sealed class DesktopComposition : IDisposable
     public IImageCompressor ImageCompressor => _services.GetRequiredService<IImageCompressor>();
     public AppThemeSettingsStore ThemeSettingsStore => _services.GetRequiredService<AppThemeSettingsStore>();
     public ComfyUiSettingsStore ComfyUiSettingsStore => _services.GetRequiredService<ComfyUiSettingsStore>();
+    public ICharacterProjectStore CharacterProjectStore => _services.GetRequiredService<ICharacterProjectStore>();
     public ICharacterAiBackend CharacterAiBackend => _services.GetRequiredService<ICharacterAiBackend>();
 
     internal LocalLibraryController CreateLocalLibraryController(
