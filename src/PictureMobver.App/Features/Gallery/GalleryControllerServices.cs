@@ -39,6 +39,7 @@ internal sealed record GalleryControllerServices(
     ILogger<GalleryImageViewerWindow> ViewerLogger,
     IImageConverter ImageConverter,
     IAnimatedImageDecoder AnimationDecoder,
+    IImageFilePreviewDecoder ImageFilePreviewDecoder,
     IWeightedCache<string, byte[]> ThumbnailByteCache,
     IGalleryThumbnailRenderer ThumbnailRenderer,
     WebCaptureProviderBridge XCaptureProvider,
