@@ -44,7 +44,7 @@
       <Grid ColumnDefinitions="*,Auto,Auto,Auto,Auto">
         <StackPanel Spacing="3">
           <TextBlock Text="FILES TO PROCESS" FontWeight="Bold" Foreground="#9299A6"/>
-          <TextBlock x:Name="ScanSummaryLabel" Text="Choose a source folder and scan it."
+          <TextBlock x:Name="ScanSummaryLabel" Text="{x:Static r:Strings.Status_CompressionChooseSourceAndScan}"
                      Foreground="#AAB0BC" FontSize="10"/>
         </StackPanel>
         <Button Grid.Column="1" x:Name="ScanButton" Content="Scan" MinWidth="86" Margin="4,0"/>
@@ -72,7 +72,7 @@
 
     <Border Grid.Row="3" Background="#202329" CornerRadius="6" Padding="12" Margin="0,12,0,0">
       <Grid RowDefinitions="Auto,Auto" ColumnDefinitions="*,Auto">
-        <TextBlock x:Name="ProgressLabel" Text="Ready" Foreground="#AAB0BC" FontSize="10"/>
+        <TextBlock x:Name="ProgressLabel" Text="{x:Static r:Strings.Status_CompressionReady}" Foreground="#AAB0BC" FontSize="10"/>
         <TextBlock Grid.Column="1" x:Name="TotalsLabel" Text="Saved: 0 B" Foreground="#8ED3A7" FontSize="10"/>
         <ProgressBar Grid.Row="1" Grid.ColumnSpan="2" x:Name="CompressionProgressBar"
                      Minimum="0" Maximum="100" Value="0" Height="8" Margin="0,9,0,0"/>
