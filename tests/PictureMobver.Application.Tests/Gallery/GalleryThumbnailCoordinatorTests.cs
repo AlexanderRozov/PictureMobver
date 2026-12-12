@@ -72,6 +72,60 @@ public sealed class GalleryThumbnailCoordinatorTests
         Assert.Equal(new GalleryThumbnailBatchResult(0, 1, 1, false), result);
     }
 
+    [Fact]
+    public async Task LoadAsync_ForTenThousandPosts_BoundsActiveWorkAndStopsOnCancellation()
+    {
+        const int concurrency = 3;
+        var coordinator = new GalleryThumbnailCoordinator();
+        var posts = Enumerable.Range(1, 10_000).Select(id => CreatePost(id)).ToArray();
+        using var cancellation = new CancellationTokenSource();
+        var workersStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var started = 0;
+        var active = 0;
+        var maximumActive = 0;
+
+        var run = coordinator.LoadAsync<int>(
+            posts,
+            concurrency,
+            async (_, token) =>
+            {
+                var current = Interlocked.Increment(ref active);
+                while (true)
+                {
+                    var observed = Volatile.Read(ref maximumActive);
+                    if (observed >= current ||
+                        Interlocked.CompareExchange(ref maximumActive, current, observed) == observed)
+                        break;
+                }
+
+                if (Interlocked.Increment(ref started) == concurrency)
+                    workersStarted.TrySetResult();
+
+                try
+                {
+                    await Task.Delay(Timeout.InfiniteTimeSpan, token);
+                    return 1;
+                }
+                finally
+                {
+                    Interlocked.Decrement(ref active);
+                }
+            },
+            (_, _, _) => Task.CompletedTask,
+            (_, _, _) => Task.CompletedTask,
+            cancellation.Token);
+
+        await workersStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        cancellation.Cancel();
+        var result = await run.WaitAsync(TimeSpan.FromSeconds(5));
+
+        Assert.True(result.WasCancelled);
+        Assert.Equal(0, result.Settled);
+        Assert.Equal(concurrency, maximumActive);
+        Assert.Equal(concurrency, started);
+        Assert.Equal(0, active);
+    }
+
     private static GalleryPost CreatePost(long id) =>
         new("danbooru", id, "https://example.test/preview.jpg",
             $"https://example.test/{id}.jpg", [], 100, 100, 100, "safe", ".jpg");
