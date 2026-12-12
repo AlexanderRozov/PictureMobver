@@ -35,4 +35,4 @@ Intended repository location: `MindReflections/docs/`.
 | M08 | [Setup and model registry](modules/M08-setup.md) | M19 | [Daemon, API, client](modules/M19-host.md) |
 | M09 | [Native library](modules/M09-native.md) | M20 | [CLI](modules/M20-cli.md) |
 | M10 | [Material pipeline](modules/M10-material.md) | M21 | [MCP server](modules/M21-mcp.md) |
-| M11 | [Mesh pipeline](modules/M11-mesh.md) | M22 | [Embedded PictureMobver UI](modules/M22-ui.md) |
+| M11 | [Mesh pipeline](modules/M11-mesh.md) | M22 | [Desktop UI (general workflows)](modules/M22-ui.md) |
