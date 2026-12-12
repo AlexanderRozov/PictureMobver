@@ -1,6 +1,6 @@
 # Character Studio — implementation plan
 
-Status: approved architecture; implementation not yet started.
+Status: approved architecture; M1 implementation in progress.
 Target: PictureMobver C# / .NET 10 / Avalonia.
 Working branch: `feature/character-studio-comfyui`.
 Base: `main` at `c0232a19b7d9b93f0fdcc9d419ed4a419d086d51`.
@@ -184,6 +184,18 @@ SkiaSharp is already used by Infrastructure and is the initial 2D raster backend
 - [ ] Local MediaPipe integration and ARKit 52 mapping.
 - [ ] One Euro filtering and optional local microphone lip-sync.
 - [ ] Privacy mode and transparent always-on-top desktop window.
+
+
+## 11. Current implementation status
+
+M1 has started on `feature/character-studio-comfyui`:
+- Application now defines provider-neutral backend capability and generation/job lifecycle contracts.
+- Infrastructure contains the ComfyUI HTTP client for system stats, node discovery, image upload, prompt submission, history retrieval, output download and interrupt.
+- ComfyUI transport requests have bounded timeouts and response sizes, caller cancellation, and typed failure categories.
+- App persists the ComfyUI endpoint using source-generated JSON metadata and registers the backend in `DesktopComposition`.
+- Offline HTTP-client tests have been added. They have **not yet been executed**, so M1 remains in progress.
+
+The Character Studio settings UI, workflow templates, ComfyUI generation-provider implementation and end-to-end generation flow are not complete yet. These remain part of the upcoming editor/workflow milestones; do not treat the presence of the HTTP client as proof that character generation is usable.
 
 ## 9. Non-goals for the first milestone
 
