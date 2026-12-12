@@ -1,3 +1,4 @@
+using PictureMobver.App.Resources;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Platform;
@@ -196,7 +197,7 @@ internal sealed class WebCaptureBrowserController : IDisposable
             {
                 _controls.StartButton.IsEnabled = true;
                 _controls.StopButton.IsEnabled = false;
-                _controls.StatusLabel.Text = $"{_profile.DisplayName} capture failed: {ex.Message}";
+                _controls.StatusLabel.Text = string.Format(Strings.Status_WebCaptureFailed, _profile.DisplayName, ex.Message);
             });
         }
     }
@@ -243,7 +244,7 @@ internal sealed class WebCaptureBrowserController : IDisposable
         }
 
         _controls.WebView.Source = uri;
-        _controls.StatusLabel.Text = $"Opening {uri.Host}…";
+        _controls.StatusLabel.Text = string.Format(Strings.Status_WebCaptureOpening, uri.Host);
     }
 
     private async Task CaptureVisibleAsync()
@@ -252,7 +253,7 @@ internal sealed class WebCaptureBrowserController : IDisposable
         {
             if (_controls.WebView.Source is null)
             {
-                _controls.StatusLabel.Text = $"Open {_profile.DisplayName} first.";
+                _controls.StatusLabel.Text = string.Format(Strings.Status_WebCaptureOpenProfileFirst, _profile.DisplayName);
                 return;
             }
             await _controls.WebView.InvokeScript(_profile.CaptureScript);
@@ -260,7 +261,7 @@ internal sealed class WebCaptureBrowserController : IDisposable
         }
         catch (Exception ex)
         {
-            _controls.StatusLabel.Text = $"{_profile.DisplayName} capture failed: {ex.Message}";
+            _controls.StatusLabel.Text = string.Format(Strings.Status_WebCaptureFailed, _profile.DisplayName, ex.Message);
         }
     }
 
@@ -268,12 +269,12 @@ internal sealed class WebCaptureBrowserController : IDisposable
     {
         if (_controls.WebView.Source is null)
         {
-            _controls.StatusLabel.Text = $"Open {_profile.DisplayName} first.";
+            _controls.StatusLabel.Text = string.Format(Strings.Status_WebCaptureOpenProfileFirst, _profile.DisplayName);
             return;
         }
         if (_batchProcessing)
         {
-            _controls.StatusLabel.Text = "The current download batch is still finishing.";
+            _controls.StatusLabel.Text = Strings.Status_WebCaptureBatchFinishing;
             return;
         }
         if (string.IsNullOrWhiteSpace(_getDestination()) ||
@@ -316,7 +317,7 @@ internal sealed class WebCaptureBrowserController : IDisposable
         }
         catch (Exception ex)
         {
-            _controls.StatusLabel.Text = $"Could not stop collection: {ex.Message}";
+            _controls.StatusLabel.Text = string.Format(Strings.Status_WebCaptureStopFailed, ex.Message);
         }
 
         _controls.StartButton.IsEnabled = !_batchProcessing;
