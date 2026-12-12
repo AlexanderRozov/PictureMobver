@@ -2084,5 +2084,617 @@ namespace PictureMobver.App.Resources {
             }
         }
         
+        /// <summary>
+        ///   Ищет локализованную строку, похожую на Last operation undone.
+        /// </summary>
+        public static string Status_LocalUndoComplete {
+            get {
+                return ResourceManager.GetString("Status_LocalUndoComplete", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Ищет локализованную строку, похожую на Undo failed: {0}.
+        /// </summary>
+        public static string Status_LocalUndoFailed {
+            get {
+                return ResourceManager.GetString("Status_LocalUndoFailed", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Ищет локализованную строку, похожую на Preview failed: {0}.
+        /// </summary>
+        public static string Status_LocalPreviewFailed {
+            get {
+                return ResourceManager.GetString("Status_LocalPreviewFailed", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Ищет локализованную строку, похожую на Select an image in the local image library before opening Retouch.
+        /// </summary>
+        public static string Status_LocalSelectImageForRetouch {
+            get {
+                return ResourceManager.GetString("Status_LocalSelectImageForRetouch", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Ищет локализованную строку, похожую на Retouch opened · {0}.
+        /// </summary>
+        public static string Status_LocalRetouchOpened {
+            get {
+                return ResourceManager.GetString("Status_LocalRetouchOpened", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Ищет локализованную строку, похожую на Could not open Retouch: {0}.
+        /// </summary>
+        public static string Status_LocalRetouchOpenFailed {
+            get {
+                return ResourceManager.GetString("Status_LocalRetouchOpenFailed", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Ищет локализованную строку, похожую на Loading local tags….
+        /// </summary>
+        public static string Status_LocalTagsLoading {
+            get {
+                return ResourceManager.GetString("Status_LocalTagsLoading", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Ищет локализованную строку, похожую на Could not load local tags: {0}.
+        /// </summary>
+        public static string Status_LocalTagsLoadFailed {
+            get {
+                return ResourceManager.GetString("Status_LocalTagsLoadFailed", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Ищет локализованную строку, похожую на No local tags yet..
+        /// </summary>
+        public static string Status_LocalTagsEmpty {
+            get {
+                return ResourceManager.GetString("Status_LocalTagsEmpty", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Ищет локализованную строку, похожую на No imported source tags..
+        /// </summary>
+        public static string Status_LocalImportedTagsEmpty {
+            get {
+                return ResourceManager.GetString("Status_LocalImportedTagsEmpty", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Ищет локализованную строку, похожую на Select an image to edit its local tags.
+        /// </summary>
+        public static string Status_LocalSelectImageForTags {
+            get {
+                return ResourceManager.GetString("Status_LocalSelectImageForTags", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Ищет локализованную строку, похожую на Could not assign local tag: {0}.
+        /// </summary>
+        public static string Status_LocalAssignTagFailed {
+            get {
+                return ResourceManager.GetString("Status_LocalAssignTagFailed", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Ищет локализованную строку, похожую на Could not remove local tag: {0}.
+        /// </summary>
+        public static string Status_LocalRemoveTagFailed {
+            get {
+                return ResourceManager.GetString("Status_LocalRemoveTagFailed", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Ищет локализованную строку, похожую на {0} capture failed: {1}.
+        /// </summary>
+        public static string Status_WebCaptureFailed {
+            get {
+                return ResourceManager.GetString("Status_WebCaptureFailed", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Ищет локализованную строку, похожую на Opening {0}….
+        /// </summary>
+        public static string Status_WebCaptureOpening {
+            get {
+                return ResourceManager.GetString("Status_WebCaptureOpening", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Ищет локализованную строку, похожую на Open {0} first..
+        /// </summary>
+        public static string Status_WebCaptureOpenProfileFirst {
+            get {
+                return ResourceManager.GetString("Status_WebCaptureOpenProfileFirst", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Ищет локализованную строку, похожую на The current download batch is still finishing..
+        /// </summary>
+        public static string Status_WebCaptureBatchFinishing {
+            get {
+                return ResourceManager.GetString("Status_WebCaptureBatchFinishing", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Ищет локализованную строку, похожую на Could not stop collection: {0}.
+        /// </summary>
+        public static string Status_WebCaptureStopFailed {
+            get {
+                return ResourceManager.GetString("Status_WebCaptureStopFailed", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Ищет локализованную строку, похожую на Ready. No scan is running..
+        /// </summary>
+        public static string Status_DuplicateReady {
+            get {
+                return ResourceManager.GetString("Status_DuplicateReady", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Ищет локализованную строку, похожую на Review closed. Run a new scan to refresh the duplicate results after any file operation..
+        /// </summary>
+        public static string Status_DuplicateReviewClosed {
+            get {
+                return ResourceManager.GetString("Status_DuplicateReviewClosed", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Ищет локализованную строку, похожую на Showing last completed scan from {0}. Start a new scan when ready..
+        /// </summary>
+        public static string Status_DuplicateLoadSavedScan {
+            get {
+                return ResourceManager.GetString("Status_DuplicateLoadSavedScan", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Ищет локализованную строку, похожую на Could not load saved folders: {0}.
+        /// </summary>
+        public static string Status_DuplicateLoadFoldersFailed {
+            get {
+                return ResourceManager.GetString("Status_DuplicateLoadFoldersFailed", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Ищет локализованную строку, похожую на Permanent folder added. Scanning has not started..
+        /// </summary>
+        public static string Status_DuplicatePermanentAdded {
+            get {
+                return ResourceManager.GetString("Status_DuplicatePermanentAdded", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Ищет локализованную строку, похожую на Folder removed from the permanent list. Existing files were not changed..
+        /// </summary>
+        public static string Status_DuplicatePermanentRemoved {
+            get {
+                return ResourceManager.GetString("Status_DuplicatePermanentRemoved", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Ищет локализованную строку, похожую на Temporary folder added. It will not be saved between runs..
+        /// </summary>
+        public static string Status_DuplicateTemporaryAdded {
+            get {
+                return ResourceManager.GetString("Status_DuplicateTemporaryAdded", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Ищет локализованную строку, похожую на Add at least one permanent or one-time folder first..
+        /// </summary>
+        public static string Status_DuplicateAddFolderFirst {
+            get {
+                return ResourceManager.GetString("Status_DuplicateAddFolderFirst", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Ищет локализованную строку, похожую на Scanning {0:N0}/{1:N0} · failed {2:N0}{3}.
+        /// </summary>
+        public static string Status_DuplicateScanning {
+            get {
+                return ResourceManager.GetString("Status_DuplicateScanning", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Ищет локализованную строку, похожую на Scan incomplete: at least one selected folder was unavailable. The last completed results were retained; accessible file hashes were cached..
+        /// </summary>
+        public static string Status_DuplicateScanIncomplete {
+            get {
+                return ResourceManager.GetString("Status_DuplicateScanIncomplete", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Ищет локализованную строку, похожую на Scan cancelled. Completed hashes were cached; previous displayed results were kept..
+        /// </summary>
+        public static string Status_DuplicateScanCanceled {
+            get {
+                return ResourceManager.GetString("Status_DuplicateScanCanceled", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Ищет локализованную строку, похожую на Scan failed: {0}.
+        /// </summary>
+        public static string Status_DuplicateScanFailed {
+            get {
+                return ResourceManager.GetString("Status_DuplicateScanFailed", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Ищет локализованную строку, похожую на No image loaded..
+        /// </summary>
+        public static string Status_RetouchNoImage {
+            get {
+                return ResourceManager.GetString("Status_RetouchNoImage", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Ищет локализованную строку, похожую на Ready. Paint a mask to begin..
+        /// </summary>
+        public static string Status_RetouchReady {
+            get {
+                return ResourceManager.GetString("Status_RetouchReady", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Ищет локализованную строку, похожую на Paint over the area you want to remove first..
+        /// </summary>
+        public static string Status_RetouchPaintArea {
+            get {
+                return ResourceManager.GetString("Status_RetouchPaintArea", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Ищет локализованную строку, похожую на Preparing….
+        /// </summary>
+        public static string Status_RetouchPreparing {
+            get {
+                return ResourceManager.GetString("Status_RetouchPreparing", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Ищет локализованную строку, похожую на Retouch failed: {0}.
+        /// </summary>
+        public static string Status_RetouchFailed {
+            get {
+                return ResourceManager.GetString("Status_RetouchFailed", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Ищет локализованную строку, похожую на There is no processed result to save..
+        /// </summary>
+        public static string Status_RetouchNoResult {
+            get {
+                return ResourceManager.GetString("Status_RetouchNoResult", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Ищет локализованную строку, похожую на Saved copy: {0}.
+        /// </summary>
+        public static string Status_RetouchSavedCopy {
+            get {
+                return ResourceManager.GetString("Status_RetouchSavedCopy", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Ищет локализованную строку, похожую на Could not save result: {0}.
+        /// </summary>
+        public static string Status_RetouchSaveFailed {
+            get {
+                return ResourceManager.GetString("Status_RetouchSaveFailed", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Ищет локализованную строку, похожую на Mask changed. Process again to update the result..
+        /// </summary>
+        public static string Status_RetouchMaskChanged {
+            get {
+                return ResourceManager.GetString("Status_RetouchMaskChanged", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Ищет локализованную строку, похожую на Mask: {0} stroke(s).
+        /// </summary>
+        public static string Status_RetouchMaskStrokes {
+            get {
+                return ResourceManager.GetString("Status_RetouchMaskStrokes", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Ищет локализованную строку, похожую на Mask: empty.
+        /// </summary>
+        public static string Status_RetouchMaskEmpty {
+            get {
+                return ResourceManager.GetString("Status_RetouchMaskEmpty", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Ищет локализованную строку, похожую на Select an existing source folder first..
+        /// </summary>
+        public static string Status_CompressionSelectSource {
+            get {
+                return ResourceManager.GetString("Status_CompressionSelectSource", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Ищет локализованную строку, похожую на Output folder must not be the source folder or one of its parent folders..
+        /// </summary>
+        public static string Status_CompressionOutputInvalid {
+            get {
+                return ResourceManager.GetString("Status_CompressionOutputInvalid", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Ищет локализованную строку, похожую на Unsupported.
+        /// </summary>
+        public static string Status_CompressionUnsupported {
+            get {
+                return ResourceManager.GetString("Status_CompressionUnsupported", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Ищет локализованную строку, похожую на {0:N0} images found · {1:N0} eligible for compression · originals will be kept.
+        /// </summary>
+        public static string Status_CompressionScanSummary {
+            get {
+                return ResourceManager.GetString("Status_CompressionScanSummary", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Ищет локализованную строку, похожую на Scan complete.
+        /// </summary>
+        public static string Status_CompressionScanComplete {
+            get {
+                return ResourceManager.GetString("Status_CompressionScanComplete", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Ищет локализованную строку, похожую на Scan failed: {0}.
+        /// </summary>
+        public static string Status_CompressionScanFailed {
+            get {
+                return ResourceManager.GetString("Status_CompressionScanFailed", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Ищет локализованную строку, похожую на No eligible images to process.
+        /// </summary>
+        public static string Status_CompressionNoEligible {
+            get {
+                return ResourceManager.GetString("Status_CompressionNoEligible", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Ищет локализованную строку, похожую на Processing {0:N0} / {1:N0}: {2}.
+        /// </summary>
+        public static string Status_CompressionProcessing {
+            get {
+                return ResourceManager.GetString("Status_CompressionProcessing", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Ищет локализованную строку, похожую на Saved: {0}.
+        /// </summary>
+        public static string Status_CompressionSaved {
+            get {
+                return ResourceManager.GetString("Status_CompressionSaved", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Ищет локализованную строку, похожую на {0:N0} / {1:N0} processed.
+        /// </summary>
+        public static string Status_CompressionProcessed {
+            get {
+                return ResourceManager.GetString("Status_CompressionProcessed", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Ищет локализованную строку, похожую на Compression completed.
+        /// </summary>
+        public static string Status_CompressionComplete {
+            get {
+                return ResourceManager.GetString("Status_CompressionComplete", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Ищет локализованную строку, похожую на Cancelled · {0:N0} / {1:N0} processed.
+        /// </summary>
+        public static string Status_CompressionCanceled {
+            get {
+                return ResourceManager.GetString("Status_CompressionCanceled", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Ищет локализованную строку, похожую на Compression failed: {0}.
+        /// </summary>
+        public static string Status_CompressionFailed {
+            get {
+                return ResourceManager.GetString("Status_CompressionFailed", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Ищет локализованную строку, похожую на Paused.
+        /// </summary>
+        public static string Status_CompressionPaused {
+            get {
+                return ResourceManager.GetString("Status_CompressionPaused", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Ищет локализованную строку, похожую на Resume.
+        /// </summary>
+        public static string Status_CompressionResume {
+            get {
+                return ResourceManager.GetString("Status_CompressionResume", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Ищет локализованную строку, похожую на Pause.
+        /// </summary>
+        public static string Status_CompressionPause {
+            get {
+                return ResourceManager.GetString("Status_CompressionPause", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Ищет локализованную строку, похожую на Provider settings were not saved: {0}.
+        /// </summary>
+        public static string Status_ProviderSettingsSaveFailed {
+            get {
+                return ResourceManager.GetString("Status_ProviderSettingsSaveFailed", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Ищет локализованную строку, похожую на Provider settings saved, but appearance settings failed: {0}.
+        /// </summary>
+        public static string Status_ProviderAndAppearanceSaveFailed {
+            get {
+                return ResourceManager.GetString("Status_ProviderAndAppearanceSaveFailed", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Ищет локализованную строку, похожую на Provider settings and application appearance saved..
+        /// </summary>
+        public static string Status_ProviderSettingsSaved {
+            get {
+                return ResourceManager.GetString("Status_ProviderSettingsSaved", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Ищет локализованную строку, похожую на Could not open duplicate review: {0}.
+        /// </summary>
+        public static string Status_DuplicateReviewOpenFailed {
+            get {
+                return ResourceManager.GetString("Status_DuplicateReviewOpenFailed", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Ищет локализованную строку, похожую на Could not load duplicate highlights: {0}.
+        /// </summary>
+        public static string Status_DuplicateHighlightsFailed {
+            get {
+                return ResourceManager.GetString("Status_DuplicateHighlightsFailed", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Ищет локализованную строку, похожую на Loading {0} · pages {1:N0}–{2:N0} · {3:N0} posts merged.
+        /// </summary>
+        public static string Status_GalleryLoadingProviderPages {
+            get {
+                return ResourceManager.GetString("Status_GalleryLoadingProviderPages", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Ищет локализованную строку, похожую на Batch responses {0}/{1} · last page {2}.
+        /// </summary>
+        public static string Status_GalleryBatchResponses {
+            get {
+                return ResourceManager.GetString("Status_GalleryBatchResponses", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Ищет локализованную строку, похожую на {0}{1:N0} images.
+        /// </summary>
+        public static string Status_GalleryTotalImages {
+            get {
+                return ResourceManager.GetString("Status_GalleryTotalImages", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Ищет локализованную строку, похожую на {0} · pages received {1:N0} · {2:N0} posts added · {3} · {4}{5}.
+        /// </summary>
+        public static string Status_GalleryPageProgress {
+            get {
+                return ResourceManager.GetString("Status_GalleryPageProgress", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Ищет локализованную строку, похожую на {0} · received pages {1:N0} · {2:N0} added / {3:N0} returned · {4} · {5}{6}.
+        /// </summary>
+        public static string Status_GallerySourceDetails {
+            get {
+                return ResourceManager.GetString("Status_GallerySourceDetails", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Ищет локализованную строку, похожую на {0}: {1} → {2}.
+        /// </summary>
+        public static string Status_LocalSortCompleted {
+            get {
+                return ResourceManager.GetString("Status_LocalSortCompleted", resourceCulture);
+            }
+        }
+        
     }
 }
