@@ -60,10 +60,12 @@ public sealed class SkiaImageFilePreviewDecoder : IImageFilePreviewDecoder
         cancellationToken.ThrowIfCancellationRequested();
         // Retry alternate channel order for codecs that reject BGRA output.
         // The retry remains bounded by the same dimension and pixel budgets.
-        using var fallbackStream = await ReopenStreamAsync(stream, cancellationToken).ConfigureAwait(false);
+        if (!stream.CanSeek)
+            throw new InvalidDataException("The image stream must support seeking for the bounded decoder fallback.");
+        stream.Position = 0;
         using var fallback = await Task.Run(() =>
             SkiaBitmapDecoder.TryDecodeBounded(
-                fallbackStream, maxWidth, maxHeight, out var fallbackResult, out _, sourceName,
+                stream, maxWidth, maxHeight, out var fallbackResult, out _, sourceName,
                 SKColorType.Rgba8888, SKAlphaType.Premul,
                 SkiaBitmapDecoder.MaximumFullPreviewPixels)
                 ?? throw new InvalidDataException(
@@ -72,16 +74,5 @@ public sealed class SkiaImageFilePreviewDecoder : IImageFilePreviewDecoder
         using var normalized = SkiaBitmapDecoder.ResizeAndNormalize(
             fallback, maxWidth, maxHeight, SkiaBitmapDecoder.MaximumFullPreviewPixels);
         return SkiaBitmapDecoder.ToPreview(normalized);
-    }
-
-    private static async Task<Stream> ReopenStreamAsync(Stream stream, CancellationToken cancellationToken)
-    {
-        // File-backed streams can be rewound; memory streams are also seekable.
-        if (!stream.CanSeek)
-            throw new InvalidDataException("The image stream must support seeking for the bounded decoder fallback.");
-        stream.Position = 0;
-        await Task.CompletedTask.ConfigureAwait(false);
-        cancellationToken.ThrowIfCancellationRequested();
-        return stream;
     }
 }
