@@ -4,11 +4,11 @@
 A full application (not a bridge) that manages references, generation, review, packaging and engine export, exposes an MCP server for AI agents, and installs its own runtime.
 
 ## Scope of 1.0
-- Pipelines: **Material** (seamless PBR), **Prop** (textured 3D mesh), **Sprite** (2D with alpha), **Motion** (video, sprite animation, flipbook).
+- Pipelines: **Material** (seamless PBR), **Prop** (textured 3D mesh), **Sprite** (2D with alpha), **Motion** (video, sprite animation, flipbook), and an optional **Character** extension (semantic layers, occlusion reconstruction, editable 2D rig proposal).
 - Targets: Unity, Unreal, custom engine (open package + SDK), plain glTF.
 - Front ends: PictureMobver tab, CLI, MCP.
 
-Out of scope: base-model training, character auto-rigging, audio, cloud generation, multi-user server, **generation at game runtime**.
+Out of scope: base-model training, guaranteed fully automatic production-quality rigging from one image, audio generation, cloud generation, multi-user server, **generation at game runtime**. Character rigging is an assisted proposal requiring human review, not a fully autonomous guarantee.
 
 ## Fixed decisions (v0.2)
 | Topic | Decision |
