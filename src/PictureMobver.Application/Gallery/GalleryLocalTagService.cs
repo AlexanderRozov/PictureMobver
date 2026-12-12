@@ -23,7 +23,6 @@ public sealed class GalleryLocalTagService
     private readonly GetOrCreateTagUseCase _getOrCreate;
     private readonly AssignTagsUseCase _assign;
     private readonly RemoveTagsUseCase _remove;
-    private readonly SearchTagsUseCase _search;
 
     public GalleryLocalTagService(
         IMediaLibraryRepository mediaLibrary,
@@ -36,7 +35,6 @@ public sealed class GalleryLocalTagService
         _getOrCreate = new GetOrCreateTagUseCase(_tags);
         _assign = new AssignTagsUseCase(_tags);
         _remove = new RemoveTagsUseCase(_tags);
-        _search = new SearchTagsUseCase(_tags);
     }
 
     public async Task<GalleryLocalTagSnapshot> LoadLocalTagsAsync(
@@ -131,7 +129,7 @@ public sealed class GalleryLocalTagService
         int limit = 30,
         CancellationToken cancellationToken = default)
     {
-        var tags = await _search.ExecuteAsync(prefix, limit, cancellationToken);
+        var tags = await _tags.SearchAsync(prefix, limit, cancellationToken);
         return tags.Select(tag => tag.FullName).ToArray();
     }
 

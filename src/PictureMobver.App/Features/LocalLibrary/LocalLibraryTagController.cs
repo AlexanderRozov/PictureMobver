@@ -21,7 +21,6 @@ internal sealed class LocalLibraryTagController : IDisposable
         ITagRepository tagRepository,
         AssignTagsUseCase assignTags,
         RemoveTagsUseCase removeTags,
-        SearchTagsUseCase searchTags,
         GetOrCreateTagUseCase getOrCreateTag,
         ObservableCollection<ImageFileRecord> allImages,
         ObservableCollection<ImageFileRecord> visibleImages,
@@ -30,10 +29,10 @@ internal sealed class LocalLibraryTagController : IDisposable
     {
         _editor = new LocalLibraryTagEditorController(
             view, mediaLibraryRepository, mediaAssetRegistrar, tagRepository,
-            assignTags, removeTags, searchTags, allImages, visibleImages,
+            assignTags, removeTags, allImages, visibleImages,
             applySearchFilter, shouldRefreshSearch);
         _filters = new LocalLibraryTagFilterController(
-            view, searchTags, getOrCreateTag, applySearchFilter);
+            view, tagRepository, getOrCreateTag, applySearchFilter);
     }
 
     public IReadOnlyList<string> IncludedFilters => _filters.IncludedFilters;

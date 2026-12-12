@@ -99,7 +99,6 @@ public sealed class DesktopComposition : IDisposable
         GalleryTags = new GalleryLocalTagService(mediaLibraryRepository, mediaAssetRegistrar, tagRepository);
         AssignTags = new AssignTagsUseCase(tagRepository);
         RemoveTags = new RemoveTagsUseCase(tagRepository);
-        SearchTags = new SearchTagsUseCase(tagRepository);
         GetOrCreateTag = new GetOrCreateTagUseCase(tagRepository);
         MediaSearchRepository = mediaSearchRepository;
         GalleryQueue = galleryQueue;
@@ -138,7 +137,6 @@ public sealed class DesktopComposition : IDisposable
     public GalleryLocalTagService GalleryTags { get; }
     public AssignTagsUseCase AssignTags { get; }
     public RemoveTagsUseCase RemoveTags { get; }
-    public SearchTagsUseCase SearchTags { get; }
     public GetOrCreateTagUseCase GetOrCreateTag { get; }
     public SqliteMediaSearchRepository MediaSearchRepository { get; }
     public IGalleryDownloadQueue GalleryQueue { get; }

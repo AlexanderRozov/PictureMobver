@@ -3,13 +3,14 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Media;
 using PictureMobver.Application.Tags;
+using PictureMobver.Core.Tags;
 
 namespace PictureMobver.App.Features.LocalLibrary;
 
 internal sealed class LocalLibraryTagFilterController : IDisposable
 {
     private readonly LocalLibraryView _view;
-    private readonly SearchTagsUseCase _searchTags;
+    private readonly ITagRepository _tagRepository;
     private readonly GetOrCreateTagUseCase _getOrCreateTag;
     private readonly Func<Task> _applySearchFilter;
     private readonly List<string> _includedFilters = [];
@@ -19,12 +20,12 @@ internal sealed class LocalLibraryTagFilterController : IDisposable
 
     public LocalLibraryTagFilterController(
         LocalLibraryView view,
-        SearchTagsUseCase searchTags,
+        ITagRepository tagRepository,
         GetOrCreateTagUseCase getOrCreateTag,
         Func<Task> applySearchFilter)
     {
         _view = view ?? throw new ArgumentNullException(nameof(view));
-        _searchTags = searchTags ?? throw new ArgumentNullException(nameof(searchTags));
+        _tagRepository = tagRepository ?? throw new ArgumentNullException(nameof(tagRepository));
         _getOrCreateTag = getOrCreateTag ?? throw new ArgumentNullException(nameof(getOrCreateTag));
         _applySearchFilter = applySearchFilter ?? throw new ArgumentNullException(nameof(applySearchFilter));
     }
@@ -193,7 +194,7 @@ internal sealed class LocalLibraryTagFilterController : IDisposable
         try
         {
             await Task.Delay(220, token);
-            var tags = await _searchTags.ExecuteAsync(prefix, 30, token);
+            var tags = await _tagRepository.SearchAsync(prefix, 30, token);
             if (token.IsCancellationRequested ||
                 !string.Equals(input.Text?.Trim(), prefix, StringComparison.Ordinal))
                 return;

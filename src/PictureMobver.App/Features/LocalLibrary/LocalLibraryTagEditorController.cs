@@ -18,7 +18,6 @@ internal sealed class LocalLibraryTagEditorController : IDisposable
     private readonly ITagRepository _tagRepository;
     private readonly AssignTagsUseCase _assignTags;
     private readonly RemoveTagsUseCase _removeTags;
-    private readonly SearchTagsUseCase _searchTags;
     private readonly ObservableCollection<ImageFileRecord> _allImages;
     private readonly ObservableCollection<ImageFileRecord> _visibleImages;
     private readonly Func<Task> _applySearchFilter;
@@ -36,7 +35,6 @@ internal sealed class LocalLibraryTagEditorController : IDisposable
         ITagRepository tagRepository,
         AssignTagsUseCase assignTags,
         RemoveTagsUseCase removeTags,
-        SearchTagsUseCase searchTags,
         ObservableCollection<ImageFileRecord> allImages,
         ObservableCollection<ImageFileRecord> visibleImages,
         Func<Task> applySearchFilter,
@@ -48,7 +46,6 @@ internal sealed class LocalLibraryTagEditorController : IDisposable
         _tagRepository = tagRepository ?? throw new ArgumentNullException(nameof(tagRepository));
         _assignTags = assignTags ?? throw new ArgumentNullException(nameof(assignTags));
         _removeTags = removeTags ?? throw new ArgumentNullException(nameof(removeTags));
-        _searchTags = searchTags ?? throw new ArgumentNullException(nameof(searchTags));
         _allImages = allImages ?? throw new ArgumentNullException(nameof(allImages));
         _visibleImages = visibleImages ?? throw new ArgumentNullException(nameof(visibleImages));
         _applySearchFilter = applySearchFilter ?? throw new ArgumentNullException(nameof(applySearchFilter));
@@ -366,7 +363,7 @@ internal sealed class LocalLibraryTagEditorController : IDisposable
         try
         {
             await Task.Delay(250, token);
-            var tags = await _searchTags.ExecuteAsync(prefix, 30, token);
+            var tags = await _tagRepository.SearchAsync(prefix, 30, token);
             if (token.IsCancellationRequested ||
                 !string.Equals(_view.LocalTagInput.Text?.Trim(), prefix, StringComparison.Ordinal))
                 return;

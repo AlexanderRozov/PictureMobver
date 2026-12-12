@@ -93,7 +93,6 @@ internal sealed class LocalLibraryController : IDisposable
         ITagRepository tagRepository,
         AssignTagsUseCase assignTags,
         RemoveTagsUseCase removeTags,
-        SearchTagsUseCase searchTags,
         GetOrCreateTagUseCase getOrCreateTag)
     {
         _view = view ?? throw new ArgumentNullException(nameof(view));
@@ -105,7 +104,7 @@ internal sealed class LocalLibraryController : IDisposable
         _filter = new LocalLibraryFilter(tagRepository ?? throw new ArgumentNullException(nameof(tagRepository)));
         _tags = new LocalLibraryTagController(
             _view, mediaLibraryRepository, mediaAssetRegistrar, tagRepository,
-            assignTags, removeTags, searchTags, getOrCreateTag,
+            assignTags, removeTags, getOrCreateTag,
             _allImagesRecords, _imagesRecords, ApplyLocalLibrarySearchFilterAsync, ShouldHydrateTagMetadata);
         _duplicates = new LocalLibraryDuplicateController(
             _owner, _view.StatusLabel,
