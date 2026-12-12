@@ -10,7 +10,7 @@ namespace PictureMobver.App;
 internal sealed class GalleryViewerImagePresenter
 {
     private static readonly SemaphoreSlim DecodeSlot = new(1, 1);
-    private const int MaximumPreviewDimension = 10_000;
+    private const int MaximumPreviewDimension = ImageDecodeLimits.MaximumImageDimension;
 
     private readonly IImageFilePreviewDecoder _decoder;
 
