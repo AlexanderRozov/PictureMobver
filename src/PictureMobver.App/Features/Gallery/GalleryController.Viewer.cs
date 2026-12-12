@@ -46,7 +46,7 @@ internal sealed partial class GalleryController
             sequentialMode: true, sequentialFormat: format, mediaFileStore: _mediaFileStore,
             viewerMediaCache: _services.CreateViewerMediaCache(),
             logger: _services.ViewerLogger, outcomeRecorder: _outcomeJournal,
-            imageConverter: _services.ImageConverter);
+            imageConverter: _services.ImageConverter, animationDecoder: _services.AnimationDecoder);
         _sequentialGalleryViewer = viewer;
         _view.GallerySequentialButton.IsEnabled = false;
         _view.GallerySequentialStopButton.IsEnabled = true;
@@ -89,7 +89,7 @@ internal sealed partial class GalleryController
         var viewer = new GalleryImageViewerWindow(_galleryProviders, posts, index, localFiles, _galleryDestination,
             mediaFileStore: _mediaFileStore, viewerMediaCache: _services.CreateViewerMediaCache(),
             logger: _services.ViewerLogger, outcomeRecorder: _outcomeJournal,
-            imageConverter: _services.ImageConverter);
+            imageConverter: _services.ImageConverter, animationDecoder: _services.AnimationDecoder);
         await viewer.ShowDialog(_owner);
     }
 }

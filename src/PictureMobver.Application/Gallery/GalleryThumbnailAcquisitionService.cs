@@ -24,26 +24,62 @@ public sealed class GalleryThumbnailAcquisitionService
         _queue = queue ?? throw new ArgumentNullException(nameof(queue));
     }
 
-    public async Task<byte[]> LoadPreviewBytesAsync(
+    public Task<byte[]> LoadPreviewBytesAsync(
         GalleryPost post,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(post);
+        return LoadBytesAsync(
+            post,
+            post.PreviewUrl,
+            MaximumPreviewBytes,
+            useViewerEndpoint: false,
+            cancellationToken);
+    }
+
+    /// <summary>
+    /// Acquires a larger preview from either the provider preview URL or its viewer/original
+    /// endpoint. The caller owns caching and image decoding.
+    /// </summary>
+    public Task<byte[]> LoadViewerPreviewBytesAsync(
+        GalleryPost post,
+        string mediaUrl,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(post);
+        return LoadBytesAsync(
+            post,
+            mediaUrl,
+            32 * 1024 * 1024,
+            useViewerEndpoint: string.Equals(
+                mediaUrl, post.FileUrl, StringComparison.OrdinalIgnoreCase),
+            cancellationToken);
+    }
+
+    private async Task<byte[]> LoadBytesAsync(
+        GalleryPost post,
+        string? mediaUrl,
+        int maximumBytes,
+        bool useViewerEndpoint,
+        CancellationToken cancellationToken)
+    {
         cancellationToken.ThrowIfCancellationRequested();
 
         try
         {
-            if (!Uri.TryCreate(post.PreviewUrl, UriKind.Absolute, out var uri) ||
+            if (!Uri.TryCreate(mediaUrl, UriKind.Absolute, out var uri) ||
                 uri.Scheme != Uri.UriSchemeHttps)
-                throw new InvalidDataException("Invalid thumbnail URL.");
+                throw new InvalidDataException("Invalid or non-HTTPS gallery media URL.");
 
             await using var requestPermit =
                 await _queue.AcquireProviderRequestAsync(post.SourceId, cancellationToken);
-            await using var stream = await _providers.GetRequired(post.SourceId)
-                .OpenReadAsync(uri, cancellationToken);
-            var bytes = await ReadBoundedAsync(stream, MaximumPreviewBytes, cancellationToken);
+            var provider = _providers.GetRequired(post.SourceId);
+            await using var stream = useViewerEndpoint
+                ? await provider.OpenViewerReadAsync(post, 0, cancellationToken)
+                : await provider.OpenReadAsync(uri, cancellationToken);
+            var bytes = await ReadBoundedAsync(stream, maximumBytes, cancellationToken);
             if (LooksLikeNonImageResponse(bytes))
-                throw new InvalidDataException("The source returned HTML or structured data instead of a thumbnail.");
+                throw new InvalidDataException("The source returned HTML or structured data instead of an image.");
 
             _queue.ReportProviderRequestSuccess(post.SourceId);
             return bytes;

@@ -1,7 +1,7 @@
 using PictureMobver.Core;
 using PictureMobver.Core.Abstractions;
 
-namespace PictureMobver.App.Features.LocalLibrary;
+namespace PictureMobver.Application.LocalLibrary;
 
 /// <summary>
 /// Owns file-sort execution and the Local Browser undo history.

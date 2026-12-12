@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using PictureMobver.Infrastructure.Imaging;
+using PictureMobver.Application.Imaging;
 using SkiaSharp;
 
 namespace PictureMobver.Infrastructure.Tests;

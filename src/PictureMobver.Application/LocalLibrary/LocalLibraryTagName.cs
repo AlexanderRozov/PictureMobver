@@ -1,4 +1,4 @@
-namespace PictureMobver.App.Features.LocalLibrary;
+namespace PictureMobver.Application.LocalLibrary;
 
 /// <summary>
 /// Normalizes user-entered local tag text into the namespace and name stored by the tag repository.

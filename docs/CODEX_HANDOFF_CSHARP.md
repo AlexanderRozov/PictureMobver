@@ -84,7 +84,7 @@ Invariants:
 - Do not couple downloading to whether a thumbnail is currently visible.
 - Keep completed originals separate from disposable preview caches.
 
-Read `docs/DownloadArchitecture.md` before changing the transfer engine.
+Read the download/media pipeline section in `docs/Architecture.md` before changing the transfer engine.
 
 ## 7. Image viewer, Save and Crop
 

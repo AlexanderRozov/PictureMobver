@@ -159,8 +159,10 @@ internal sealed class GalleryViewerController
                 SetStatus("Image could not be loaded.");
             return result;
         }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        catch (OperationCanceledException)
         {
+            // Cancellation is a control-flow outcome even when the caller's token is not the
+            // token that was cancelled (for example, a viewer-owned operation is being stopped).
             SetStatus("Loading cancelled.");
             throw;
         }

@@ -1,7 +1,7 @@
 using PictureMobver.App.Resources;
 using Avalonia.Controls;
 using Avalonia.Platform.Storage;
-using PictureMobver.Infrastructure.Compression;
+using PictureMobver.Application.Compression;
 using System.Collections.ObjectModel;
 using System.Globalization;
 
@@ -9,7 +9,7 @@ namespace PictureMobver.App.Features.Compression.Views;
 
 public sealed partial class CompressorView : UserControl
 {
-    private readonly SkiaImageCompressor _compressor = new();
+    private IImageCompressor? _compressor;
     private readonly ObservableCollection<CompressionRow> _rows = [];
     private string? _sourceDirectory;
     private string? _outputDirectory;
@@ -31,6 +31,14 @@ public sealed partial class CompressorView : UserControl
         PauseButton.Click += (_, _) => TogglePause();
         CancelButton.Click += (_, _) => _runCancellation?.Cancel();
         QualitySlider.ValueChanged += (_, e) => QualityLabel.Text = $"{(int)e.NewValue}%";
+    }
+
+    public void SetCompressor(IImageCompressor compressor)
+    {
+        ArgumentNullException.ThrowIfNull(compressor);
+        if (_isRunning)
+            throw new InvalidOperationException("Cannot replace the image compressor while a run is active.");
+        _compressor = compressor;
     }
 
     private async Task ChooseFolderAsync(bool isSource)
@@ -118,7 +126,7 @@ public sealed partial class CompressorView : UserControl
                     continue;
 
                 found++;
-                var supported = _compressor.IsSupported(file);
+                var supported = _compressor?.IsSupported(file) == true;
                 var isEligible = info.Length > threshold && supported;
                 if (isEligible)
                     eligible++;
@@ -150,7 +158,8 @@ public sealed partial class CompressorView : UserControl
 
     private async Task StartAsync()
     {
-        if (_isRunning || string.IsNullOrWhiteSpace(_sourceDirectory))
+        var compressor = _compressor;
+        if (_isRunning || compressor is null || string.IsNullOrWhiteSpace(_sourceDirectory))
             return;
 
         var candidates = _rows.Where(row => row.IsEligible).ToArray();
@@ -191,7 +200,7 @@ public sealed partial class CompressorView : UserControl
                     : Path.Combine(_outputDirectory, relativeDirectory);
 
                 ProgressLabel.Text = string.Format(Strings.Status_CompressionProcessing, completed + 1, candidates.Length, row.FileName);
-                var result = await _compressor.CompressAsync(
+                var result = await compressor.CompressAsync(
                     row.FullPath, destinationDirectory, options, token);
 
                 completed++;

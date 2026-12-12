@@ -1,4 +1,4 @@
-namespace PictureMobver.Infrastructure.Compression;
+namespace PictureMobver.Application.Compression;
 
 public enum CompressionStatus
 {

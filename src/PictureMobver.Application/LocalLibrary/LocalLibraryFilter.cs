@@ -1,7 +1,7 @@
 using PictureMobver.Core;
 using PictureMobver.Core.Tags;
 
-namespace PictureMobver.App.Features.LocalLibrary;
+namespace PictureMobver.Application.LocalLibrary;
 
 /// <summary>
 /// Owns Local Browser tag-metadata hydration and delegates matching to the shared

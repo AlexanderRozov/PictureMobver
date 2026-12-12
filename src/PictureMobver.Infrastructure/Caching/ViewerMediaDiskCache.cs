@@ -3,7 +3,7 @@ using PictureMobver.Application.Gallery;
 namespace PictureMobver.Infrastructure.Caching;
 
 /// <summary>Bounded LRU cache for verified viewer originals stored on disk, never as byte arrays.</summary>
-public sealed class ViewerMediaDiskCache : IAsyncDisposable
+public sealed class ViewerMediaDiskCache : IViewerMediaCache, IAsyncDisposable
 {
     private readonly object _sync = new();
     private readonly IMediaFileStore _fileStore;

@@ -1,4 +1,5 @@
 using System.Text.Json;
+using PictureMobver.Application.Persistence;
 using System.Text.Json.Serialization.Metadata;
 
 namespace PictureMobver.Infrastructure.Serialization;
@@ -7,7 +8,7 @@ namespace PictureMobver.Infrastructure.Serialization;
 /// AOT-compatible JSON file persistence with atomic replacement.
 /// The caller supplies source-generated metadata for the exact serialized type.
 /// </summary>
-public sealed class JsonFileStore<T> where T : class
+public sealed class JsonFileStore<T> : IJsonFileStore<T> where T : class
 {
     private readonly string _path;
     private readonly JsonTypeInfo<T> _typeInfo;

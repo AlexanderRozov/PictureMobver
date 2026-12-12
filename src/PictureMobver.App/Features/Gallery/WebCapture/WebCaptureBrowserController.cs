@@ -24,6 +24,7 @@ internal sealed class WebCaptureBrowserController : IDisposable
     private readonly Func<Task> _chooseDestination;
     private readonly Action _updateDestinationLabels;
     private readonly Func<Task> _ensureQueueInitialized;
+    private readonly Func<bool> _getIncludeQuoted;
     private readonly SemaphoreSlim _batchGate = new(1, 1);
     private bool _collectionRunning;
     private bool _batchProcessing;
@@ -37,7 +38,8 @@ internal sealed class WebCaptureBrowserController : IDisposable
         Func<string?> getDestination,
         Func<Task> chooseDestination,
         Action updateDestinationLabels,
-        Func<Task> ensureQueueInitialized)
+        Func<Task> ensureQueueInitialized,
+        Func<bool>? getIncludeQuoted = null)
     {
         _profile = profile ?? throw new ArgumentNullException(nameof(profile));
         _controls = controls ?? throw new ArgumentNullException(nameof(controls));
@@ -47,6 +49,7 @@ internal sealed class WebCaptureBrowserController : IDisposable
         _chooseDestination = chooseDestination ?? throw new ArgumentNullException(nameof(chooseDestination));
         _updateDestinationLabels = updateDestinationLabels ?? throw new ArgumentNullException(nameof(updateDestinationLabels));
         _ensureQueueInitialized = ensureQueueInitialized ?? throw new ArgumentNullException(nameof(ensureQueueInitialized));
+        _getIncludeQuoted = getIncludeQuoted ?? (() => false);
     }
 
     public string SourceId => _profile.SourceId;
@@ -175,7 +178,7 @@ internal sealed class WebCaptureBrowserController : IDisposable
                 return;
             }
 
-            var added = _provider.Publish(body);
+            var added = _provider.Publish(body, _getIncludeQuoted());
             await QueuePendingAsync();
             if (_collectionRunning)
                 await _controls.WebView.InvokeScript(_profile.ContinueScript);
