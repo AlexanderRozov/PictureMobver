@@ -43,7 +43,7 @@ public sealed class GalleryImageViewerWindow : Window
     private readonly IMediaFileStore _mediaFileStore;
     private readonly GalleryViewerMediaSession _mediaSession;
     private readonly GallerySequentialMediaProcessor _sequentialMediaProcessor = new();
-    private readonly GalleryViewerImagePresenter _imagePresenter = new();
+    private readonly GalleryViewerImagePresenter _imagePresenter;
     private readonly GalleryViewerAnimationPlayer _animationPlayer;
     private readonly IImageConverter _imageConverter;
     private readonly ILogger<GalleryImageViewerWindow> _logger;
@@ -71,13 +71,16 @@ public sealed class GalleryImageViewerWindow : Window
         ILogger<GalleryImageViewerWindow>? logger = null,
         IGalleryDownloadOutcomeRecorder? outcomeRecorder = null,
         IImageConverter? imageConverter = null,
-        IAnimatedImageDecoder? animationDecoder = null)
+        IAnimatedImageDecoder? animationDecoder = null,
+        IImageFilePreviewDecoder? imageFilePreviewDecoder = null)
     {
         _providers = providers;
         _mediaFileStore = mediaFileStore ?? throw new ArgumentNullException(nameof(mediaFileStore));
         var mediaCache = viewerMediaCache ?? throw new ArgumentNullException(nameof(viewerMediaCache));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         _mediaSession = new GalleryViewerMediaSession(_providers, _mediaFileStore, mediaCache, _logger);
+        _imagePresenter = new GalleryViewerImagePresenter(
+            imageFilePreviewDecoder ?? throw new ArgumentNullException(nameof(imageFilePreviewDecoder)));
         _animationPlayer = new GalleryViewerAnimationPlayer(_imagePresenter,
             animationDecoder ?? throw new ArgumentNullException(nameof(animationDecoder)));
         _animationPlayer.FrameReady += OnAnimationFrameReady;
