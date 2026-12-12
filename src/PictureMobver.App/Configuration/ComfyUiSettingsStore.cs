@@ -24,7 +24,7 @@ public sealed class ComfyUiSettingsStore
             return Normalize(settings);
         }
         catch (Exception exception) when (
-            exception is IOException or UnauthorizedAccessException or JsonException)
+            exception is IOException or UnauthorizedAccessException or JsonException or ArgumentException)
         {
             return new ComfyUiSettings();
         }
