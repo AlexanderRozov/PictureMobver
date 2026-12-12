@@ -255,7 +255,7 @@ public sealed class DanbooruGalleryProvider : IGalleryProgressSourceProvider, ID
         {
             await EnsureSuccessAsync(response, cancellationToken);
             var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
-            return new OwnedResponseStream(stream, response);
+            return new ResponseOwnedStream(stream, response);
         }
         catch
         {

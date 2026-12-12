@@ -34,7 +34,6 @@ The inventory below records the current implementation as found on the branch be
 | `ZerochanGalleryProvider` | Explicit capabilities; resumable true | Uses shared resumable transfer. |
 | `WallhavenGalleryProvider` | Explicit capabilities; resumable true | Uses shared resumable transfer. |
 | `XWebViewGalleryProvider` | Implements only `IGallerySourceProvider` (plus viewer contract) | Legacy direct download; no resumable contract. |
-| `XBrowserGalleryProvider` | Implements only `IGallerySourceProvider` (plus viewer contract) | Legacy direct download; no resumable contract. |
 
 ### Runtime capability detection found
 

@@ -1092,7 +1092,7 @@ internal sealed partial class GalleryController
                         await _galleryQueueViewModel.AcquireProviderRequestAsync(post.SourceId, token);
                     var provider = _galleryProviders.GetRequired(post.SourceId);
                     await using var input = string.Equals(url, post.FileUrl, StringComparison.OrdinalIgnoreCase)
-                        ? await provider.OpenViewerReadAsync(post, token)
+                        ? await provider.OpenViewerReadAsync(post, 0, token)
                         : await provider.OpenReadAsync(mediaUri, token);
                     bytes = await ReadGalleryImageBytesAsync(input, 32 * 1024 * 1024, token);
                     if (LooksLikeHtmlResponse(bytes))

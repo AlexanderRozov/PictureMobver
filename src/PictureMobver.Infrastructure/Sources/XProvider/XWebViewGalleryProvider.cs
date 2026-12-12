@@ -229,7 +229,7 @@ public sealed class XWebViewGalleryProvider : IGallerySourceProvider, IViewerMed
             MediaResponseValidator.EnsureImageContentType(
                 response.Content.Headers.ContentType?.MediaType, mediaUri.Host);
 
-            return new XWebViewResponseOwnedStream(
+            return new ResponseOwnedStream(
                 await response.Content.ReadAsStreamAsync(cancellationToken),
                 response);
         }

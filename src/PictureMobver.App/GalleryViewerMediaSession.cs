@@ -51,7 +51,7 @@ internal sealed class GalleryViewerMediaSession : IAsyncDisposable
         {
             await PrepareForLoadAsync(useCache);
             var provider = _providers.GetRequired(post.SourceId);
-            mediaCount = await provider.GetViewerMediaCountOrSingleAsync(post, cancellationToken);
+            mediaCount = await provider.GetViewerMediaCountAsync(post, cancellationToken);
             var original = await LoadOriginalCoreAsync(post, mediaIndex, localFiles, useCache, cancellationToken);
             return new GalleryViewerMediaLoadResult(mediaCount, original, IsOutOfRange: false, Error: null);
         }

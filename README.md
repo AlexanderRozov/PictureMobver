@@ -31,9 +31,16 @@ Current gallery providers:
 - Gelbooru
 - e621
 - yande.re
+- Konachan
+- Safebooru
 - Rule34
 - E-Hentai
 - Wallhaven
+- Pixiv
+- Zerochan
+- Pinterest (API and WebView capture)
+- X / Twitter (WebView capture)
+- Zerochan and Rule34 WebView capture tabs
 
 The Gallery Browser includes:
 
@@ -87,7 +94,7 @@ Traditional inpainting reconstructs the selected area from nearby pixels. It wor
 
 ## Project layout
 
-The solution is split into five production/test projects:
+The solution is split into four production projects and four test projects:
 
 | Project | Responsibility |
 | --- | --- |
@@ -95,11 +102,11 @@ The solution is split into five production/test projects:
 | `PictureMobver.Application` | Use cases, provider registries, catalog paging and sequential gallery downloading. |
 | `PictureMobver.Infrastructure` | File system access, gallery HTTP providers, SQLite queue, image decoding, caches and OpenCV retouch engine. |
 | `PictureMobver.App` | Avalonia desktop UI, local browser, Gallery Browser and Retouch window. |
-| `PictureMobver.Core.Tests` / `PictureMobver.Infrastructure.Tests` | Unit and integration tests for core rules and infrastructure behavior. |
+| `PictureMobver.Core.Tests` / `Application.Tests` / `Infrastructure.Tests` / `App.Tests` | Unit and integration tests for each layer. |
 
 A few useful places to start:
 
-- `src/PictureMobver.App/MainWindow.axaml` — main application window.
+- `src/PictureMobver.App/UI/MainWindow.axaml` — main application window.
 - `src/PictureMobver.App/Features/Retouch/` — Retouch UI and canvas.
 - `src/PictureMobver.Core/Abstractions/` — source and gallery provider contracts.
 - `src/PictureMobver.Infrastructure/Sources/` — gallery provider implementations.

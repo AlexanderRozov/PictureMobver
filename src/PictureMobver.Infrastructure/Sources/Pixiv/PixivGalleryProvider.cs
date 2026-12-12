@@ -146,7 +146,7 @@ public sealed class PixivGalleryProvider : IGallerySourceProvider, IViewerMediaP
         {
             EnsureImageResponse(response, mediaUri);
             var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
-            return new PixivResponseOwnedStream(stream, response);
+            return new ResponseOwnedStream(stream, response);
         }
         catch { response.Dispose(); throw; }
     }

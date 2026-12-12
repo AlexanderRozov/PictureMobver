@@ -228,7 +228,7 @@ public abstract class BooruGalleryProviderBase : IGalleryProgressSourceProvider,
             response.EnsureSuccessStatusCode();
             MediaResponseValidator.EnsureImageContentType(
                 response.Content.Headers.ContentType?.MediaType, mediaUri.Host);
-            return new OwnedResponseStream(await response.Content.ReadAsStreamAsync(cancellationToken), response);
+            return new ResponseOwnedStream(await response.Content.ReadAsStreamAsync(cancellationToken), response);
         }
         catch { response.Dispose(); throw; }
     }
@@ -265,7 +265,7 @@ public abstract class BooruGalleryProviderBase : IGalleryProgressSourceProvider,
                     $"Media host '{mediaUri.Host}' returned {mediaType} instead of an image. " +
                     "The site may be showing a hotlink challenge, login page, or access error.");
             }
-            return new OwnedResponseStream(await response.Content.ReadAsStreamAsync(cancellationToken), response);
+            return new ResponseOwnedStream(await response.Content.ReadAsStreamAsync(cancellationToken), response);
         }
         catch { response.Dispose(); throw; }
     }

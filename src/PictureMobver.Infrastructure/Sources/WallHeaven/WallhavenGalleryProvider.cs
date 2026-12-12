@@ -196,7 +196,7 @@ public sealed class WallhavenGalleryProvider : IGallerySourceProvider, IViewerMe
         {
             EnsureMediaResponse(response, mediaUri);
             var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
-            return new WallhavenResponseOwnedStream(stream, response);
+            return new ResponseOwnedStream(stream, response);
         }
         catch
         {

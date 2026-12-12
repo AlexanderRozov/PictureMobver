@@ -228,7 +228,6 @@ src/
 │       ├── AssignTagsUseCase.cs
 │       ├── RemoveTagsUseCase.cs
 │       ├── SearchByTagsUseCase.cs
-│       ├── MergeTagsUseCase.cs
 │       └── GetTagSuggestionsUseCase.cs
 │
 └── PictureMobver.Infrastructure/
@@ -693,7 +692,6 @@ public sealed record MediaRelationship(
 - `AssignTagsUseCase`
 - `RemoveTagsUseCase`
 - `SearchByTagsUseCase`
-- `MergeTagsUseCase`
 - `GetTagSuggestionsUseCase`
 - `ImportProviderTagsUseCase`
 
