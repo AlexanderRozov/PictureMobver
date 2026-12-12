@@ -190,6 +190,49 @@ public sealed class ComfyUiClientTests
             client.GetStatusAsync(cancellation.Token));
     }
 
+
+    [Fact]
+    public async Task GetStatusAsync_rejects_oversized_json_response()
+    {
+        var client = CreateClient(_ => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new OversizedHttpContent(64L * 1024 * 1024 + 1)
+        }));
+
+        var result = await client.GetStatusAsync();
+
+        Assert.False(result.IsAvailable);
+        Assert.Contains("67108864", result.Error);
+    }
+
+    [Fact]
+    public async Task DownloadOutputAsync_rejects_oversized_image_response()
+    {
+        var client = CreateClient(_ => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new OversizedHttpContent(256L * 1024 * 1024 + 1)
+        }));
+
+        var exception = await Assert.ThrowsAsync<ComfyUiException>(() =>
+            client.DownloadOutputAsync(new ComfyUiOutputReference("large.png", string.Empty)));
+
+        Assert.Equal(ComfyUiFailureKind.OutputTooLarge, exception.Kind);
+    }
+
+    [Fact]
+    public async Task InterruptAsync_posts_to_interrupt_endpoint()
+    {
+        var client = CreateClient(request =>
+        {
+            Assert.Equal(HttpMethod.Post, request.Method);
+            Assert.EndsWith("/interrupt", request.RequestUri!.AbsoluteUri);
+            Assert.Null(request.Content);
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK));
+        });
+
+        await client.InterruptAsync();
+    }
+
     private static ComfyUiClient CreateClient(
         Func<HttpRequestMessage, Task<HttpResponseMessage>> responseFactory)
     {
