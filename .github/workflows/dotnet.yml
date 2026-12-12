@@ -9,6 +9,7 @@ on:
       - feature/gallery-viewer-architecture
       - feature/media-library-foundation
       - feature/large-collection-product-work-issue-29-main
+      - fix/gelbooru-reliability-tests
   workflow_dispatch:
 
 jobs:
