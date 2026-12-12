@@ -229,7 +229,7 @@ public sealed class PrefabFactory    { public static GameObject Create(PmMesh so
 ```
 Unreal (Python): `import_package(path: str) -> ImportReport`, `create_material_instance(spec: dict, folder: str)`, `import_mesh(spec: dict, folder: str)`.
 
-## 6. CLI, MCP, UI
+## 6. CLI, MCP and embedded PictureMobver UI
 ```csharp
 public sealed class CommandRouter   { public Task<int> RunAsync(string[] args, ct); }
 public sealed class ProjectCommands { }  public sealed class RunCommands { }  public sealed class ExportCommands { }
