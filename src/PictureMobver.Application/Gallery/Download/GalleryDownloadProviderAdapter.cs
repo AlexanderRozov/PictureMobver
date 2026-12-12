@@ -1,7 +1,7 @@
 using PictureMobver.Core.Abstractions;
 using PictureMobver.Core.Models;
 
-namespace PictureMobver.Application.Gallery;
+namespace PictureMobver.Application.Gallery.Download;
 
 /// <summary>
 /// Executes one provider transfer attempt and converts exceptions into a shared typed outcome.

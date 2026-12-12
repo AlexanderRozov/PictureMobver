@@ -1,6 +1,6 @@
 using System.Net;
 
-namespace PictureMobver.Application.Gallery;
+namespace PictureMobver.Application.Gallery.Download;
 
 /// <summary>HTTP failure with retry guidance supplied by the remote gallery API.</summary>
 public sealed class GalleryHttpException : HttpRequestException

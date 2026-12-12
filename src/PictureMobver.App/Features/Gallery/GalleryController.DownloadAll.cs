@@ -3,6 +3,7 @@ using Avalonia.Threading;
 using PictureMobver.App.Configuration;
 using PictureMobver.App.Features.Shell;
 using PictureMobver.Application.Gallery;
+using PictureMobver.Application.Gallery.Download;
 using PictureMobver.Core.Abstractions;
 using PictureMobver.Core.Models;
 using System.Collections.ObjectModel;

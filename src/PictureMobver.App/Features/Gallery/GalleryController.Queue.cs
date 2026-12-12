@@ -4,6 +4,7 @@ using Avalonia.Controls;
 using Avalonia.Media;
 using PictureMobver.Core.Abstractions;
 using PictureMobver.Core.Models;
+using PictureMobver.Application.Gallery.Download;
 
 namespace PictureMobver.App.Features.Gallery;
 

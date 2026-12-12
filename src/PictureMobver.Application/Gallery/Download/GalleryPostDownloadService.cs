@@ -2,7 +2,7 @@ using PictureMobver.Application.Results;
 using PictureMobver.Core.Abstractions;
 using PictureMobver.Core.Models;
 
-namespace PictureMobver.Application.Gallery;
+namespace PictureMobver.Application.Gallery.Download;
 
 /// <summary>
 /// Executes one gallery-post download with the shared failure taxonomy and retry policy.

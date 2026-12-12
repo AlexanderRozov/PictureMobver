@@ -1,7 +1,7 @@
 using System.Net;
 using System.Runtime.ExceptionServices;
 
-namespace PictureMobver.Application.Gallery;
+namespace PictureMobver.Application.Gallery.Download;
 
 public static class DownloadFailureClassifier
 {

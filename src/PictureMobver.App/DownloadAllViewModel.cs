@@ -1,7 +1,7 @@
 using System.ComponentModel;
 using System.Runtime.CompilerServices;
 
-namespace PictureMobver.Application.Gallery;
+namespace PictureMobver.Application.Gallery.Download;
 
 /// <summary>Observable presentation-state projection for the live Download All pipeline.</summary>
 public sealed class DownloadAllViewModel : INotifyPropertyChanged

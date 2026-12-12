@@ -2,6 +2,7 @@ using Microsoft.Extensions.Logging;
 using PictureMobver.App;
 using PictureMobver.App.Configuration;
 using PictureMobver.Application.Gallery;
+using PictureMobver.Application.Gallery.Download;
 using PictureMobver.Application.Sources;
 using PictureMobver.Core.Abstractions;
 using PictureMobver.Infrastructure.Caching;

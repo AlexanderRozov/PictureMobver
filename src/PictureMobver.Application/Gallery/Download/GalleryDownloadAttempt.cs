@@ -1,7 +1,7 @@
 using System.Net;
 using PictureMobver.Application.Results;
 
-namespace PictureMobver.Application.Gallery;
+namespace PictureMobver.Application.Gallery.Download;
 
 /// <summary>Provider-neutral transfer result with retry metadata.</summary>
 public sealed record GalleryDownloadAttempt(

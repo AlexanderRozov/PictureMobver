@@ -1,11 +1,11 @@
 using PictureMobver.Core.Abstractions;
 using PictureMobver.Core.Models;
-using PictureMobver.Application.Gallery;
 using PictureMobver.Infrastructure.Downloads;
 using System.Globalization;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Text.Json;
+using PictureMobver.Application.Gallery.Download;
 
 namespace PictureMobver.Infrastructure.Sources.Zerochan;
 

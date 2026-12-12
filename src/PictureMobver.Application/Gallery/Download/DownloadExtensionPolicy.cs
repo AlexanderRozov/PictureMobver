@@ -1,6 +1,6 @@
 using PictureMobver.Core.Models;
 
-namespace PictureMobver.Application.Gallery;
+namespace PictureMobver.Application.Gallery.Download;
 
 /// <summary>
 /// Immutable extension allow/deny policy for gallery downloads. Ignore wins over allow,

@@ -1,5 +1,6 @@
 using PictureMobver.Core.Models;
 using PictureMobver.Application.Results;
+using PictureMobver.Application.Gallery.Download;
 
 namespace PictureMobver.Application.Gallery;
 

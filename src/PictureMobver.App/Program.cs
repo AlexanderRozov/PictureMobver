@@ -1,4 +1,5 @@
 using Avalonia;
+using PictureMobver.App.Localization;
 using PictureMobver.App.UI;
 
 namespace PictureMobver.App;

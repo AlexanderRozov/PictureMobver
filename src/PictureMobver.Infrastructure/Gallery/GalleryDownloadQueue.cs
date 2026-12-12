@@ -3,6 +3,7 @@ using System.Text.Json;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Logging;
 using PictureMobver.Application.Gallery;
+using PictureMobver.Application.Gallery.Download;
 using PictureMobver.Application.Results;
 using PictureMobver.Core.Abstractions;
 using PictureMobver.Core.Models;

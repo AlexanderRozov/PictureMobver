@@ -1,6 +1,6 @@
 using System.Text.Json.Serialization;
 using PictureMobver.Core.Models;
-using PictureMobver.Application.Gallery;
+using PictureMobver.Application.Gallery.Download;
 
 namespace PictureMobver.Infrastructure.Downloads;
 

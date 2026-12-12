@@ -1,7 +1,7 @@
-using PictureMobver.Application.Gallery;
 using System.Net;
 using PictureMobver.Core.Models;
 using PictureMobver.Infrastructure.Gallery;
+using PictureMobver.Application.Gallery.Download;
 
 namespace PictureMobver.Infrastructure.Tests;
 

@@ -4,7 +4,7 @@ using PictureMobver.Core.Models;
 using System.Net;
 using System.Threading.Channels;
 
-namespace PictureMobver.Application.Gallery;
+namespace PictureMobver.Application.Gallery.Download;
 
 public enum DownloadAllItemState
 {

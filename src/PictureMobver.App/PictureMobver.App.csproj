@@ -19,15 +19,9 @@
   </PropertyGroup>
 
   <Target Name="ValidatePictureMobverRuntimeSettings" BeforeTargets="PrepareForBuild">
-    <Error
-      Condition="'$(PictureMobverRuntimeMode)' != 'All' and '$(PictureMobverRuntimeMode)' != 'CurrentPlatform' and '$(PictureMobverRuntimeMode)' != 'Custom'"
-      Text="Invalid PictureMobverRuntimeMode '$(PictureMobverRuntimeMode)'. Use All, CurrentPlatform or Custom." />
-    <Error
-      Condition="'$(PictureMobverRuntimeMode)' == 'CurrentPlatform' and '$(NETCoreSdkRuntimeIdentifier)' == ''"
-      Text="Could not detect the current platform RID. Specify PictureMobverRuntimeMode=Custom and PictureMobverRuntimeIdentifier explicitly." />
-    <Error
-      Condition="'$(PictureMobverRuntimeMode)' == 'Custom' and '$(PictureMobverRuntimeIdentifier)' == ''"
-      Text="PictureMobverRuntimeIdentifier is required when PictureMobverRuntimeMode=Custom (for example win-x64)." />
+    <Error Condition="'$(PictureMobverRuntimeMode)' != 'All' and '$(PictureMobverRuntimeMode)' != 'CurrentPlatform' and '$(PictureMobverRuntimeMode)' != 'Custom'" Text="Invalid PictureMobverRuntimeMode '$(PictureMobverRuntimeMode)'. Use All, CurrentPlatform or Custom." />
+    <Error Condition="'$(PictureMobverRuntimeMode)' == 'CurrentPlatform' and '$(NETCoreSdkRuntimeIdentifier)' == ''" Text="Could not detect the current platform RID. Specify PictureMobverRuntimeMode=Custom and PictureMobverRuntimeIdentifier explicitly." />
+    <Error Condition="'$(PictureMobverRuntimeMode)' == 'Custom' and '$(PictureMobverRuntimeIdentifier)' == ''" Text="PictureMobverRuntimeIdentifier is required when PictureMobverRuntimeMode=Custom (for example win-x64)." />
   </Target>
 
   <ItemGroup>

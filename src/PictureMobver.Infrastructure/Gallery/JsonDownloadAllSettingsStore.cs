@@ -1,4 +1,5 @@
 using PictureMobver.Application.Gallery;
+using PictureMobver.Application.Gallery.Download;
 using System.Text.Json;
 
 namespace PictureMobver.Infrastructure.Gallery;

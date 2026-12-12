@@ -3,7 +3,7 @@ using PictureMobver.Application.Results;
 using PictureMobver.Core.Abstractions;
 using PictureMobver.Core.Models;
 
-namespace PictureMobver.Application.Gallery;
+namespace PictureMobver.Application.Gallery.Download;
 
 /// <summary>
 /// Runs pending queue items, applies retry and adaptive concurrency policies, and records

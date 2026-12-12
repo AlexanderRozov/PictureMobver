@@ -10,6 +10,7 @@ using System.Net;
 using System.Text;
 using PictureMobver.Infrastructure.Sources.E621;
 using PictureMobver.Infrastructure.Sources.Danboru;
+using PictureMobver.Application.Gallery.Download;
 
 namespace PictureMobver.Infrastructure.Tests;
 

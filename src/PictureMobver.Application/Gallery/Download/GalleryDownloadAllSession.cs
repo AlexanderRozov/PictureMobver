@@ -1,4 +1,4 @@
-namespace PictureMobver.Application.Gallery;
+namespace PictureMobver.Application.Gallery.Download;
 
 /// <summary>Resumable discovery identity and cursor for a Download All session.</summary>
 public sealed class GalleryDownloadAllSession

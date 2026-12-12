@@ -32,6 +32,7 @@ using PictureMobver.Infrastructure.Sources.Safeboru;
 using PictureMobver.Infrastructure.Sources.Konchan;
 using PictureMobver.Infrastructure.Sources.EHentai;
 using PictureMobver.Infrastructure.Sources.E621;
+using PictureMobver.Application.Gallery.Download;
 
 namespace PictureMobver.App.Composition;
 

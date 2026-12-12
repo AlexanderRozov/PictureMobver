@@ -1,3 +1,4 @@
+using PictureMobver.Application.Gallery.Download;
 using PictureMobver.Core.Abstractions;
 using PictureMobver.Core.Models;
 using PictureMobver.Infrastructure.Sources.EHentai;
@@ -95,7 +96,7 @@ public sealed class EHentaiGalleryProviderTests
         }));
         using var provider = new EHentaiGalleryProvider(client);
 
-        var error = await Assert.ThrowsAsync<PictureMobver.Application.Gallery.GalleryHttpException>(
+        var error = await Assert.ThrowsAsync<GalleryHttpException>(
             () => provider.SearchAsync(new GallerySearchRequest("fixture", Page: 1)));
 
         Assert.Equal(509, (int)error.StatusCode!.Value);

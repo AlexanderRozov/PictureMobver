@@ -1,3 +1,4 @@
+using PictureMobver.Application.Gallery.Download;
 using PictureMobver.Core.Models;
 using PictureMobver.Infrastructure.Sources;
 using PictureMobver.Infrastructure.Sources.WallHeaven;
@@ -162,7 +163,7 @@ public sealed class WallhavenGalleryProviderTests
         });
         using var provider = new WallhavenGalleryProvider(client, minimumRequestInterval: TimeSpan.Zero);
 
-        var error = await Assert.ThrowsAsync<PictureMobver.Application.Gallery.GalleryHttpException>(
+        var error = await Assert.ThrowsAsync<GalleryHttpException>(
             () => provider.SearchAsync(new GallerySearchRequest("landscape")));
 
         Assert.Equal(HttpStatusCode.TooManyRequests, error.StatusCode);

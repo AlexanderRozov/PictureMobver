@@ -1,4 +1,4 @@
-namespace PictureMobver.Application.Gallery;
+namespace PictureMobver.Application.Gallery.Download;
 
 /// <summary>Persisted settings and resumable session for the Download All workflow.</summary>
 public sealed class GalleryDownloadAllSettings

@@ -1,6 +1,6 @@
 using PictureMobver.Application.Results;
 
-namespace PictureMobver.Application.Gallery;
+namespace PictureMobver.Application.Gallery.Download;
 
 public sealed record DownloadFailureInfo(
     DownloadFailureCategory Category,

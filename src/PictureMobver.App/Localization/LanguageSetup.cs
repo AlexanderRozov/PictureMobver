@@ -1,6 +1,6 @@
 using System.Globalization;
 
-namespace PictureMobver.App;
+namespace PictureMobver.App.Localization;
 
 // Язык берётся из Windows. Чтобы задать вручную, запишите код (en, ru, de)
 // в %AppData%\PictureMobver\language.txt и перезапустите программу.
