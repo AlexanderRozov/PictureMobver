@@ -8,6 +8,8 @@ Base: `main` at `c0232a19b7d9b93f0fdcc9d419ed4a419d086d51`.
 > **Progress tracking:** use [Character Studio — milestone tracker](Character-Studio-Milestones.md) as the single source of truth for milestone status, task completion and verification results. Update it in the same commit/PR as implementation changes.
 
 
+## 1. Product scope
+
 Add a self-contained Character Studio feature to PictureMobver. The first target is a 2D layered character that can be imported from a single reference image, decomposed into editable RGBA layers, rigged, animated and previewed. Face tracking and desktop-pet behavior are later milestones.
 
 The feature must remain independent of Gallery and Local Library workflows. It may import an image from Local Library and export completed character renders/assets back to the library through existing media registration contracts. It must not change gallery providers, download queues, tag persistence or duplicate-index semantics.
