@@ -57,11 +57,12 @@ public sealed class SkiaImageFilePreviewDecoder : IImageFilePreviewDecoder
     {
         cancellationToken.ThrowIfCancellationRequested();
 
+        var firstResult = SKCodecResult.Success;
         using var bitmap = await Task.Run(() =>
         {
             using var stream = openStream();
             return SkiaBitmapDecoder.TryDecodeBounded(
-                stream, maxWidth, maxHeight, out var result, out _, sourceName,
+                stream, maxWidth, maxHeight, out firstResult, out _, sourceName,
                 maxPixelCount: SkiaBitmapDecoder.MaximumFullPreviewPixels);
         }, cancellationToken).ConfigureAwait(false);
 
@@ -80,7 +81,7 @@ public sealed class SkiaImageFilePreviewDecoder : IImageFilePreviewDecoder
                 SKColorType.Rgba8888, SKAlphaType.Premul,
                 SkiaBitmapDecoder.MaximumFullPreviewPixels)
                 ?? throw new InvalidDataException(
-                    $"Skia image decode failed; RGBA fallback returned {fallbackResult} for {sourceName}.");
+                    $"Skia image decode failed ({firstResult}); RGBA fallback returned {fallbackResult} for {sourceName}.");
         }, cancellationToken).ConfigureAwait(false);
 
         using var normalized = SkiaBitmapDecoder.ResizeAndNormalize(
