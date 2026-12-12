@@ -6,6 +6,7 @@ using PictureMobver.App.Features.Gallery;
 using PictureMobver.App.Features.LocalLibrary;
 using PictureMobver.App.Gallery;
 using PictureMobver.Application.Caching;
+using PictureMobver.Application.CharacterStudio;
 using PictureMobver.Application.Catalog;
 using PictureMobver.Application.Compression;
 using PictureMobver.Application.Gallery;
@@ -19,6 +20,7 @@ using PictureMobver.Core.Media;
 using PictureMobver.Core.Retouch.Abstractions;
 using PictureMobver.Core.Tags;
 using PictureMobver.Infrastructure.Caching;
+using PictureMobver.Infrastructure.CharacterStudio;
 using PictureMobver.Infrastructure.Compression;
 using PictureMobver.Infrastructure.Diagnostics;
 using PictureMobver.Infrastructure.Downloads;
@@ -73,6 +75,10 @@ public sealed class DesktopComposition : IDisposable
             new JsonFileStore<StoredSettings>(GalleryProviderSettingsStore.SettingsPath, AppJsonContext.Default.StoredSettings));
         var themeSettingsStore = new AppThemeSettingsStore(
             new JsonFileStore<AppThemeSettings>(AppThemeSettingsStore.SettingsPath, AppJsonContext.Default.AppThemeSettings));
+        var comfyUiSettingsStore = new ComfyUiSettingsStore(
+            new JsonFileStore<ComfyUiSettings>(ComfyUiSettingsStore.SettingsPath, AppJsonContext.Default.ComfyUiSettings));
+        var comfyUiSettings = comfyUiSettingsStore.Load();
+        var comfyUiHttpClient = new HttpClient { Timeout = Timeout.InfiniteTimeSpan };
         var providerSettings = providerSettingsStore.Load();
 
         var danbooru = new DanbooruGalleryProvider();
@@ -158,6 +164,10 @@ public sealed class DesktopComposition : IDisposable
 
         services.AddSingleton(providerSettingsStore);
         services.AddSingleton(themeSettingsStore);
+        services.AddSingleton(comfyUiSettingsStore);
+        services.AddSingleton(comfyUiHttpClient);
+        services.AddSingleton<ICharacterAiBackend>(
+            new ComfyUiClient(comfyUiHttpClient, new Uri(comfyUiSettings.BaseUrl)));
         services.AddSingleton<IFileSortService>(new FileSortService());
         services.AddSingleton(sourceProvider);
         services.AddSingleton(catalog);
@@ -209,6 +219,8 @@ public sealed class DesktopComposition : IDisposable
 
     public IImageCompressor ImageCompressor => _services.GetRequiredService<IImageCompressor>();
     public AppThemeSettingsStore ThemeSettingsStore => _services.GetRequiredService<AppThemeSettingsStore>();
+    public ComfyUiSettingsStore ComfyUiSettingsStore => _services.GetRequiredService<ComfyUiSettingsStore>();
+    public ICharacterAiBackend CharacterAiBackend => _services.GetRequiredService<ICharacterAiBackend>();
 
     internal LocalLibraryController CreateLocalLibraryController(
         LocalLibraryView view,
