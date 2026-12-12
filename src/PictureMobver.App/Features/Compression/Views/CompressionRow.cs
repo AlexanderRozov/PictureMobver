@@ -13,6 +13,7 @@ internal sealed record CompressionRow(
     string FullPath)
 {
     public string Detail => FullPath;
+    public bool IsEligible { get; init; }
 
     public static CompressionRow FromResult(string sourcePath, CompressionItemResult result)
     {
