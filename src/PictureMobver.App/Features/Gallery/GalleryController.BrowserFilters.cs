@@ -1,3 +1,4 @@
+using PictureMobver.App.Resources;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media;
@@ -49,7 +50,7 @@ internal sealed partial class GalleryController
     {
         if (_downloadAllRunning)
         {
-            _view.GalleryStatusLabel.Text = "Stop Download all before resetting the gallery";
+            _view.GalleryStatusLabel.Text = Strings.Status_GalleryStopBeforeReset;
             return;
         }
 
@@ -106,7 +107,7 @@ internal sealed partial class GalleryController
         if (_galleryDiscoveredPosts.Count == 0)
         {
             if (_gallerySearchInProgress)
-                _view.GalleryStatusLabel.Text = "Filter updated · it will be applied as the first posts arrive";
+                _view.GalleryStatusLabel.Text = Strings.Status_GalleryFilterUpdated;
             return;
         }
 
@@ -136,7 +137,7 @@ internal sealed partial class GalleryController
             _galleryPreviewCancellation?.Cancel();
             _galleryPreviewBitmap?.Dispose();
             _galleryPreviewBitmap = null;
-            _view.GallerySelectedPostLabel.Text = "Select an image to preview";
+            _view.GallerySelectedPostLabel.Text = Strings.Main_SelectAnImageToPreview;
             _view.GalleryPreviewDetailsLabel.Text = string.Empty;
             _view.GalleryPreviewTagsPanel.Children.Clear();
             _localTagsPresenter.Reset();

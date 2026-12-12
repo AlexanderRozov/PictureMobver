@@ -1,3 +1,4 @@
+using PictureMobver.App.Resources;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media;
@@ -24,7 +25,7 @@ internal sealed partial class GalleryController
     {
         if (_gallerySearchInProgress)
         {
-            _view.GalleryStatusLabel.Text = "Wait until the gallery finishes loading before building the download list";
+            _view.GalleryStatusLabel.Text = Strings.Status_GalleryWaitBeforeList;
             return;
         }
         await _queuePresenter.Initialization;
@@ -35,39 +36,39 @@ internal sealed partial class GalleryController
         var providers = GetSelectedGalleryProviders();
         if (providers.Count == 0)
         {
-            _view.GalleryStatusLabel.Text = "Select at least one gallery source";
+            _view.GalleryStatusLabel.Text = Strings.Status_GallerySelectSource;
             return;
         }
         var pinterestSelected = providers.Any(provider =>
             provider.SourceId.Equals("pinterest", StringComparison.OrdinalIgnoreCase));
         if (pinterestSelected && providers.Count > 1)
         {
-            _view.GalleryStatusLabel.Text = "Pinterest Board queue discovery must run by itself.";
+            _view.GalleryStatusLabel.Text = Strings.Status_GalleryPinterestBoardAlone;
             return;
         }
         if (pinterestSelected && !BuildGalleryQuery().Split(' ', StringSplitOptions.RemoveEmptyEntries)
                 .Any(term => term.StartsWith("board_id:", StringComparison.OrdinalIgnoreCase)))
         {
-            _view.GalleryStatusLabel.Text = "Pinterest text search is not enabled yet. Enter board_id:<numeric-board-id> in the query.";
+            _view.GalleryStatusLabel.Text = Strings.Status_GalleryPinterestSearchDisabled;
             return;
         }
 
         if (!int.TryParse(_view.GalleryDownloadStartPageInput.Text, out var startPage) ||
             startPage < 1 || startPage > 100_000)
         {
-            _view.GalleryStatusLabel.Text = "Start page must be between 1 and 100000";
+            _view.GalleryStatusLabel.Text = Strings.Status_GalleryStartPageRange;
             return;
         }
         if (!int.TryParse(_view.GalleryDownloadImageLimitInput.Text, out var imageLimit) ||
             imageLimit < 0 || imageLimit > 1_000_000)
         {
-            _view.GalleryStatusLabel.Text = "Image limit must be between 0 and 1000000 (0 means all)";
+            _view.GalleryStatusLabel.Text = Strings.Status_GalleryImageLimitRange;
             return;
         }
         if (!int.TryParse(_view.GalleryDownloadPageLimitInput.Text, out var requestedPageLimit) ||
             requestedPageLimit < 0 || requestedPageLimit > 100_000)
         {
-            _view.GalleryStatusLabel.Text = "Page limit must be between 0 and 100000 (0 = automatic, up to 2500 pages)";
+            _view.GalleryStatusLabel.Text = Strings.Status_GalleryPageLimitRange;
             return;
         }
 

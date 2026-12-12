@@ -1,3 +1,4 @@
+using PictureMobver.App.Resources;
 using Avalonia;
 using Avalonia.Controls;
 using PictureMobver.App.Configuration;
@@ -108,12 +109,12 @@ internal sealed class GallerySettingsDialog
         };
         var thumbnailWorkersLabel = new TextBlock
         {
-            Text = $"{(int)thumbnailWorkersSlider.Value} workers",
+            Text = string.Format(Strings.Status_Workers, (int)thumbnailWorkersSlider.Value),
             VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center,
             MinWidth = 85
         };
         thumbnailWorkersSlider.ValueChanged += (_, args) =>
-            thumbnailWorkersLabel.Text = $"{(int)Math.Round(args.NewValue)} workers";
+            thumbnailWorkersLabel.Text = string.Format(Strings.Status_Workers, (int)Math.Round(args.NewValue));
         var thumbnailWorkersRow = new StackPanel
         {
             Orientation = Avalonia.Layout.Orientation.Horizontal,
@@ -287,7 +288,7 @@ internal sealed class GallerySettingsDialog
         catch (Exception ex) when (ex is ArgumentException or IOException or UnauthorizedAccessException or
                                    System.Security.Cryptography.CryptographicException or PlatformNotSupportedException)
         {
-            _view.GalleryStatusLabel.Text = $"Provider settings were not saved: {ex.Message}";
+            _view.GalleryStatusLabel.Text = string.Format(Strings.Status_ProviderSettingsSaveFailed, ex.Message);
             return;
         }
 
@@ -320,10 +321,10 @@ internal sealed class GallerySettingsDialog
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            _view.GalleryStatusLabel.Text = $"Provider settings saved, but appearance settings failed: {ex.Message}";
+            _view.GalleryStatusLabel.Text = string.Format(Strings.Status_ProviderAndAppearanceSaveFailed, ex.Message);
             return;
         }
-        _view.GalleryStatusLabel.Text = "Provider settings and application appearance saved.";
+        _view.GalleryStatusLabel.Text = Strings.Status_ProviderSettingsSaved;
     }
     }
 }

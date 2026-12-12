@@ -1,3 +1,4 @@
+using PictureMobver.App.Resources;
 using Avalonia;
 using PictureMobver.Core.Models;
 
@@ -10,7 +11,7 @@ internal sealed partial class GalleryController
         if (_galleryLoadingPauseGate.IsPaused)
         {
             _galleryLoadingPauseGate.Resume();
-            _view.GalleryStatusLabel.Text = "Resuming gallery page and thumbnail loading…";
+            _view.GalleryStatusLabel.Text = Strings.Status_GalleryResumeLoading;
         }
         else
         {
@@ -74,7 +75,7 @@ internal sealed partial class GalleryController
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
-            _view.GalleryStatusLabel.Text = $"Could not save gallery session: {exception.Message}";
+            _view.GalleryStatusLabel.Text = string.Format(Strings.Status_GallerySaveSessionFailed, exception.Message);
         }
     }
 

@@ -1,3 +1,4 @@
+using PictureMobver.App.Resources;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
 using PictureMobver.App.Features.Duplicates;
@@ -69,7 +70,7 @@ internal sealed class LocalLibraryDuplicateController
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
         {
-            _status.Text = $"Could not open duplicate review: {ex.Message}";
+            _status.Text = string.Format(Strings.Status_DuplicateReviewOpenFailed, ex.Message);
         }
     }
 
@@ -106,7 +107,7 @@ internal sealed class LocalLibraryDuplicateController
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException)
         {
-            _status.Text = $"Could not load duplicate highlights: {ex.Message}";
+            _status.Text = string.Format(Strings.Status_DuplicateHighlightsFailed, ex.Message);
         }
     }
 }

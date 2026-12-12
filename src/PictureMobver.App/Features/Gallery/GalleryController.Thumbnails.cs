@@ -1,3 +1,4 @@
+using PictureMobver.App.Resources;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media.Imaging;
@@ -212,7 +213,7 @@ internal sealed partial class GalleryController
                     "Loading gallery thumbnails", StringComparison.Ordinal))
             {
                 if (!_downloadAllRunning)
-                    _view.GalleryStatusLabel.Text = $"Gallery thumbnails processed · {items.Count:N0}/{items.Count:N0}";
+                    _view.GalleryStatusLabel.Text = string.Format(Strings.Status_GalleryThumbnailsProcessed, items.Count, items.Count);
             }
         }
     }
@@ -305,7 +306,7 @@ internal sealed partial class GalleryController
         _view.GallerySearchProgressBar.Value =
             total == 0 ? 100 : Math.Clamp(settled * 100d / total, 0d, 100d);
         if (!_downloadAllRunning && !_galleryLoadingPauseGate.IsPaused)
-            _view.GalleryStatusLabel.Text = $"Loading gallery thumbnails · {settled:N0}/{total:N0} settled";
+            _view.GalleryStatusLabel.Text = string.Format(Strings.Status_GalleryLoadingThumbnails, settled, total);
     }
 
     private async Task<Bitmap> TryLoadThumbnailAsync(GalleryPostPreview item, CancellationToken token)

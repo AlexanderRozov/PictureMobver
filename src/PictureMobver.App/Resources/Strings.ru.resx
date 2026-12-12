@@ -123,4 +123,179 @@
 <data name="Tray_Tooltip" xml:space="preserve"><value>PictureMobver · фоновые загрузки</value></data>
 <data name="Tray_Open" xml:space="preserve"><value>Открыть PictureMobver</value></data>
 <data name="Tray_Exit" xml:space="preserve"><value>Выход</value></data>
+<data name="Status_GalleryWaitingFirstPage" xml:space="preserve"><value>Ожидание ответа первой страницы</value></data>
+<data name="Status_GalleryWaitingProvider" xml:space="preserve"><value>Ожидание ответа источника · общее количество неизвестно</value></data>
+<data name="Status_GalleryRequestingPages" xml:space="preserve"><value>Запрос страниц {0:N0}–{1:N0}</value></data>
+<data name="Status_GalleryPageRequestFailed" xml:space="preserve"><value>Не удалось запросить страницу</value></data>
+<data name="Status_GalleryPageCountUnknown" xml:space="preserve"><value>количество страниц неизвестно</value></data>
+<data name="Status_GalleryPagesCount" xml:space="preserve"><value>Страниц: {0:N0}</value></data>
+<data name="Status_GalleryReceivedPages" xml:space="preserve"><value>{0} · получено страниц: {1:N0} · {2}</value></data>
+<data name="Status_GalleryStopDownloadAllFirst" xml:space="preserve"><value>Перед изменением поиска или страницы остановите «Скачать всё»</value></data>
+<data name="Status_GallerySelectSource" xml:space="preserve"><value>Выберите хотя бы один источник галереи</value></data>
+<data name="Status_GalleryPinterestBoardAlone" xml:space="preserve"><value>Загрузка доски Pinterest должна выполняться отдельно: board_id — параметр конкретного источника.</value></data>
+<data name="Status_GalleryPinterestSearchDisabled" xml:space="preserve"><value>Текстовый поиск Pinterest пока недоступен. Укажите в запросе board_id:&lt;числовой-ID-доски&gt;.</value></data>
+<data name="Status_GalleryPreparingSearch" xml:space="preserve"><value>Подготовка поиска по источникам: {0:N0}…</value></data>
+<data name="Status_GallerySearchCanceled" xml:space="preserve"><value>Поиск в галерее отменён.</value></data>
+<data name="Status_GallerySearchFailed" xml:space="preserve"><value>Ошибка поиска: {0}</value></data>
+<data name="Status_GalleryResumeLoading" xml:space="preserve"><value>Возобновление загрузки страниц галереи и миниатюр…</value></data>
+<data name="Status_GallerySaveSessionFailed" xml:space="preserve"><value>Не удалось сохранить сеанс галереи: {0}</value></data>
+<data name="Status_GalleryStopBeforeReset" xml:space="preserve"><value>Перед сбросом галереи остановите «Скачать всё»</value></data>
+<data name="Status_GalleryFilterUpdated" xml:space="preserve"><value>Фильтр обновлён · он будет применён при поступлении первых постов</value></data>
+<data name="Status_GalleryPreviewLoading" xml:space="preserve"><value>Загрузка предпросмотра…</value></data>
+<data name="Status_GalleryPreviewUnavailable" xml:space="preserve"><value>Предпросмотр недоступен: {0}</value></data>
+<data name="Status_GalleryPreviewFailed" xml:space="preserve"><value>Ошибка предпросмотра: {0}</value></data>
+<data name="Status_GalleryWaitForSearch" xml:space="preserve"><value>Дождитесь окончания загрузки галереи перед началом скачивания</value></data>
+<data name="Status_GallerySelectPosts" xml:space="preserve"><value>Выберите один или несколько постов галереи</value></data>
+<data name="Status_GalleryWaitBeforeList" xml:space="preserve"><value>Дождитесь окончания загрузки галереи перед составлением списка скачивания</value></data>
+<data name="Status_GalleryStartPageRange" xml:space="preserve"><value>Начальная страница должна быть от 1 до 100000</value></data>
+<data name="Status_GalleryImageLimitRange" xml:space="preserve"><value>Лимит изображений должен быть от 0 до 1000000 (0 — без ограничений)</value></data>
+<data name="Status_GalleryPageLimitRange" xml:space="preserve"><value>Лимит страниц должен быть от 0 до 100000 (0 — автоматически, максимум 2500 страниц)</value></data>
+<data name="Status_GalleryThumbnailsProcessed" xml:space="preserve"><value>Миниатюры галереи обработаны · {0:N0}/{1:N0}</value></data>
+<data name="Status_GalleryLoadingThumbnails" xml:space="preserve"><value>Загрузка миниатюр галереи · обработано {0:N0}/{1:N0}</value></data>
+<data name="Status_QueuePausing" xml:space="preserve"><value>Приостановка очереди загрузки…</value></data>
+<data name="Status_QueuePauseDownloadAllFirst" xml:space="preserve"><value>Перед запуском постоянной очереди приостановите «Скачать всё»</value></data>
+<data name="Status_QueueDownloading" xml:space="preserve"><value>Скачивание постов из очереди…</value></data>
+<data name="Status_QueueCompleted" xml:space="preserve"><value>Очередь загрузки завершена</value></data>
+<data name="Status_QueuePaused" xml:space="preserve"><value>Очередь загрузки приостановлена</value></data>
+<data name="Status_QueueFailed" xml:space="preserve"><value>Ошибка очереди: {0}</value></data>
+<data name="Status_QueueSelectItemsToRemove" xml:space="preserve"><value>Выберите элементы очереди для удаления</value></data>
+<data name="Status_QueueRemovedItems" xml:space="preserve"><value>Удалено элементов очереди: {0:N0}</value></data>
+<data name="Status_QueueRemovedCompleted" xml:space="preserve"><value>Удалено завершённых элементов: {0:N0}</value></data>
+<data name="Status_QueueClearFailed" xml:space="preserve"><value>Не удалось очистить очередь · {0}</value></data>
+<data name="Status_QueueCleared" xml:space="preserve"><value>Очередь очищена · удалено элементов: {0:N0}</value></data>
+<data name="Status_QueueWaitingDownloads" xml:space="preserve"><value>Ожидание загрузок</value></data>
+<data name="Status_QueueNoActiveFile" xml:space="preserve"><value>Нет активного файла</value></data>
+<data name="Status_QueueNoFailedToRetry" xml:space="preserve"><value>Нет неудачных или недоступных загрузок для повтора</value></data>
+<data name="Status_QueueRetrying" xml:space="preserve"><value>Повторная загрузка постов: {0:N0}</value></data>
+<data name="Status_QueueRestoreFailed" xml:space="preserve"><value>Не удалось восстановить очередь: {0}</value></data>
+<data name="Status_DownloadAllPausing" xml:space="preserve"><value>Приостановка «Скачать всё»… текущий файл будет загружен повторно или пропущен при возобновлении.</value></data>
+<data name="Status_DownloadAllStopping" xml:space="preserve"><value>Остановка «Скачать всё»…</value></data>
+<data name="Status_DownloadAllStopped" xml:space="preserve"><value>Сеанс «Скачать всё» остановлен</value></data>
+<data name="Status_DownloadAllCleared" xml:space="preserve"><value>Сеанс «Скачать всё» очищен</value></data>
+<data name="Status_DownloadAllPauseQueueFirst" xml:space="preserve"><value>Перед запуском «Скачать всё» приостановите постоянную очередь</value></data>
+<data name="Status_DownloadAllDiscoveryFinishing" xml:space="preserve"><value>Предыдущий запрос ещё завершается после паузы. Возобновите работу после завершения поиска.</value></data>
+<data name="Status_DownloadAllPinterestAlone" xml:space="preserve"><value>Выберите только Pinterest; ID досок зависят от источника.</value></data>
+<data name="Status_DownloadAllSelectXAlone" xml:space="preserve"><value>Выберите только X; URL профиля X нельзя совмещать с поиском по тегам booru.</value></data>
+<data name="Status_DownloadAllXProfileQuery" xml:space="preserve"><value>Для X вставьте URL профиля или @имя в поле расширенного запроса.</value></data>
+<data name="Status_DownloadAllSearchFirst" xml:space="preserve"><value>Сначала выполните поиск, затем нажмите «Скачать всё»</value></data>
+<data name="Status_DownloadAllStarting" xml:space="preserve"><value>Запуск загрузок, пока поиск продолжается…</value></data>
+<data name="Status_DownloadAllFailed" xml:space="preserve"><value>Ошибка «Скачать всё»: {0}</value></data>
+<data name="Status_DownloadAllShutdownWarning" xml:space="preserve"><value>Предупреждение при завершении «Скачать всё»: {0}</value></data>
+<data name="Status_DownloadAllFinished" xml:space="preserve"><value>«Скачать всё» завершено · скачано: {0:N0}</value></data>
+<data name="Status_DownloadAllStoppedKeepFiles" xml:space="preserve"><value>«Скачать всё» остановлено · сохранённые файлы оставлены</value></data>
+<data name="Status_DownloadAllPausedSummary" xml:space="preserve"><value>Приостановлено · {0}</value></data>
+<data name="Status_DownloadAllPausedDiscoveryError" xml:space="preserve"><value>Приостановлено после ошибки поиска · {0}</value></data>
+<data name="Status_DownloadAllDiscoveredSummary" xml:space="preserve"><value>Найдено: {0:N0} · завершено: {1:N0} · новых: {2:N0}</value></data>
+<data name="Status_LocalChooseDestination" xml:space="preserve"><value>Сначала выберите папку назначения</value></data>
+<data name="Status_LocalAddedPath" xml:space="preserve"><value>Добавлено: {0}</value></data>
+<data name="Status_LocalScanning" xml:space="preserve"><value>Сканирование…</value></data>
+<data name="Status_LocalEnumeratingImages" xml:space="preserve"><value>Поиск изображений…</value></data>
+<data name="Status_LocalScanComplete" xml:space="preserve"><value>Сканирование завершено · изображений: {0:N0}</value></data>
+<data name="Status_LocalScanCanceled" xml:space="preserve"><value>Сканирование отменено</value></data>
+<data name="Status_LocalScanFailed" xml:space="preserve"><value>Ошибка сканирования: {0}</value></data>
+<data name="Status_LocalLoadTagsFailed" xml:space="preserve"><value>Не удалось загрузить теги новых файлов: {0}</value></data>
+<data name="Status_LocalSortFailed" xml:space="preserve"><value>Ошибка сортировки: {0}</value></data>
+<data name="Status_LocalActiveDestination" xml:space="preserve"><value>Текущая папка назначения: {0}</value></data>
+<data name="Status_LocalUndoComplete" xml:space="preserve"><value>Последняя операция отменена</value></data>
+<data name="Status_LocalUndoFailed" xml:space="preserve"><value>Не удалось отменить операцию: {0}</value></data>
+<data name="Status_LocalPreviewFailed" xml:space="preserve"><value>Ошибка предпросмотра: {0}</value></data>
+<data name="Status_LocalSelectImageForRetouch" xml:space="preserve"><value>Перед открытием ретуши выберите изображение в локальной библиотеке</value></data>
+<data name="Status_LocalRetouchOpened" xml:space="preserve"><value>Ретушь открыта · {0}</value></data>
+<data name="Status_LocalRetouchOpenFailed" xml:space="preserve"><value>Не удалось открыть ретушь: {0}</value></data>
+<data name="Status_LocalTagsLoading" xml:space="preserve"><value>Загрузка локальных тегов…</value></data>
+<data name="Status_LocalTagsLoadFailed" xml:space="preserve"><value>Не удалось загрузить локальные теги: {0}</value></data>
+<data name="Status_LocalTagsEmpty" xml:space="preserve"><value>Локальных тегов пока нет.</value></data>
+<data name="Status_LocalImportedTagsEmpty" xml:space="preserve"><value>Импортированных тегов источника нет.</value></data>
+<data name="Status_LocalSelectImageForTags" xml:space="preserve"><value>Выберите изображение для редактирования локальных тегов</value></data>
+<data name="Status_LocalAssignTagFailed" xml:space="preserve"><value>Не удалось назначить локальный тег: {0}</value></data>
+<data name="Status_LocalRemoveTagFailed" xml:space="preserve"><value>Не удалось удалить локальный тег: {0}</value></data>
+<data name="Status_WebCaptureFailed" xml:space="preserve"><value>Ошибка сбора с {0}: {1}</value></data>
+<data name="Status_WebCaptureOpening" xml:space="preserve"><value>Открытие {0}…</value></data>
+<data name="Status_WebCaptureOpenProfileFirst" xml:space="preserve"><value>Сначала откройте {0}.</value></data>
+<data name="Status_WebCaptureBatchFinishing" xml:space="preserve"><value>Текущий пакет загрузки ещё завершается.</value></data>
+<data name="Status_WebCaptureStopFailed" xml:space="preserve"><value>Не удалось остановить сбор: {0}</value></data>
+<data name="Status_DuplicateReady" xml:space="preserve"><value>Готово. Сканирование не выполняется.</value></data>
+<data name="Status_DuplicateReviewClosed" xml:space="preserve"><value>Просмотр закрыт. Запустите новое сканирование, чтобы обновить результаты после операций с файлами.</value></data>
+<data name="Status_DuplicateLoadSavedScan" xml:space="preserve"><value>Показаны результаты последнего сканирования от {0}. При необходимости запустите новое сканирование.</value></data>
+<data name="Status_DuplicateLoadFoldersFailed" xml:space="preserve"><value>Не удалось загрузить сохранённые папки: {0}</value></data>
+<data name="Status_DuplicatePermanentAdded" xml:space="preserve"><value>Постоянная папка добавлена. Сканирование не запущено.</value></data>
+<data name="Status_DuplicatePermanentRemoved" xml:space="preserve"><value>Папка удалена из постоянного списка. Существующие файлы не изменены.</value></data>
+<data name="Status_DuplicateTemporaryAdded" xml:space="preserve"><value>Временная папка добавлена. Она не будет сохранена между запусками.</value></data>
+<data name="Status_DuplicateAddFolderFirst" xml:space="preserve"><value>Сначала добавьте хотя бы одну постоянную или временную папку.</value></data>
+<data name="Status_DuplicateScanning" xml:space="preserve"><value>Сканирование {0:N0}/{1:N0} · ошибок: {2:N0}{3}</value></data>
+<data name="Status_DuplicateScanIncomplete" xml:space="preserve"><value>Сканирование завершено не полностью: одна из выбранных папок недоступна. Предыдущие результаты сохранены; хеши доступных файлов закэшированы.</value></data>
+<data name="Status_DuplicateScanCanceled" xml:space="preserve"><value>Сканирование отменено. Завершённые хеши сохранены в кэше; предыдущие результаты оставлены.</value></data>
+<data name="Status_DuplicateScanFailed" xml:space="preserve"><value>Ошибка сканирования: {0}</value></data>
+<data name="Status_RetouchNoImage" xml:space="preserve"><value>Изображение не загружено.</value></data>
+<data name="Status_RetouchReady" xml:space="preserve"><value>Готово. Нарисуйте маску, чтобы начать.</value></data>
+<data name="Status_RetouchPaintArea" xml:space="preserve"><value>Сначала закрасьте область, которую хотите удалить.</value></data>
+<data name="Status_RetouchPreparing" xml:space="preserve"><value>Подготовка…</value></data>
+<data name="Status_RetouchFailed" xml:space="preserve"><value>Ошибка ретуши: {0}</value></data>
+<data name="Status_RetouchNoResult" xml:space="preserve"><value>Нет обработанного результата для сохранения.</value></data>
+<data name="Status_RetouchSavedCopy" xml:space="preserve"><value>Копия сохранена: {0}</value></data>
+<data name="Status_RetouchSaveFailed" xml:space="preserve"><value>Не удалось сохранить результат: {0}</value></data>
+<data name="Status_RetouchMaskChanged" xml:space="preserve"><value>Маска изменена. Запустите обработку повторно, чтобы обновить результат.</value></data>
+<data name="Status_RetouchMaskStrokes" xml:space="preserve"><value>Маска: штрихов — {0}</value></data>
+<data name="Status_RetouchMaskEmpty" xml:space="preserve"><value>Маска пустая</value></data>
+<data name="Status_CompressionSelectSource" xml:space="preserve"><value>Сначала выберите существующую исходную папку.</value></data>
+<data name="Status_CompressionOutputInvalid" xml:space="preserve"><value>Папка результата не должна совпадать с исходной папкой или быть её родительской папкой.</value></data>
+<data name="Status_CompressionUnsupported" xml:space="preserve"><value>Не поддерживается</value></data>
+<data name="Status_CompressionScanSummary" xml:space="preserve"><value>Найдено изображений: {0:N0} · подходят для сжатия: {1:N0} · оригиналы будут сохранены</value></data>
+<data name="Status_CompressionScanComplete" xml:space="preserve"><value>Сканирование завершено</value></data>
+<data name="Status_CompressionScanFailed" xml:space="preserve"><value>Ошибка сканирования: {0}</value></data>
+<data name="Status_CompressionNoEligible" xml:space="preserve"><value>Нет изображений, подходящих для обработки</value></data>
+<data name="Status_CompressionProcessing" xml:space="preserve"><value>Обработка {0:N0} / {1:N0}: {2}</value></data>
+<data name="Status_CompressionSaved" xml:space="preserve"><value>Сэкономлено: {0}</value></data>
+<data name="Status_CompressionProcessed" xml:space="preserve"><value>Обработано: {0:N0} / {1:N0}</value></data>
+<data name="Status_CompressionComplete" xml:space="preserve"><value>Сжатие завершено</value></data>
+<data name="Status_CompressionCanceled" xml:space="preserve"><value>Отменено · обработано {0:N0} / {1:N0}</value></data>
+<data name="Status_CompressionFailed" xml:space="preserve"><value>Ошибка сжатия: {0}</value></data>
+<data name="Status_CompressionPaused" xml:space="preserve"><value>Приостановлено</value></data>
+<data name="Status_CompressionResume" xml:space="preserve"><value>Продолжить</value></data>
+<data name="Status_CompressionPause" xml:space="preserve"><value>Пауза</value></data>
+<data name="Status_ProviderSettingsSaveFailed" xml:space="preserve"><value>Не удалось сохранить настройки источников: {0}</value></data>
+<data name="Status_ProviderAndAppearanceSaveFailed" xml:space="preserve"><value>Настройки источников сохранены, но не удалось сохранить настройки внешнего вида: {0}</value></data>
+<data name="Status_ProviderSettingsSaved" xml:space="preserve"><value>Настройки источников и внешний вид приложения сохранены.</value></data>
+<data name="Status_DuplicateReviewOpenFailed" xml:space="preserve"><value>Не удалось открыть просмотр дубликатов: {0}</value></data>
+<data name="Status_DuplicateHighlightsFailed" xml:space="preserve"><value>Не удалось загрузить подсветку дубликатов: {0}</value></data>
+<data name="Status_GalleryLoadingProviderPages" xml:space="preserve"><value>Загрузка {0} · страницы {1:N0}–{2:N0} · добавлено постов: {3:N0}</value></data>
+<data name="Status_GalleryBatchResponses" xml:space="preserve"><value>Ответы пакета: {0}/{1} · последняя страница: {2}</value></data>
+<data name="Status_GalleryTotalImages" xml:space="preserve"><value>{0}{1:N0} изображений</value></data>
+<data name="Status_GalleryPageProgress" xml:space="preserve"><value>{0} · получено страниц: {1:N0} · добавлено постов: {2:N0} · {3} · {4}{5}</value></data>
+<data name="Status_GallerySourceDetails" xml:space="preserve"><value>{0} · получено страниц: {1:N0} · добавлено / получено постов: {2:N0} / {3:N0} · {4} · {5}{6}</value></data>
+<data name="Status_LocalSortCompleted" xml:space="preserve"><value>{0}: {1} → {2}</value></data>
+
+<data name="Status_DuplicateScanComplete" xml:space="preserve"><value>{0} · файлов: {1:N0} · точных групп: {2:N0} · визуальных групп: {3:N0} (pHash ≤ {4}, dHash ≤ {5}) · ошибок файлов: {6:N0} · можно освободить {7}</value></data>
+<data name="Status_DuplicateScanCompleted" xml:space="preserve"><value>Завершено</value></data>
+<data name="Status_DuplicateOneTimeCompleted" xml:space="preserve"><value>Разовое сканирование завершено (результаты доступны только в этом сеансе)</value></data>
+<data name="Status_CompressionRowCompressed" xml:space="preserve"><value>Сжато</value></data>
+<data name="Status_CompressionRowNoSavings" xml:space="preserve"><value>Без экономии</value></data>
+<data name="Status_CompressionRowAlreadyExists" xml:space="preserve"><value>Уже существует</value></data>
+<data name="Status_CompressionRowAnimatedSkipped" xml:space="preserve"><value>Анимация · пропущено</value></data>
+<data name="Status_CompressionRowBelowThreshold" xml:space="preserve"><value>Ниже порога</value></data>
+<data name="Status_CompressionRowSkipped" xml:space="preserve"><value>Пропущено</value></data>
+<data name="Status_GalleryTotalUnknown" xml:space="preserve"><value>общее количество неизвестно</value></data>
+<data name="Status_GalleryPageError" xml:space="preserve"><value>Страница {0}: {1}</value></data>
+<data name="Status_GalleryLocalIndexUnavailable" xml:space="preserve"><value>Индекс локальных файлов назначения недоступен: {0}</value></data>
+<data name="Status_DownloadAllPaused" xml:space="preserve"><value>«Скачать всё» приостановлено · скачано: {0:N0}. При возобновлении поиск начнётся сначала, уже загруженные файлы будут пропущены.</value></data>
+<data name="Status_DownloadAllDiscoveryFailed" xml:space="preserve"><value>Во время «Скачать всё» произошла ошибка поиска в галерее. Прогресс сохранён; при возобновлении поиск начнётся сначала.</value></data>
+<data name="Status_DownloadAllProgressFinished" xml:space="preserve"><value>Завершено · {0} · найдено: {1:N0}</value></data>
+<data name="Status_DownloadAllProgressStopped" xml:space="preserve"><value>Остановлено · скачано: {0:N0} · сеанс очищен</value></data>
+<data name="Status_DownloadAllTagsSaveFailed" xml:space="preserve"><value>Скачан {0} #{1}, но не удалось сохранить теги источника: {2}</value></data>
+<data name="Status_QueueOrderSaved" xml:space="preserve"><value>Порядок очереди сохранён · {0}</value></data>
+<data name="Status_CompressionReady" xml:space="preserve"><value>Готово</value></data>
+<data name="Status_CompressionChooseSourceAndScan" xml:space="preserve"><value>Выберите исходную папку и запустите сканирование.</value></data>
+<data name="Status_LocalTagFilterAddFailed" xml:space="preserve"><value>Не удалось добавить фильтр по тегу: {0}</value></data>
+<data name="Status_GallerySelectStartPoint" xml:space="preserve"><value>Выберите изображение галереи, чтобы задать начальную позицию.</value></data>
+<data name="Status_Workers" xml:space="preserve"><value>Потоков: {0}</value></data>
+<data name="Status_DownloadAllSummary" xml:space="preserve"><value>Скачано: {0:N0}{1}{2} · ошибок: {3:N0}</value></data>
+<data name="Status_DownloadAllSkippedCount" xml:space="preserve"><value> · уже на диске / пропущено: {0:N0}</value></data>
+<data name="Status_DownloadAllReducedCount" xml:space="preserve"><value> · только уменьшенных копий: {0:N0}</value></data>
+<data name="Status_DownloadAllFailedCount" xml:space="preserve"><value> · ошибок: {0:N0}</value></data>
+<data name="Status_DownloadAllProgressDetails" xml:space="preserve"><value>Найдено: {0:N0} · завершено: {1:N0} · новых: {2:N0}{3}{4}{5} · потоков: {6}/{7}</value></data>
+<data name="Status_DownloadAllStatus" xml:space="preserve"><value>Скачать всё · {0}</value></data>
+<data name="Status_DownloadAllStatusWithMessage" xml:space="preserve"><value>Скачать всё · {0} · {1}</value></data>
+<data name="Status_DownloadAllNotDownloadedLog" xml:space="preserve"><value> · не скачано: {0:N0} (см. download-all-failed.log)</value></data>
+<data name="Status_DuplicateCurrentPath" xml:space="preserve"><value> · {0}</value></data>
+<data name="Status_CompressionRowFailed" xml:space="preserve"><value>Ошибка</value></data>
 </root>

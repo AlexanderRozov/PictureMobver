@@ -1,4 +1,5 @@
 <Window xmlns="https://github.com/avaloniaui"
+        xmlns:r="using:PictureMobver.App.Resources"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:retouch="using:PictureMobver.App.Features.Retouch.Controls"
         x:Class="PictureMobver.App.Features.Retouch.Views.RetouchWindow"
@@ -50,12 +51,12 @@
                 <Button x:Name="ShowOriginalButton" Content="Show original" MinHeight="34" IsEnabled="False"/>
                 <Button x:Name="ShowResultButton" Content="Show result" MinHeight="34" IsEnabled="False"/>
                 <Button x:Name="SaveCopyButton" Content="Save result copy" MinHeight="38" IsEnabled="False"/>
-                <TextBlock x:Name="ProcessingStatusLabel" Text="Ready. Paint a mask to begin."
+                <TextBlock x:Name="ProcessingStatusLabel" Text="{x:Static r:Strings.Status_RetouchReady}"
                            TextWrapping="Wrap" FontSize="10" Foreground="#AAB0BC"/>
               </StackPanel>
             </Border>
 
-            <TextBlock x:Name="MaskStatusLabel" Text="Mask: empty" FontSize="11" Foreground="#AAB0BC"/>
+            <TextBlock x:Name="MaskStatusLabel" Text="{x:Static r:Strings.Status_RetouchMaskEmpty}" FontSize="11" Foreground="#AAB0BC"/>
           </StackPanel>
         </ScrollViewer>
       </Border>

@@ -1,3 +1,4 @@
+using PictureMobver.App.Resources;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
@@ -176,14 +177,14 @@ internal sealed class LocalLibraryController : IDisposable
                 if (_activeDestination is not null)
                     await SortCurrentAsync(_activeDestination, SortMode.Copy);
                 else
-                    _view.StatusLabel.Text = "Choose a destination folder first";
+                    _view.StatusLabel.Text = Strings.Status_LocalChooseDestination;
                 break;
             case Key.M:
                 e.Handled = true;
                 if (_activeDestination is not null)
                     await SortCurrentAsync(_activeDestination, SortMode.Move);
                 else
-                    _view.StatusLabel.Text = "Choose a destination folder first";
+                    _view.StatusLabel.Text = Strings.Status_LocalChooseDestination;
                 break;
             case Key.Enter:
                 if (_activeDestination is not null)
@@ -231,7 +232,7 @@ internal sealed class LocalLibraryController : IDisposable
         _view.DestinationButtons.Children.Add(button);
         if (_activeDestination is null)
             SetActiveDestination(destination);
-        _view.StatusLabel.Text = $"Added {path}";
+        _view.StatusLabel.Text = string.Format(Strings.Status_LocalAddedPath, path);
     }
 
     private async Task ScanAsync()
@@ -251,8 +252,8 @@ internal sealed class LocalLibraryController : IDisposable
         _imagesRecords.Clear();
         _index = 0;
         ClearPreview();
-        _view.QueueLabel.Text = "Scanning…";
-        _view.StatusLabel.Text = "Enumerating images…";
+        _view.QueueLabel.Text = Strings.Status_LocalScanning;
+        _view.StatusLabel.Text = Strings.Status_LocalEnumeratingImages;
         _view.OpenSourceButton.IsEnabled = _view.RescanButton.IsEnabled = false;
         var sourceId = $"local-folder:{Path.GetFullPath(sourcePath)}";
         _activeSourceId = sourceId;
@@ -270,7 +271,7 @@ internal sealed class LocalLibraryController : IDisposable
                 await Dispatcher.UIThread.InvokeAsync(() => AppendBatch(batch, token));
             }
 
-            _view.StatusLabel.Text = $"Scan complete · {total:N0} images";
+            _view.StatusLabel.Text = string.Format(Strings.Status_LocalScanComplete, total);
             _view.QueueLabel.Text = BuildLocalLibraryCountText();
             // The final tag filter runs after enumeration so it includes every file,
             // not only the batches that happened to arrive before the current query.
@@ -279,11 +280,11 @@ internal sealed class LocalLibraryController : IDisposable
         }
         catch (OperationCanceledException)
         {
-            _view.StatusLabel.Text = "Scan cancelled";
+            _view.StatusLabel.Text = Strings.Status_LocalScanCanceled;
         }
         catch (Exception ex)
         {
-            _view.StatusLabel.Text = $"Scan failed: {ex.Message}";
+            _view.StatusLabel.Text = string.Format(Strings.Status_LocalScanFailed, ex.Message);
         }
         finally
         {
@@ -353,7 +354,7 @@ internal sealed class LocalLibraryController : IDisposable
         catch (Exception exception)
         {
             if (!cancellationToken.IsCancellationRequested)
-                _view.StatusLabel.Text = $"Could not load tags for new files: {exception.Message}";
+                _view.StatusLabel.Text = string.Format(Strings.Status_LocalLoadTagsFailed, exception.Message);
         }
     }
 
@@ -543,11 +544,11 @@ internal sealed class LocalLibraryController : IDisposable
                 _view.ImageList.SelectedIndex = _index;
                 _ = ShowImageAsync();
             }
-            _view.StatusLabel.Text = $"{mode}: {item.FileName} → {destination.Name}";
+            _view.StatusLabel.Text = string.Format(Strings.Status_LocalSortCompleted, mode == SortMode.Move ? Strings.Main_MoveFile : Strings.Main_CopyFile, item.FileName, destination.Name);
         }
         catch (Exception ex)
         {
-            _view.StatusLabel.Text = $"Sort failed: {ex.Message}";
+            _view.StatusLabel.Text = string.Format(Strings.Status_LocalSortFailed, ex.Message);
         }
         finally
         {
@@ -564,7 +565,7 @@ internal sealed class LocalLibraryController : IDisposable
             var isActive = ReferenceEquals(_destinations[i], destination);
             _destinationButtons[i].Content = isActive ? $"✓ {_destinations[i].Name}" : _destinations[i].Name;
         }
-        _view.StatusLabel.Text = $"Active destination: {destination.Name}";
+        _view.StatusLabel.Text = string.Format(Strings.Status_LocalActiveDestination, destination.Name);
     }
 
     private void Navigate(int delta)
@@ -596,11 +597,11 @@ internal sealed class LocalLibraryController : IDisposable
             _index = Math.Clamp(_index, 0, Math.Max(0, _imagesRecords.Count - 1));
             _view.ImageList.SelectedIndex = _index;
             _ = ShowImageAsync();
-            _view.StatusLabel.Text = "Last operation undone";
+            _view.StatusLabel.Text = Strings.Status_LocalUndoComplete;
         }
         catch (Exception ex)
         {
-            _view.StatusLabel.Text = $"Undo failed: {ex.Message}";
+            _view.StatusLabel.Text = string.Format(Strings.Status_LocalUndoFailed, ex.Message);
         }
         finally
         {
@@ -651,7 +652,7 @@ internal sealed class LocalLibraryController : IDisposable
 
             ClearPreview();
             Trace.WriteLine($"[LocalBrowser.Preview] FAILED file={item.FullPath}: {ex}");
-            _view.StatusLabel.Text = $"Preview failed: {ex.Message}";
+            _view.StatusLabel.Text = string.Format(Strings.Status_LocalPreviewFailed, ex.Message);
         }
         UpdateControls();
     }
@@ -822,7 +823,7 @@ internal sealed class LocalLibraryController : IDisposable
 
         if (selectedImage is null)
         {
-            _view.StatusLabel.Text = "Select an image in the local image library before opening Retouch";
+            _view.StatusLabel.Text = Strings.Status_LocalSelectImageForRetouch;
             return;
         }
 
@@ -830,11 +831,11 @@ internal sealed class LocalLibraryController : IDisposable
         {
             var imagePath = selectedImage.FullPath;
             new RetouchWindow(imagePath).Show(_owner);
-            _view.StatusLabel.Text = $"Retouch opened · {Path.GetFileName(imagePath)}";
+            _view.StatusLabel.Text = string.Format(Strings.Status_LocalRetouchOpened, Path.GetFileName(imagePath));
         }
         catch (Exception ex)
         {
-            _view.StatusLabel.Text = $"Could not open Retouch: {ex.Message}";
+            _view.StatusLabel.Text = string.Format(Strings.Status_LocalRetouchOpenFailed, ex.Message);
         }
     }
 

@@ -1,3 +1,4 @@
+using PictureMobver.App.Resources;
 using Avalonia.Controls;
 using PictureMobver.Application.Gallery;
 using PictureMobver.Core.Abstractions;
@@ -10,7 +11,7 @@ internal sealed partial class GalleryController
     {
         if (_view.GalleryResultsList.SelectedItem is not GalleryPostPreview selected || _galleryPosts.Count == 0)
         {
-            _view.GalleryDownloadAllProgressLabel.Text = "Select a gallery image to choose the starting point.";
+            _view.GalleryDownloadAllProgressLabel.Text = Strings.Status_GallerySelectStartPoint;
             return;
         }
         if (string.IsNullOrWhiteSpace(_galleryDestination) || !Directory.Exists(_galleryDestination))

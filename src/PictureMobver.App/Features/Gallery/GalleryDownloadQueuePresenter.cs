@@ -1,3 +1,4 @@
+using PictureMobver.App.Resources;
 using PictureMobver.App.ViewModels;
 using PictureMobver.Application.Gallery.Download;
 using PictureMobver.Core.Abstractions;
@@ -85,7 +86,7 @@ internal sealed class GalleryDownloadQueuePresenter
     public void Pause()
     {
         _downloadCancellation?.Cancel();
-        _view.GalleryStatusLabel.Text = "Pausing download queue…";
+        _view.GalleryStatusLabel.Text = Strings.Status_QueuePausing;
     }
 
     /// <summary>Cancels in-flight queue work during application shutdown.</summary>
@@ -123,19 +124,19 @@ internal sealed class GalleryDownloadQueuePresenter
             3 => "post ID descending",
             _ => "oldest first"
         };
-        _view.GalleryQueueFooterLabel.Text = $"Queue order saved · {label}";
+        _view.GalleryQueueFooterLabel.Text = string.Format(Strings.Status_QueueOrderSaved, label);
     }
 
     public async Task ResumeAsync()
     {
         if (_isDownloadAllRunning())
         {
-            _view.GalleryStatusLabel.Text = "Pause Download all before starting the persistent queue";
+            _view.GalleryStatusLabel.Text = Strings.Status_QueuePauseDownloadAllFirst;
             return;
         }
         if (_isSearchInProgress())
         {
-            _view.GalleryStatusLabel.Text = "Wait until the gallery finishes loading before starting downloads";
+            _view.GalleryStatusLabel.Text = Strings.Status_GalleryWaitForSearch;
             return;
         }
         await Initialization;
@@ -146,7 +147,7 @@ internal sealed class GalleryDownloadQueuePresenter
         var token = _downloadCancellation.Token;
         _queue.SetProcessing(true);
         UpdateControlState();
-        _view.GalleryStatusLabel.Text = "Downloading queued posts…";
+        _view.GalleryStatusLabel.Text = Strings.Status_QueueDownloading;
         var queueCompletedAnyItem = false;
         try
         {
@@ -185,15 +186,15 @@ internal sealed class GalleryDownloadQueuePresenter
             // Every provider has its own adaptive request budget, so independent queues can run together.
             await Task.WhenAll(_providers().Select(provider =>
                 _queue.ProcessPendingAsync(provider, token, progress)));
-            _view.GalleryStatusLabel.Text = "Download queue completed";
+            _view.GalleryStatusLabel.Text = Strings.Status_QueueCompleted;
         }
         catch (OperationCanceledException)
         {
-            _view.GalleryStatusLabel.Text = "Download queue paused";
+            _view.GalleryStatusLabel.Text = Strings.Status_QueuePaused;
         }
         catch (Exception ex)
         {
-            _view.GalleryStatusLabel.Text = $"Queue failed: {ex.Message}";
+            _view.GalleryStatusLabel.Text = string.Format(Strings.Status_QueueFailed, ex.Message);
         }
         finally
         {
@@ -213,7 +214,7 @@ internal sealed class GalleryDownloadQueuePresenter
             .OfType<GalleryDownloadQueueItem>().ToArray() ?? [];
         if (selected.Length == 0)
         {
-            _view.GalleryStatusLabel.Text = "Select queue items to remove";
+            _view.GalleryStatusLabel.Text = Strings.Status_QueueSelectItemsToRemove;
             return;
         }
         var removeResult = await _queue.RemoveAsync(
@@ -226,7 +227,7 @@ internal sealed class GalleryDownloadQueuePresenter
         }
 
         Refresh();
-        _view.GalleryStatusLabel.Text = $"Removed {removeResult.Value} queue item(s)";
+        _view.GalleryStatusLabel.Text = string.Format(Strings.Status_QueueRemovedItems, removeResult.Value);
     }
 
     public async Task ClearCompletedAsync()
@@ -244,7 +245,7 @@ internal sealed class GalleryDownloadQueuePresenter
         }
 
         Refresh();
-        _view.GalleryStatusLabel.Text = $"Removed {removeResult.Value} completed item(s)";
+        _view.GalleryStatusLabel.Text = string.Format(Strings.Status_QueueRemovedCompleted, removeResult.Value);
     }
 
     public async Task ClearAllAsync()
@@ -256,16 +257,16 @@ internal sealed class GalleryDownloadQueuePresenter
         var clearResult = await _queue.ClearAllAsync();
         if (clearResult.IsFailure)
         {
-            _view.GalleryStatusLabel.Text = $"Queue could not be cleared · {clearResult.Error!.Message}";
+            _view.GalleryStatusLabel.Text = string.Format(Strings.Status_QueueClearFailed, clearResult.Error!.Message);
             return;
         }
 
         Refresh();
-        _view.GalleryStatusLabel.Text = $"Queue cleared · removed {clearResult.Value} item(s)";
-        _view.GalleryQueueCurrentLabel.Text = "Waiting for downloads";
+        _view.GalleryStatusLabel.Text = string.Format(Strings.Status_QueueCleared, clearResult.Value);
+        _view.GalleryQueueCurrentLabel.Text = Strings.Status_QueueWaitingDownloads;
         _view.GalleryQueueSpeedLabel.Text = "0 B/s";
         _view.GalleryQueueProgressBar.Value = 0;
-        _view.GalleryQueueProgressDetailLabel.Text = "No active file";
+        _view.GalleryQueueProgressDetailLabel.Text = Strings.Status_QueueNoActiveFile;
     }
 
     public async Task RetryFailedAsync()
@@ -279,7 +280,7 @@ internal sealed class GalleryDownloadQueuePresenter
             .ToArray();
         if (failed.Length == 0)
         {
-            _view.GalleryStatusLabel.Text = "No failed or unavailable downloads to retry";
+            _view.GalleryStatusLabel.Text = Strings.Status_QueueNoFailedToRetry;
             return;
         }
         var enqueueResult = await _queue.EnqueueResultAsync(failed, _destination()!);
@@ -291,7 +292,7 @@ internal sealed class GalleryDownloadQueuePresenter
         }
 
         Refresh();
-        _view.GalleryStatusLabel.Text = $"Retrying {enqueueResult.Value} failed / unavailable posts";
+        _view.GalleryStatusLabel.Text = string.Format(Strings.Status_QueueRetrying, enqueueResult.Value);
         await ResumeAsync();
     }
 
@@ -302,7 +303,7 @@ internal sealed class GalleryDownloadQueuePresenter
             var loadResult = await _queue.LoadAsync();
             if (loadResult.IsFailure)
             {
-                _view.GalleryStatusLabel.Text = $"Queue restore failed: {loadResult.Error!.Message}";
+                _view.GalleryStatusLabel.Text = string.Format(Strings.Status_QueueRestoreFailed, loadResult.Error!.Message);
                 return;
             }
 
@@ -320,7 +321,7 @@ internal sealed class GalleryDownloadQueuePresenter
         catch (Exception ex)
         {
             _applyingOrder = false;
-            _view.GalleryStatusLabel.Text = $"Queue restore failed: {ex.Message}";
+            _view.GalleryStatusLabel.Text = string.Format(Strings.Status_QueueRestoreFailed, ex.Message);
         }
     }
 }

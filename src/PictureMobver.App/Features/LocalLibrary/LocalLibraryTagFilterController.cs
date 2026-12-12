@@ -1,3 +1,4 @@
+using PictureMobver.App.Resources;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
@@ -123,7 +124,7 @@ internal sealed class LocalLibraryTagFilterController : IDisposable
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
-            _view.StatusLabel.Text = $"Could not add tag filter: {exception.Message}";
+            _view.StatusLabel.Text = string.Format(Strings.Status_LocalTagFilterAddFailed, exception.Message);
         }
     }
 

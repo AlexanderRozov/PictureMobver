@@ -1,3 +1,4 @@
+using PictureMobver.App.Resources;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
@@ -98,7 +99,7 @@ internal sealed class LocalLibraryTagEditorController : IDisposable
         SetLocalTagEditorEnabled(false);
         _view.LocalTagsPanel.Children.Add(new TextBlock
         {
-            Text = "Loading local tags…",
+            Text = Strings.Status_LocalTagsLoading,
             FontSize = 9,
             Foreground = new SolidColorBrush(Color.Parse("#AAB0BC"))
         });
@@ -138,7 +139,7 @@ internal sealed class LocalLibraryTagEditorController : IDisposable
             _view.LocalTagsPanel.Children.Clear();
             _view.LocalTagsPanel.Children.Add(new TextBlock
             {
-                Text = $"Could not load local tags: {exception.Message}",
+                Text = string.Format(Strings.Status_LocalTagsLoadFailed, exception.Message),
                 FontSize = 9,
                 Foreground = new SolidColorBrush(Color.Parse("#F0A35A")),
                 TextWrapping = Avalonia.Media.TextWrapping.Wrap
@@ -237,7 +238,7 @@ internal sealed class LocalLibraryTagEditorController : IDisposable
         {
             _view.LocalTagsPanel.Children.Add(new TextBlock
             {
-                Text = "No local tags yet.",
+                Text = Strings.Status_LocalTagsEmpty,
                 FontSize = 9,
                 Foreground = new SolidColorBrush(Color.Parse("#AAB0BC"))
             });
@@ -271,7 +272,7 @@ internal sealed class LocalLibraryTagEditorController : IDisposable
         {
             _view.ProviderTagsPanel.Children.Add(new TextBlock
             {
-                Text = "No imported source tags.",
+                Text = Strings.Status_LocalImportedTagsEmpty,
                 FontSize = 9,
                 Foreground = new SolidColorBrush(Color.Parse("#AAB0BC"))
             });
@@ -302,7 +303,7 @@ internal sealed class LocalLibraryTagEditorController : IDisposable
     {
         if (!_selectedAssetId.HasValue || _selectedPath is null)
         {
-            _view.StatusLabel.Text = "Select an image to edit its local tags";
+            _view.StatusLabel.Text = Strings.Status_LocalSelectImageForTags;
             return;
         }
 
@@ -329,7 +330,7 @@ internal sealed class LocalLibraryTagEditorController : IDisposable
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
-            _view.StatusLabel.Text = $"Could not assign local tag: {exception.Message}";
+            _view.StatusLabel.Text = string.Format(Strings.Status_LocalAssignTagFailed, exception.Message);
         }
     }
 
@@ -342,7 +343,7 @@ internal sealed class LocalLibraryTagEditorController : IDisposable
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
-            _view.StatusLabel.Text = $"Could not remove local tag: {exception.Message}";
+            _view.StatusLabel.Text = string.Format(Strings.Status_LocalRemoveTagFailed, exception.Message);
         }
     }
 

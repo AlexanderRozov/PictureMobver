@@ -1,3 +1,4 @@
+using PictureMobver.App.Resources;
 using PictureMobver.App.Features.Compression.Views;
 using PictureMobver.Infrastructure.Compression;
 
@@ -12,18 +13,19 @@ internal sealed record CompressionRow(
     string FullPath)
 {
     public string Detail => FullPath;
+    public bool IsEligible { get; init; }
 
     public static CompressionRow FromResult(string sourcePath, CompressionItemResult result)
     {
         var status = result.Status switch
         {
-            CompressionStatus.Compressed => "Compressed",
-            CompressionStatus.SkippedNoSavings => "No savings",
-            CompressionStatus.SkippedExisting => "Already exists",
-            CompressionStatus.SkippedAnimated => "Animated · skipped",
-            CompressionStatus.SkippedBelowThreshold => "Below threshold",
-            CompressionStatus.SkippedUnsupported => "Skipped",
-            _ => "Failed"
+            CompressionStatus.Compressed => Strings.Status_CompressionRowCompressed,
+            CompressionStatus.SkippedNoSavings => Strings.Status_CompressionRowNoSavings,
+            CompressionStatus.SkippedExisting => Strings.Status_CompressionRowAlreadyExists,
+            CompressionStatus.SkippedAnimated => Strings.Status_CompressionRowAnimatedSkipped,
+            CompressionStatus.SkippedBelowThreshold => Strings.Status_CompressionRowBelowThreshold,
+            CompressionStatus.SkippedUnsupported => Strings.Status_CompressionRowSkipped,
+            _ => Strings.Status_CompressionRowFailed
         };
         return new CompressionRow(
             Path.GetFileName(sourcePath),
