@@ -1,3 +1,4 @@
+using PictureMobver.App.Resources;
 using Avalonia.Controls;
 using Avalonia.Platform.Storage;
 using PictureMobver.Infrastructure.Compression;
@@ -82,7 +83,7 @@ public sealed partial class CompressorView : UserControl
 
         if (string.IsNullOrWhiteSpace(_sourceDirectory) || !Directory.Exists(_sourceDirectory))
         {
-            ScanSummaryLabel.Text = "Select an existing source folder first.";
+            ScanSummaryLabel.Text = Strings.Status_CompressionSelectSource;
             return;
         }
 
@@ -96,7 +97,7 @@ public sealed partial class CompressorView : UserControl
                 (PathsEqual(_sourceDirectory, outputRoot) ||
                  IsPathInside(_sourceDirectory, outputRoot)))
             {
-                ScanSummaryLabel.Text = "Output folder must not be the source folder or one of its parent folders.";
+                ScanSummaryLabel.Text = Strings.Status_CompressionOutputInvalid;
                 return;
             }
 
@@ -122,7 +123,7 @@ public sealed partial class CompressorView : UserControl
                 if (isEligible)
                     eligible++;
 
-                var status = !supported ? "Unsupported" :
+                var status = !supported ? Strings.Status_CompressionUnsupported :
                     info.Length <= threshold ? "Below threshold" : "Ready";
                 _rows.Add(new CompressionRow(
                     Path.GetFileName(file),
@@ -133,14 +134,14 @@ public sealed partial class CompressorView : UserControl
                     file));
             }
 
-            ScanSummaryLabel.Text = $"{found:N0} images found · {eligible:N0} eligible for compression · originals will be kept";
-            ProgressLabel.Text = "Scan complete";
+            ScanSummaryLabel.Text = string.Format(Strings.Status_CompressionScanSummary, found, eligible);
+            ProgressLabel.Text = Strings.Status_CompressionScanComplete;
             StartButton.IsEnabled = eligible > 0;
             CompressionProgressBar.Value = 0;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            ScanSummaryLabel.Text = $"Scan failed: {ex.Message}";
+            ScanSummaryLabel.Text = string.Format(Strings.Status_CompressionScanFailed, ex.Message);
         }
     }
 
@@ -152,7 +153,7 @@ public sealed partial class CompressorView : UserControl
         var candidates = _rows.Where(row => row.Status == "Ready").ToArray();
         if (candidates.Length == 0)
         {
-            ProgressLabel.Text = "No eligible images to process";
+            ProgressLabel.Text = Strings.Status_CompressionNoEligible;
             return;
         }
 
@@ -186,7 +187,7 @@ public sealed partial class CompressorView : UserControl
                     ? _outputDirectory
                     : Path.Combine(_outputDirectory, relativeDirectory);
 
-                ProgressLabel.Text = $"Processing {completed + 1:N0} / {candidates.Length:N0}: {row.FileName}";
+                ProgressLabel.Text = string.Format(Strings.Status_CompressionProcessing, completed + 1, candidates.Length, row.FileName);
                 var result = await _compressor.CompressAsync(
                     row.FullPath, destinationDirectory, options, token);
 
@@ -197,19 +198,19 @@ public sealed partial class CompressorView : UserControl
                     _rows[index] = CompressionRow.FromResult(row.FullPath, result);
 
                 CompressionProgressBar.Value = completed * 100d / candidates.Length;
-                TotalsLabel.Text = $"Saved: {FormatBytes(totalSaved)}";
-                ScanSummaryLabel.Text = $"{completed:N0} / {candidates.Length:N0} processed";
+                TotalsLabel.Text = string.Format(Strings.Status_CompressionSaved, FormatBytes(totalSaved));
+                ScanSummaryLabel.Text = string.Format(Strings.Status_CompressionProcessed, completed, candidates.Length);
             }
 
-            ProgressLabel.Text = "Compression completed";
+            ProgressLabel.Text = Strings.Status_CompressionComplete;
         }
         catch (OperationCanceledException)
         {
-            ProgressLabel.Text = $"Cancelled · {completed:N0} / {candidates.Length:N0} processed";
+            ProgressLabel.Text = string.Format(Strings.Status_CompressionCanceled, completed, candidates.Length);
         }
         catch (Exception ex)
         {
-            ProgressLabel.Text = $"Compression failed: {ex.Message}";
+            ProgressLabel.Text = string.Format(Strings.Status_CompressionFailed, ex.Message);
         }
         finally
         {
@@ -230,14 +231,14 @@ public sealed partial class CompressorView : UserControl
         {
             _isPaused = true;
             _resumeSignal = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-            PauseButton.Content = "Resume";
-            ProgressLabel.Text = "Paused";
+            PauseButton.Content = Strings.Status_CompressionResume;
+            ProgressLabel.Text = Strings.Status_CompressionPaused;
         }
         else
         {
             _isPaused = false;
             _resumeSignal.TrySetResult(true);
-            PauseButton.Content = "Pause";
+            PauseButton.Content = Strings.Status_CompressionPause;
         }
     }
 
@@ -249,7 +250,7 @@ public sealed partial class CompressorView : UserControl
         StartButton.IsEnabled = !running;
         PauseButton.IsEnabled = running;
         CancelButton.IsEnabled = running;
-        PauseButton.Content = "Pause";
+        PauseButton.Content = Strings.Status_CompressionPause;
     }
 
     private long GetThresholdBytes()
