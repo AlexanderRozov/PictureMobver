@@ -51,6 +51,7 @@ internal sealed partial class GalleryController : IDisposable
     private readonly GalleryQueueViewModel _galleryQueueViewModel;
     private readonly GalleryDownloadQueuePresenter _queuePresenter;
     private readonly GalleryLocalTagsPresenter _localTagsPresenter;
+    private readonly GalleryDownloadAllPresenter _downloadAllPresenter;
 
     private readonly ObservableCollection<GalleryPostPreview> _galleryPosts = [];
     // Complete search result set. The observable collection contains only items matching
@@ -131,7 +132,6 @@ internal sealed partial class GalleryController : IDisposable
         _searchService = services.SearchService;
         _galleryTags = services.LocalTags;
         _galleryQueueViewModel = new GalleryQueueViewModel(_galleryQueue);
-        _downloadAllViewModel = new DownloadAllViewModel();
         _queuePresenter = new GalleryDownloadQueuePresenter(
             _view,
             _galleryQueueViewModel,
@@ -149,6 +149,29 @@ internal sealed partial class GalleryController : IDisposable
                   _galleryDiscoveredPosts.Count > 0,
             InvalidateLocalGalleryFile,
             ApplyGalleryFiltersToCurrentResults);
+        _downloadAllPresenter = new GalleryDownloadAllPresenter(
+            _view,
+            _services.DownloadAllSettingsStore,
+            _services.DownloadAllCoordinator,
+            _galleryTags,
+            _localGalleryFileIndex,
+            () => _galleryPosts,
+            () => _galleryDiscoveredPosts,
+            () => _galleryProviders.Providers,
+            GetSelectedGalleryProviders,
+            BuildGalleryQuery,
+            CaptureDownloadAllSession,
+            IsSameDownloadAllSearch,
+            RestoreDownloadAllSession,
+            _browserNavigation.ResetPage,
+            EnsureGalleryDestinationAsync,
+            () => EnsureLocalGalleryFileIndexAsync(forceRefresh: true, reloadThumbnails: true),
+            () => SearchGalleryAsync(true),
+            () => _gallerySearchInProgress,
+            () => _queuePresenter.IsRunning,
+            InvalidateLocalGalleryFile,
+            ApplyDownloadAllDestination,
+            _services.ConfigureRule34Credentials);
 
         _view.GalleryResultsList.ItemsSource = _galleryPosts;
         ConfigureWebCaptureBrowsers();
@@ -302,10 +325,10 @@ internal sealed partial class GalleryController : IDisposable
         _view.SettingsButton2.Click += async (_, _) => await ShowGallerySettingsAsync();
         _view.GalleryDownloadCurrentButton.Click += async (_, _) => await EnqueueSelectedGalleryPostAsync();
         _view.GalleryDownloadAllButton.Click += async (_, _) => await EnqueueGalleryResultsAsync();
-        _view.GalleryDownloadAllPagesButton.Click += async (_, _) => await ToggleDownloadAllAsync();
+        _view.GalleryDownloadAllPagesButton.Click += async (_, _) => await _downloadAllPresenter.ToggleAsync();
         _view.GallerySequentialButton.Click += async (_, _) => await StartSequentialGalleryLoadingAsync();
         _view.GallerySequentialStopButton.Click += async (_, _) => await StopSequentialGalleryLoadingFromPanelAsync();
-        _view.GalleryDownloadAllStopButton.Click += (_, _) => StopDownloadAll();
+        _view.GalleryDownloadAllStopButton.Click += (_, _) => _downloadAllPresenter.Stop();
         _view.GalleryQueuePauseButton.Click += (_, _) => _queuePresenter.Pause();
         _view.GalleryQueueResumeButton.Click += async (_, _) => await _queuePresenter.ResumeAsync();
         _view.GalleryQueueOrderComboBox.SelectionChanged += async (_, _) => await _queuePresenter.ChangeOrderAsync();
@@ -316,7 +339,7 @@ internal sealed partial class GalleryController : IDisposable
 
         _queuePresenter.Initialize();
 
-        LoadDownloadAllSettings();
+        _downloadAllPresenter.Load();
 
         // Pause is a runtime control, not a durable session state. The browser session
         // is restored automatically below, so restoring a persisted paused gate here
@@ -403,9 +426,7 @@ internal sealed partial class GalleryController : IDisposable
         }
         _galleryDiscoveredPosts.Clear();
         _galleryPreviewBitmap?.Dispose();
-        _downloadAllRun?.Cancel();
-        _downloadAllCancellation?.Cancel();
-        _downloadAllCancellation?.Dispose();
+        _downloadAllPresenter.Cancel();
         _queuePresenter.Cancel();
         _galleryThumbnailCache.Clear();
         _galleryTagSuggestionCancellation?.Cancel();

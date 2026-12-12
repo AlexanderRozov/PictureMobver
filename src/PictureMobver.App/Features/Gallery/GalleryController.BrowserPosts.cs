@@ -155,17 +155,14 @@ internal sealed partial class GalleryController
     {
         var stem = $"{preview.Post.SourceId}_{preview.Post.Id}";
         _localGalleryFileIndex.Remove(preview.Post.SourceId, preview.Post.Id);
-        _downloadAllRun?.RemoveExistingTarget(stem);
-        _downloadAllRun?.RemoveExistingTarget(stem + GalleryFileNaming.SampleSuffix);
+        _downloadAllPresenter.RemoveExistingTarget(stem);
+        _downloadAllPresenter.RemoveExistingTarget(stem + GalleryFileNaming.SampleSuffix);
         preview.SetLocalFile(null);
         preview.SetDownloadState(GalleryDownloadState.None);
     }
 
-    private void PersistGalleryDestination(string path)
-    {
-        _downloadAllSettings.Destination = path;
-        SaveDownloadAllSettings();
-    }
+    private void PersistGalleryDestination(string path) =>
+        _downloadAllPresenter.SetDestination(path);
 
     private async Task ShowGalleryPostAsync()
     {

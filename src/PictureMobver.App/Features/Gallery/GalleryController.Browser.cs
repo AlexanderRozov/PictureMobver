@@ -145,7 +145,9 @@ internal sealed partial class GalleryController
     {
         if (_gallerySearchInProgress)
             return;
-        if (_downloadAllRunning && !_downloadAllStartingDiscovery && !_downloadAllNavigating)
+        if (_downloadAllPresenter.IsRunning &&
+            !_downloadAllPresenter.IsStartingDiscovery &&
+            !_downloadAllPresenter.IsNavigating)
         {
             _view.GalleryStatusLabel.Text = "Stop Download all before changing the search or page";
             return;
@@ -173,8 +175,8 @@ internal sealed partial class GalleryController
             return;
         }
 
-        if (!_downloadAllRunning)
-            _downloadAllSearchCancellationRequested = false;
+        if (!_downloadAllPresenter.IsRunning)
+            _downloadAllPresenter.SearchCancellationRequested = false;
         _galleryPage = _browserNavigation.BeginSearch(resetPage);
 
         _criteria = _criteria.WithAdvancedQuery(_view.GallerySearchBox.Text);
@@ -188,9 +190,10 @@ internal sealed partial class GalleryController
         _gallerySearchCancellation?.Cancel();
         _gallerySearchCancellation?.Dispose();
         _gallerySearchCancellation = new CancellationTokenSource();
-        using var linkedCancellation = _downloadAllRunning && _downloadAllCancellation is { } downloadAllToken
+        using var linkedCancellation = _downloadAllPresenter.IsRunning &&
+                                       _downloadAllPresenter.CancellationToken is { } downloadAllToken
             ? CancellationTokenSource.CreateLinkedTokenSource(
-                _gallerySearchCancellation.Token, downloadAllToken.Token)
+                _gallerySearchCancellation.Token, downloadAllToken)
             : null;
         var token = linkedCancellation?.Token ?? _gallerySearchCancellation.Token;
 
@@ -206,9 +209,13 @@ internal sealed partial class GalleryController
                 GallerySearchSafetyPageLimit,
                 GallerySearchPageConcurrency)
             {
-                PageLimit = _downloadAllRunning && _downloadAllPageLimit > 0 ? _downloadAllPageLimit : null,
-                ImageLimit = _downloadAllRunning && _downloadAllImageLimit > 0 ? _downloadAllImageLimit : null,
-                NavigateOnly = _downloadAllNavigating
+                PageLimit = _downloadAllPresenter.IsRunning && _downloadAllPresenter.PageLimit > 0
+                    ? _downloadAllPresenter.PageLimit
+                    : null,
+                ImageLimit = _downloadAllPresenter.IsRunning && _downloadAllPresenter.ImageLimit > 0
+                    ? _downloadAllPresenter.ImageLimit
+                    : null,
+                NavigateOnly = _downloadAllPresenter.IsNavigating
             };
 
             var callbacks = new GallerySearchCallbacks
@@ -224,10 +231,7 @@ internal sealed partial class GalleryController
                 },
                 OnPostDiscovered = (post, page, cancellationToken) =>
                     OnGalleryPostDiscoveredAsync(post, page, cancellationToken),
-                HasReachedImageLimit = () => _downloadAllRunning &&
-                    _downloadAllImageLimit > 0 &&
-                    _downloadAllRun is { } run &&
-                    run.Total >= _downloadAllImageLimit
+                HasReachedImageLimit = () => _downloadAllPresenter.HasReachedImageLimit
             };
 
             var outcome = await _searchService.SearchAsync(
@@ -242,8 +246,7 @@ internal sealed partial class GalleryController
         }
         catch (Exception ex)
         {
-            if (_downloadAllRun is not null)
-                _downloadAllDiscoveryFailed = true;
+            _downloadAllPresenter.MarkDiscoveryFailed();
             _view.GalleryStatusLabel.Text = $"Search failed: {ex.Message}";
             if (!resetPage && fallbackPage.HasValue)
                 _galleryPage = fallbackPage.Value;
@@ -252,8 +255,7 @@ internal sealed partial class GalleryController
         finally
         {
             _gallerySearchInProgress = false;
-            if (!_downloadAllSeedingExistingPosts)
-                _downloadAllRun?.CompleteDiscovery(failed: _downloadAllDiscoveryFailed);
+            _downloadAllPresenter.CompleteDiscoveryAfterSearch();
             SetGallerySearchUiState(isLoading: false);
             UpdateGalleryLoadingPauseButton();
         }
@@ -358,8 +360,7 @@ internal sealed partial class GalleryController
                 _ = RestoreVisibleGalleryThumbnailWindowAsync();
             }
 
-            if (_downloadAllRun is not null)
-                await QueueDiscoveredDownloadAsync(preview, page);
+            await _downloadAllPresenter.QueueDiscoveredAsync(preview, page);
         }
 
         if (!_downloadAllRunning)
@@ -381,7 +382,7 @@ internal sealed partial class GalleryController
             var imageCount = page.TotalCount.HasValue
                 ? $"{(page.IsTotalCountExact ? string.Empty : "≈")}{page.TotalCount.Value:N0} images"
                 : "image total unknown";
-            var pageCount = !_downloadAllNavigating
+            var pageCount = !_downloadAllPresenter.IsNavigating
                 ? $"{page.PostCount:N0} posts loaded"
                 : page.TotalPages.HasValue
                     ? $"page {_galleryPage:N0} of {(page.IsTotalCountExact ? string.Empty : "≈")}{page.TotalPages.Value:N0}"
@@ -433,7 +434,7 @@ internal sealed partial class GalleryController
                 ? "Some source totals are estimates or unavailable"
                 : "Source totals unavailable";
 
-        var completeGalleryLoaded = !_downloadAllNavigating && outcome.IncompleteReasons.Count == 0;
+        var completeGalleryLoaded = !_downloadAllPresenter.IsNavigating && outcome.IncompleteReasons.Count == 0;
         _view.GalleryPageLabel.Text = completeGalleryLoaded
             ? "All pages loaded"
             : outcome.IncompleteReasons.Count > 0
