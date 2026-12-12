@@ -331,7 +331,7 @@ packages:
     done_when: "endpoint tests"
     status: todo
   - id: WP22-01
-    title: "Embedded PictureMobver Character Studio shell, project browser, canvas and layer stack via Mref client"
+    title: "General app: projects, inbox, reference board, generate and queue"
     module: modules/M22-ui.md
     milestone: M3
     wave: 7
@@ -341,7 +341,7 @@ packages:
     done_when: "view-model tests"
     status: todo
   - id: WP22-02
-    title: "Embedded Character Studio decomposition review, rig and animation workspace"
+    title: "General app: review, releases, export diff and setup"
     module: modules/M22-ui.md
     milestone: M3
     wave: 8
