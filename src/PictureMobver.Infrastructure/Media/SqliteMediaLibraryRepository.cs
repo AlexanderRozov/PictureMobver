@@ -1,3 +1,4 @@
+using PictureMobver.Infrastructure.Storage;
 using Microsoft.Data.Sqlite;
 using PictureMobver.Core.Media;
 using System.Globalization;
@@ -12,7 +13,7 @@ namespace PictureMobver.Infrastructure.Media;
 public sealed class SqliteMediaLibraryRepository : IMediaLibraryRepository
 {
     private const int SchemaVersion = 1;
-    private readonly string _connectionString;
+    private readonly SqliteConnectionFactory _connections;
     private readonly SemaphoreSlim _initializationGate = new(1, 1);
     private bool _initialized;
 
@@ -22,19 +23,7 @@ public sealed class SqliteMediaLibraryRepository : IMediaLibraryRepository
             Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
             "PictureMobver", "duplicate-finder.db");
 
-        var fullPath = Path.GetFullPath(databasePath);
-        var directory = Path.GetDirectoryName(fullPath);
-        if (!string.IsNullOrWhiteSpace(directory))
-            Directory.CreateDirectory(directory);
-
-        _connectionString = new SqliteConnectionStringBuilder
-        {
-            DataSource = fullPath,
-            Mode = SqliteOpenMode.ReadWriteCreate,
-            Cache = SqliteCacheMode.Shared,
-            Pooling = true,
-            ForeignKeys = true
-        }.ToString();
+        _connections = SqliteConnectionFactory.ForFile(databasePath, foreignKeys: true);
     }
 
     public async Task<MediaAsset> RegisterAsync(
@@ -47,7 +36,7 @@ public sealed class SqliteMediaLibraryRepository : IMediaLibraryRepository
         Validate(asset, location);
 
         await EnsureInitializedAsync(cancellationToken).ConfigureAwait(false);
-        await using var connection = await OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+        await using var connection = await _connections.OpenAsync(cancellationToken).ConfigureAwait(false);
         await using var transaction = await connection.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
 
         await using (var insertAsset = connection.CreateCommand())
@@ -123,7 +112,7 @@ public sealed class SqliteMediaLibraryRepository : IMediaLibraryRepository
             throw new ArgumentException("SHA-256 is required.", nameof(sha256));
 
         await EnsureInitializedAsync(cancellationToken).ConfigureAwait(false);
-        await using var connection = await OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+        await using var connection = await _connections.OpenAsync(cancellationToken).ConfigureAwait(false);
         await using var command = connection.CreateCommand();
         command.CommandText = """
             SELECT id, sha256, pixel_hash, phash, dhash, is_animated,
@@ -158,7 +147,7 @@ public sealed class SqliteMediaLibraryRepository : IMediaLibraryRepository
             throw new ArgumentException("A file path is required.", nameof(fullPath));
 
         await EnsureInitializedAsync(cancellationToken).ConfigureAwait(false);
-        await using var connection = await OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+        await using var connection = await _connections.OpenAsync(cancellationToken).ConfigureAwait(false);
         await using var command = connection.CreateCommand();
         command.CommandText = """
             SELECT id, asset_id, full_path, file_size, last_write_time_utc, indexed_at_utc, is_available
@@ -175,7 +164,7 @@ public sealed class SqliteMediaLibraryRepository : IMediaLibraryRepository
     {
         await EnsureInitializedAsync(cancellationToken).ConfigureAwait(false);
         var locations = new List<MediaLocation>();
-        await using var connection = await OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+        await using var connection = await _connections.OpenAsync(cancellationToken).ConfigureAwait(false);
         await using var command = connection.CreateCommand();
         command.CommandText = """
             SELECT id, asset_id, full_path, file_size, last_write_time_utc, indexed_at_utc, is_available
@@ -196,7 +185,7 @@ public sealed class SqliteMediaLibraryRepository : IMediaLibraryRepository
             throw new ArgumentException("A file path is required.", nameof(fullPath));
 
         await EnsureInitializedAsync(cancellationToken).ConfigureAwait(false);
-        await using var connection = await OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+        await using var connection = await _connections.OpenAsync(cancellationToken).ConfigureAwait(false);
         await using var command = connection.CreateCommand();
         command.CommandText = "UPDATE media_locations SET is_available=0 WHERE full_path=$path;";
         command.Parameters.AddWithValue("$path", Path.GetFullPath(fullPath));
@@ -217,7 +206,7 @@ public sealed class SqliteMediaLibraryRepository : IMediaLibraryRepository
             if (_initialized)
                 return;
 
-            await using var connection = await OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+            await using var connection = await _connections.OpenAsync(cancellationToken).ConfigureAwait(false);
             await using var command = connection.CreateCommand();
             command.CommandText = """
                 CREATE TABLE IF NOT EXISTS media_library_schema_migrations(
@@ -342,16 +331,6 @@ public sealed class SqliteMediaLibraryRepository : IMediaLibraryRepository
         {
             _initializationGate.Release();
         }
-    }
-
-    private async Task<SqliteConnection> OpenConnectionAsync(CancellationToken cancellationToken)
-    {
-        var connection = new SqliteConnection(_connectionString);
-        await connection.OpenAsync(cancellationToken).ConfigureAwait(false);
-        await using var command = connection.CreateCommand();
-        command.CommandText = "PRAGMA foreign_keys=ON;";
-        await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
-        return connection;
     }
 
     private static MediaLocation ReadLocation(SqliteDataReader reader) => new(

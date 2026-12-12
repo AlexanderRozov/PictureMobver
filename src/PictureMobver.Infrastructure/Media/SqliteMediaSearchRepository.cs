@@ -1,3 +1,4 @@
+using PictureMobver.Infrastructure.Storage;
 using Microsoft.Data.Sqlite;
 using PictureMobver.Core.Media;
 using System.Globalization;
@@ -10,7 +11,7 @@ namespace PictureMobver.Infrastructure.Media;
 /// </summary>
 public sealed class SqliteMediaSearchRepository : IMediaSearchRepository
 {
-    private readonly string _connectionString;
+    private readonly SqliteConnectionFactory _connections;
     private readonly SqliteMediaLibrarySchemaInitializer _schemaInitializer;
 
     public SqliteMediaSearchRepository(string? databasePath = null)
@@ -22,14 +23,7 @@ public sealed class SqliteMediaSearchRepository : IMediaSearchRepository
         var directory = Path.GetDirectoryName(fullPath);
         if (!string.IsNullOrWhiteSpace(directory))
             Directory.CreateDirectory(directory);
-        _connectionString = new SqliteConnectionStringBuilder
-        {
-            DataSource = fullPath,
-            Mode = SqliteOpenMode.ReadWriteCreate,
-            Cache = SqliteCacheMode.Shared,
-            Pooling = true,
-            ForeignKeys = true
-        }.ToString();
+        _connections = SqliteConnectionFactory.ForFile(fullPath, foreignKeys: true);
         _schemaInitializer = new SqliteMediaLibrarySchemaInitializer(fullPath);
     }
 
@@ -42,7 +36,7 @@ public sealed class SqliteMediaSearchRepository : IMediaSearchRepository
         await _schemaInitializer.InitializeAsync(cancellationToken).ConfigureAwait(false);
 
         var (where, parameters) = BuildWhere(query);
-        await using var connection = await OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+        await using var connection = await _connections.OpenAsync(cancellationToken).ConfigureAwait(false);
         await using var command = connection.CreateCommand();
         command.CommandText = BuildCte(query.IncludeDescendants) + "\n" + """
             SELECT
@@ -105,7 +99,7 @@ public sealed class SqliteMediaSearchRepository : IMediaSearchRepository
         query.Validate();
         await _schemaInitializer.InitializeAsync(cancellationToken).ConfigureAwait(false);
         var (where, parameters) = BuildWhere(query);
-        await using var connection = await OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+        await using var connection = await _connections.OpenAsync(cancellationToken).ConfigureAwait(false);
         await using var command = connection.CreateCommand();
         command.CommandText = BuildCte(query.IncludeDescendants) + """
             SELECT COUNT(*)
@@ -222,13 +216,5 @@ public sealed class SqliteMediaSearchRepository : IMediaSearchRepository
             CultureInfo.InvariantCulture, out var value) ? value : null;
     }
 
-    private async Task<SqliteConnection> OpenConnectionAsync(CancellationToken cancellationToken)
-    {
-        var connection = new SqliteConnection(_connectionString);
-        await connection.OpenAsync(cancellationToken).ConfigureAwait(false);
-        await using var command = connection.CreateCommand();
-        command.CommandText = "PRAGMA foreign_keys=ON;";
-        await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
-        return connection;
-    }
+
 }

@@ -1,3 +1,4 @@
+using PictureMobver.Infrastructure.Storage;
 using Microsoft.Data.Sqlite;
 using PictureMobver.Core.Tags;
 using PictureMobver.Infrastructure.Media;
@@ -8,7 +9,7 @@ namespace PictureMobver.Infrastructure.Tags;
 /// <summary>SQLite implementation of local tags, provenance, aliases and parent relations.</summary>
 public sealed class SqliteTagRepository : ITagRepository
 {
-    private readonly string _connectionString;
+    private readonly SqliteConnectionFactory _connections;
     private readonly SqliteMediaLibrarySchemaInitializer _schemaInitializer;
 
     public SqliteTagRepository(string? databasePath = null)
@@ -21,21 +22,14 @@ public sealed class SqliteTagRepository : ITagRepository
         if (!string.IsNullOrWhiteSpace(directory))
             Directory.CreateDirectory(directory);
 
-        _connectionString = new SqliteConnectionStringBuilder
-        {
-            DataSource = fullPath,
-            Mode = SqliteOpenMode.ReadWriteCreate,
-            Cache = SqliteCacheMode.Shared,
-            Pooling = true,
-            ForeignKeys = true
-        }.ToString();
+        _connections = SqliteConnectionFactory.ForFile(fullPath, foreignKeys: true);
         _schemaInitializer = new SqliteMediaLibrarySchemaInitializer(fullPath);
     }
 
     public async Task<Tag?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default)
     {
         await _schemaInitializer.InitializeAsync(cancellationToken).ConfigureAwait(false);
-        await using var connection = await OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+        await using var connection = await _connections.OpenAsync(cancellationToken).ConfigureAwait(false);
         await using var command = connection.CreateCommand();
         command.CommandText = SelectTagSql + " WHERE id=$id;";
         command.Parameters.AddWithValue("$id", id.ToString("N"));
@@ -57,7 +51,7 @@ public sealed class SqliteTagRepository : ITagRepository
             : TagNormalizer.Split(query);
         var normalizedName = name.Length == 0 ? string.Empty : TagNormalizer.Normalize(name);
         var normalizedNamespace = string.IsNullOrEmpty(tagNamespace) ? string.Empty : TagNormalizer.Normalize(tagNamespace);
-        await using var connection = await OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+        await using var connection = await _connections.OpenAsync(cancellationToken).ConfigureAwait(false);
         await using var command = connection.CreateCommand();
         command.CommandText = string.IsNullOrEmpty(tagNamespace)
             ? SelectTagSql + " WHERE normalized_name LIKE $name ESCAPE '\\' ORDER BY namespace, normalized_name LIMIT $limit;"
@@ -90,7 +84,7 @@ public sealed class SqliteTagRepository : ITagRepository
         var normalizedNamespace = displayNamespace.Length == 0 ? string.Empty : TagNormalizer.Normalize(displayNamespace);
         var normalizedName = TagNormalizer.Normalize(displayName);
         await _schemaInitializer.InitializeAsync(cancellationToken).ConfigureAwait(false);
-        await using var connection = await OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+        await using var connection = await _connections.OpenAsync(cancellationToken).ConfigureAwait(false);
         await using var transaction = await connection.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
 
         await using (var insert = connection.CreateCommand())
@@ -135,7 +129,7 @@ public sealed class SqliteTagRepository : ITagRepository
             return;
 
         await _schemaInitializer.InitializeAsync(cancellationToken).ConfigureAwait(false);
-        await using var connection = await OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+        await using var connection = await _connections.OpenAsync(cancellationToken).ConfigureAwait(false);
         await using var transaction = await connection.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
         foreach (var assignment in assignments)
         {
@@ -174,7 +168,7 @@ public sealed class SqliteTagRepository : ITagRepository
         CancellationToken cancellationToken = default)
     {
         await _schemaInitializer.InitializeAsync(cancellationToken).ConfigureAwait(false);
-        await using var connection = await OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+        await using var connection = await _connections.OpenAsync(cancellationToken).ConfigureAwait(false);
         await using var command = connection.CreateCommand();
         command.CommandText = origin.HasValue
             ? sourceId is null
@@ -196,7 +190,7 @@ public sealed class SqliteTagRepository : ITagRepository
     {
         await _schemaInitializer.InitializeAsync(cancellationToken).ConfigureAwait(false);
         var assignments = new List<MediaTagAssignment>();
-        await using var connection = await OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+        await using var connection = await _connections.OpenAsync(cancellationToken).ConfigureAwait(false);
         await using var command = connection.CreateCommand();
         command.CommandText = """
             SELECT asset_id, tag_id, origin, source_id, original_tag, confidence, created_at_utc
@@ -234,7 +228,7 @@ public sealed class SqliteTagRepository : ITagRepository
         await _schemaInitializer.InitializeAsync(cancellationToken).ConfigureAwait(false);
         var result = new Dictionary<string, List<MediaTagAssignment>>(StringComparer.OrdinalIgnoreCase);
 
-        await using var connection = await OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+        await using var connection = await _connections.OpenAsync(cancellationToken).ConfigureAwait(false);
         await using (var create = connection.CreateCommand())
         {
             create.CommandText = """
@@ -322,7 +316,7 @@ public sealed class SqliteTagRepository : ITagRepository
             throw new ArgumentException("A tag cannot be an alias of itself.");
 
         await _schemaInitializer.InitializeAsync(cancellationToken).ConfigureAwait(false);
-        await using var connection = await OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+        await using var connection = await _connections.OpenAsync(cancellationToken).ConfigureAwait(false);
         await using var transaction = await connection.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
         var canonicalId = await ResolveCanonicalIdAsync(connection, (SqliteTransaction)transaction, canonicalTagId, cancellationToken)
             .ConfigureAwait(false);
@@ -351,7 +345,7 @@ public sealed class SqliteTagRepository : ITagRepository
             throw new ArgumentException("A tag cannot be its own parent.");
 
         await _schemaInitializer.InitializeAsync(cancellationToken).ConfigureAwait(false);
-        await using var connection = await OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+        await using var connection = await _connections.OpenAsync(cancellationToken).ConfigureAwait(false);
         await using var transaction = await connection.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
         if (await WouldCreateParentCycleAsync(connection, (SqliteTransaction)transaction, childTagId, parentTagId, cancellationToken)
             .ConfigureAwait(false))
@@ -378,7 +372,7 @@ public sealed class SqliteTagRepository : ITagRepository
             throw new ArgumentException("A tag cannot be merged into itself.");
 
         await _schemaInitializer.InitializeAsync(cancellationToken).ConfigureAwait(false);
-        await using var connection = await OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+        await using var connection = await _connections.OpenAsync(cancellationToken).ConfigureAwait(false);
         await using var transaction = await connection.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
         var tx = (SqliteTransaction)transaction;
         var canonicalTargetId = await ResolveCanonicalIdAsync(connection, tx, targetTagId, cancellationToken).ConfigureAwait(false);
@@ -505,16 +499,6 @@ public sealed class SqliteTagRepository : ITagRepository
         return Convert.ToInt32(
             await command.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false),
             CultureInfo.InvariantCulture) != 0;
-    }
-
-    private async Task<SqliteConnection> OpenConnectionAsync(CancellationToken cancellationToken)
-    {
-        var connection = new SqliteConnection(_connectionString);
-        await connection.OpenAsync(cancellationToken).ConfigureAwait(false);
-        await using var command = connection.CreateCommand();
-        command.CommandText = "PRAGMA foreign_keys=ON;";
-        await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
-        return connection;
     }
 
     private static Tag ReadTag(SqliteDataReader reader) => new(
