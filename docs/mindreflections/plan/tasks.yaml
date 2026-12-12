@@ -331,7 +331,7 @@ packages:
     done_when: "endpoint tests"
     status: todo
   - id: WP22-01
-    title: "Own app: projects, inbox, reference board, generate, queue"
+    title: "Embedded PictureMobver Character Studio shell, project browser, canvas and layer stack via Mref client"
     module: modules/M22-ui.md
     milestone: M3
     wave: 7
@@ -341,7 +341,7 @@ packages:
     done_when: "view-model tests"
     status: todo
   - id: WP22-02
-    title: "UI: review, releases, export diff, setup"
+    title: "Embedded Character Studio decomposition review, rig and animation workspace"
     module: modules/M22-ui.md
     milestone: M3
     wave: 8
@@ -499,6 +499,56 @@ packages:
     requires: none
     depends_on: [WP08-02]
     done_when: "M08 acceptance"
+    status: todo
+  - id: WP23-01
+    title: "Character domain and proposal contracts"
+    module: modules/M23-character.md
+    milestone: M9
+    wave: 1
+    size: M
+    requires: none
+    depends_on: [WP01-01]
+    done_when: "schema and deterministic validation tests"
+    status: todo
+  - id: WP23-02
+    title: "Pose/keypoint and semantic segmentation stages"
+    module: modules/M23-character.md
+    milestone: M9
+    wave: 2
+    size: L
+    requires: gpu
+    depends_on: [WP05-01, WP07-02, WP14-01]
+    done_when: "fixture and model smoke tests; confidence and occlusion metadata"
+    status: todo
+  - id: WP23-03
+    title: "Occlusion reconstruction, layer composition and QA"
+    module: modules/M23-character.md
+    milestone: M9
+    wave: 3
+    size: L
+    requires: gpu
+    depends_on: [WP23-02, WP12-01]
+    done_when: "extracted/reconstructed provenance and human review gate"
+    status: todo
+  - id: WP23-04
+    title: "Rig proposal and deterministic 2D runtime"
+    module: modules/M23-character.md
+    milestone: M9
+    wave: 4
+    size: L
+    requires: none
+    depends_on: [WP23-03]
+    done_when: "rig round-trip and deformation/physics tests"
+    status: todo
+  - id: WP23-05
+    title: "Character API/client endpoints and embedded editor integration"
+    module: modules/M23-character.md
+    milestone: M9
+    wave: 5
+    size: M
+    requires: none
+    depends_on: [WP19-03, WP22-01, WP23-03]
+    done_when: "fake-host end-to-end inside PictureMobver"
     status: todo
   - id: WP99-01
     title: "Release: clean install, licences, audit, docs"
