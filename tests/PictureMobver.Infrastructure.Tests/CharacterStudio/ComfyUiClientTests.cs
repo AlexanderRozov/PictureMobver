@@ -153,6 +153,43 @@ public sealed class ComfyUiClientTests
         Assert.Contains("invalid JSON", result.Error);
     }
 
+
+    [Fact]
+    public async Task QueuePromptAsync_classifies_missing_node_response()
+    {
+        var client = CreateClient(_ => Task.FromResult(new HttpResponseMessage(HttpStatusCode.BadRequest)
+        {
+            Content = new StringContent("""{"error":{"type":"class_not_found"}}""", Encoding.UTF8, "application/json")
+        }));
+
+        var exception = await Assert.ThrowsAsync<ComfyUiException>(() =>
+            client.QueuePromptAsync(new JsonObject()));
+
+        Assert.Equal(ComfyUiFailureKind.MissingNodes, exception.Kind);
+    }
+
+    [Fact]
+    public async Task QueuePromptAsync_classifies_rate_limit_response()
+    {
+        var client = CreateClient(_ => Task.FromResult(new HttpResponseMessage(HttpStatusCode.TooManyRequests)));
+
+        var exception = await Assert.ThrowsAsync<ComfyUiException>(() =>
+            client.QueuePromptAsync(new JsonObject()));
+
+        Assert.Equal(ComfyUiFailureKind.RateLimited, exception.Kind);
+    }
+
+    [Fact]
+    public async Task GetStatusAsync_propagates_caller_cancellation()
+    {
+        var client = CreateClient(_ => throw new InvalidOperationException("The handler should not be called."));
+        using var cancellation = new CancellationTokenSource();
+        cancellation.Cancel();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            client.GetStatusAsync(cancellation.Token));
+    }
+
     private static ComfyUiClient CreateClient(
         Func<HttpRequestMessage, Task<HttpResponseMessage>> responseFactory)
     {
