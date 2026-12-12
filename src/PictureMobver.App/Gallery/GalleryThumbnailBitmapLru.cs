@@ -1,4 +1,4 @@
-namespace PictureMobver.App;
+namespace PictureMobver.App.Gallery;
 
 /// <summary>
 /// LRU residency manager for decoded Avalonia thumbnail bitmaps. Eviction releases the

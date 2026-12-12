@@ -1,6 +1,7 @@
 using Avalonia.Controls;
 using Avalonia.Media;
 using PictureMobver.App.Features.Shell;
+using PictureMobver.App.Gallery;
 using PictureMobver.App.Resources;
 using PictureMobver.Application.Gallery;
 
@@ -216,7 +217,6 @@ internal sealed class GalleryLocalTagsPresenter
         }
     }
 
-    /// <summary>Cheap tag hydration while posts stream in; must never interrupt discovery.</summary>
     public async Task LoadKnownTagsForDiscoveredPostAsync(GalleryPostPreview preview)
     {
         if (string.IsNullOrWhiteSpace(preview.LocalFilePath))

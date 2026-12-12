@@ -24,7 +24,7 @@ namespace PictureMobver.App.Features.LocalLibrary;
 
 /// <summary>
 /// Coordinates Local Browser UI events, selection and preview presentation.
-/// Catalog enumeration, filtering/tag hydration, sorting/undo and duplicate workflows
+/// Catalog enumeration, filtering/tag filtering, sorting/undo and duplicate workflows
 /// are delegated to focused feature components.
 /// </summary>
 public sealed class LocalLibraryController : IDisposable
@@ -108,7 +108,7 @@ public sealed class LocalLibraryController : IDisposable
         _tags = new LocalLibraryTagController(
             _view, mediaLibraryRepository, mediaAssetRegistrar, tagRepository,
             assignTags, removeTags, getOrCreateTag,
-            _allImagesRecords, _imagesRecords, ApplyLocalLibrarySearchFilterAsync, ShouldHydrateTagMetadata);
+            _allImagesRecords, _imagesRecords, ApplyLocalLibrarySearchFilterAsync, ShouldTagMetadata);
         _duplicates = new LocalLibraryDuplicateController(
             _owner, _view.StatusLabel,
             duplicateRepository ?? throw new ArgumentNullException(nameof(duplicateRepository)),
@@ -273,10 +273,7 @@ public sealed class LocalLibraryController : IDisposable
                 total += batch.Count;
                 await Dispatcher.UIThread.InvokeAsync(() => AppendBatch(batch, token));
 
-                // Hydrate one bounded batch at a time. Fire-and-forget hydration here
-                // allowed every 128-file batch to start its own repository query and UI
-                // publication, so a fast scan could build an unbounded backlog.
-                await HydrateAndAppendBatchAsync(
+                await AppendBatchAsync(
                     batch,
                     _view.SearchBox.Text?.Trim() ?? string.Empty,
                     token);
@@ -325,14 +322,14 @@ public sealed class LocalLibraryController : IDisposable
         _view.QueueLabel.Text = BuildLocalLibraryCountText();
     }
 
-    private async Task HydrateAndAppendBatchAsync(
+    private async Task AppendBatchAsync(
         IReadOnlyList<ImageFileRecord> batch,
         string initialQuery,
         CancellationToken cancellationToken)
     {
         try
         {
-            var hydrated = await _filter.HydrateTagMetadataAsync(batch, cancellationToken);
+            var TagWithMetaData = await _filter.TagMetadataAsync(batch, cancellationToken);
             await Dispatcher.UIThread.InvokeAsync(() =>
             {
                 if (cancellationToken.IsCancellationRequested)
@@ -340,7 +337,7 @@ public sealed class LocalLibraryController : IDisposable
 
                 var currentPath = GetSelectedVisiblePath();
                 var query = _view.SearchBox.Text?.Trim() ?? initialQuery;
-                foreach (var image in hydrated)
+                foreach (var image in TagWithMetaData)
                 {
                     var masterIndex = FindImageRecordIndex(image.FullPath);
                     if (masterIndex < 0)
@@ -430,11 +427,8 @@ public sealed class LocalLibraryController : IDisposable
         {
             await Task.Delay(140, token);
 
-            // Hydrate tags for every indexed file in one SQLite batch when the query
-            // can match tags. Files without a Media Library location are not hashed or
-            // registered here; they simply have no persisted tags to match yet.
             if (_filter.RequiresTagMetadata(_view.SearchBox.Text?.Trim() ?? string.Empty, _tags.HasFilters))
-                snapshot = (await _filter.HydrateTagMetadataAsync(snapshot, token)).ToArray();
+                snapshot = (await _filter.TagMetadataAsync(snapshot, token)).ToArray();
 
             var results = await Task.Run(
                 () => snapshot.Where(image => _filter.Matches(image, query, _tags.IncludedFilters, _tags.ExcludedFilters)).ToArray(),
@@ -452,9 +446,6 @@ public sealed class LocalLibraryController : IDisposable
                     return;
                 }
 
-                // Preserve hydrated tag metadata in the master collection. It is reused
-                // by subsequent searches without another SQLite lookup when filenames
-                // are filtered, and is shared by the list row and selected-item editor.
                 for (var index = 0; index < snapshot.Length; index++)
                     _allImagesRecords[index] = snapshot[index];
 
@@ -511,7 +502,7 @@ public sealed class LocalLibraryController : IDisposable
         }
     }
 
-    private bool ShouldHydrateTagMetadata() =>
+    private bool ShouldTagMetadata() =>
         _filter.RequiresTagMetadata(
             _view.SearchBox.Text?.Trim() ?? string.Empty,
             _tags.HasFilters);

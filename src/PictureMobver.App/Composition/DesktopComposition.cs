@@ -4,6 +4,7 @@ using Microsoft.Extensions.Logging;
 using PictureMobver.App.Configuration;
 using PictureMobver.App.Features.Gallery;
 using PictureMobver.App.Features.LocalLibrary;
+using PictureMobver.App.Gallery;
 using PictureMobver.Application.Caching;
 using PictureMobver.Application.Catalog;
 using PictureMobver.Application.Compression;
@@ -151,8 +152,10 @@ public sealed class DesktopComposition : IDisposable
         services.AddSingleton<PinterestWebViewGalleryProvider>(pinterestWebView);
         services.AddSingleton<ZerochanGalleryProvider>(zerochan);
         services.AddSingleton<XWebViewGalleryProvider>(xProvider);
+
         services.AddKeyedSingleton<SiteWebViewGalleryProvider>("zerochan", zerochanWebView);
         services.AddKeyedSingleton<SiteWebViewGalleryProvider>("rule34", rule34WebView);
+
         services.AddSingleton(providerSettingsStore);
         services.AddSingleton(themeSettingsStore);
         services.AddSingleton<IFileSortService>(new FileSortService());

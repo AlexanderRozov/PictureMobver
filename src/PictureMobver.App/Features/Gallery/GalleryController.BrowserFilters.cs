@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media;
+using PictureMobver.App.Gallery;
 using PictureMobver.App.Resources;
 using PictureMobver.Application.Gallery;
 using PictureMobver.Core.Models;
@@ -121,8 +122,6 @@ internal sealed partial class GalleryController
         foreach (var item in visible)
             _galleryPosts.Add(item);
 
-        // Remove decoded bitmaps for the previous visible window, then rehydrate only
-        // the newly visible result set using the same bounded thumbnail workers.
         RestartGalleryThumbnailPipeline();
 
         if (previouslySelected is not null && visible.Contains(previouslySelected))

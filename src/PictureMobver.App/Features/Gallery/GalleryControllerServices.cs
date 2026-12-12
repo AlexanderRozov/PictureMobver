@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Logging;
 using PictureMobver.App.Configuration;
+using PictureMobver.App.Gallery;
 using PictureMobver.Application.Caching;
 using PictureMobver.Application.Gallery;
 using PictureMobver.Application.Gallery.Download;

@@ -4,6 +4,7 @@ using Avalonia.Input;
 using Avalonia.Media.Imaging;
 using Avalonia.Threading;
 using PictureMobver.App.Configuration;
+using PictureMobver.App.Gallery;
 using PictureMobver.App.Resources;
 using PictureMobver.App.ViewModels;
 using PictureMobver.Application.Caching;

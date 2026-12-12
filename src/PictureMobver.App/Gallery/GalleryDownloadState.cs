@@ -1,4 +1,4 @@
-namespace PictureMobver.App;
+namespace PictureMobver.App.Gallery;
 
 public enum GalleryDownloadState
 {

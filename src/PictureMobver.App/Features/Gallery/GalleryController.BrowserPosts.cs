@@ -2,6 +2,8 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Media;
+using PictureMobver.App.Factory;
+using PictureMobver.App.Gallery;
 using PictureMobver.App.Resources;
 using PictureMobver.Core.Models;
 

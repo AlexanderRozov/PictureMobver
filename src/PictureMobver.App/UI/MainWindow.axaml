@@ -6,6 +6,8 @@
         xmlns:downloads="using:PictureMobver.Infrastructure.Downloads"
         xmlns:gallery="using:PictureMobver.Application.Gallery"
         xmlns:galleryDownload="using:PictureMobver.Application.Gallery.Download"
+        xmlns:galleryApp="using:PictureMobver.App.Gallery"
+        xmlns:lane="using:PictureMobver.App.Lane"
         xmlns:compression="using:PictureMobver.App.Features.Compression.Views"
         xmlns:local="using:PictureMobver.App.UI"
 		x:Class="PictureMobver.App.MainWindow"
@@ -261,7 +263,7 @@
                 </ItemsPanelTemplate>
               </ListBox.ItemsPanel>
 			  <ListBox.ItemTemplate>
-				<DataTemplate DataType="app:GalleryPostPreview">
+				<DataTemplate DataType="galleryApp:GalleryPostPreview">
 				  <Border Width="174" Height="218" Margin="4" Padding="5" Background="{DynamicResource ElevatedSurfaceBrush}"
                           BorderBrush="{Binding TileBorderBrush}" BorderThickness="{Binding TileBorderThickness}" CornerRadius="5"
                           ToolTip.Tip="{Binding TileToolTip}">
@@ -368,7 +370,7 @@
             <ProgressBar Grid.Row="10" x:Name="GalleryDownloadAllProgressBar" Minimum="0" Maximum="100" Value="0" Height="8"/>
             <ItemsControl Grid.Row="11" x:Name="GalleryDownloadLanesList" Margin="0,8,0,0">
               <ItemsControl.ItemTemplate>
-                <DataTemplate DataType="app:DownloadLane">
+                <DataTemplate DataType="lane:DownloadLane">
                   <StackPanel Spacing="2" Margin="0,0,0,5">
                     <TextBlock Text="{Binding Title}" FontSize="10" Foreground="{DynamicResource SecondaryTextBrush}" TextTrimming="CharacterEllipsis"/>
                     <ProgressBar Minimum="0" Maximum="100" Value="{Binding Progress}" IsIndeterminate="{Binding IsIndeterminate}"

@@ -1,7 +1,8 @@
 using Avalonia.Media.Imaging;
+using PictureMobver.App.Factory;
 using PictureMobver.Application.Imaging;
 
-namespace PictureMobver.App;
+namespace PictureMobver.App.Gallery;
 
 /// <summary>
 /// Converts UI-neutral decoded pixel buffers into Avalonia-owned bitmaps.

@@ -4,7 +4,7 @@ using PictureMobver.Core.Tags;
 namespace PictureMobver.Application.LocalLibrary;
 
 /// <summary>
-/// Owns Local Browser tag-metadata hydration and delegates matching to the shared
+/// Owns Local Browser tag-metadata additon and delegates matching to the shared
 /// LocalLibrarySearch rules. It does not mutate the library or persist tag changes.
 /// </summary>
 public sealed class LocalLibraryFilter
@@ -26,25 +26,25 @@ public sealed class LocalLibraryFilter
         IReadOnlyList<string> excludedTags) =>
         LocalLibrarySearch.Matches(image, query, includedTags, excludedTags);
 
-    public async Task<IReadOnlyList<ImageFileRecord>> HydrateTagMetadataAsync(
+    public async Task<IReadOnlyList<ImageFileRecord>> TagMetadataAsync(
         IReadOnlyList<ImageFileRecord> images,
         CancellationToken cancellationToken)
     {
-        var unhydrated = images.Where(image => !image.TagMetadataLoaded).ToArray();
-        if (unhydrated.Length == 0)
+        var unreval = images.Where(image => !image.TagMetadataLoaded).ToArray();
+        if (unreval.Length == 0)
             return images;
 
         var tagAssignments = await _tagRepository.GetAssignmentsByLocationPathsAsync(
-            unhydrated.Select(image => image.FullPath).ToArray(),
+            unreval.Select(image => image.FullPath).ToArray(),
             cancellationToken);
 
-        var hydratedByPath = new Dictionary<string, ImageFileRecord>(StringComparer.OrdinalIgnoreCase);
-        foreach (var image in unhydrated)
+        var filterByPath = new Dictionary<string, ImageFileRecord>(StringComparer.OrdinalIgnoreCase);
+        foreach (var image in unreval)
         {
             cancellationToken.ThrowIfCancellationRequested();
             if (!tagAssignments.TryGetValue(image.FullPath, out var assignments))
             {
-                hydratedByPath[image.FullPath] = image with
+                filterByPath[image.FullPath] = image with
                 {
                     LocalTags = [],
                     ProviderTags = [],
@@ -74,7 +74,7 @@ public sealed class LocalLibraryFilter
                 .Distinct(StringComparer.OrdinalIgnoreCase)
                 .ToArray();
 
-            hydratedByPath[image.FullPath] = image with
+            filterByPath[image.FullPath] = image with
             {
                 LocalTags = localTags,
                 ProviderTags = providerTags,
@@ -83,6 +83,6 @@ public sealed class LocalLibraryFilter
         }
 
         return images.Select(image =>
-            hydratedByPath.TryGetValue(image.FullPath, out var updated) ? updated : image).ToArray();
+            filterByPath.TryGetValue(image.FullPath, out var updated) ? updated : image).ToArray();
     }
 }

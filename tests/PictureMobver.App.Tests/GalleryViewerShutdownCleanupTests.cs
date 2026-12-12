@@ -1,3 +1,4 @@
+using PictureMobver.App.Gallery;
 using Xunit;
 
 namespace PictureMobver.App.Tests;

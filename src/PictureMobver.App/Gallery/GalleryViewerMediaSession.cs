@@ -3,7 +3,7 @@ using PictureMobver.Application.Gallery;
 using PictureMobver.Application.Sources;
 using PictureMobver.Core.Models;
 
-namespace PictureMobver.App;
+namespace PictureMobver.App.Gallery;
 
 /// <summary>
 /// Coordinates viewer original acquisition, provider media counts, disk-cache residency,

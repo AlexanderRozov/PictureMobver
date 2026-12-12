@@ -6,7 +6,7 @@ using PictureMobver.Application.Imaging;
 using SkiaSharp;
 using System.Runtime.InteropServices;
 
-namespace PictureMobver.App;
+namespace PictureMobver.App.Factory;
 
 /// <summary>Copies a Skia BGRA preview buffer into an Avalonia-owned writable surface.</summary>
 internal static class SkiaPreviewBitmapFactory
