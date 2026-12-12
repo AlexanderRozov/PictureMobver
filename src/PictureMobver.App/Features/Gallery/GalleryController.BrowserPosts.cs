@@ -1,3 +1,4 @@
+using PictureMobver.App.Resources;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
@@ -177,7 +178,7 @@ internal sealed partial class GalleryController
             $"{post.DimensionsText} · {post.FileExtension.ToUpperInvariant()} · {post.FileSizeText}";
         RenderGalleryPostTags(post);
         _ = _localTagsPresenter.LoadAsync(selected);
-        _view.GalleryPreviewErrorLabel.Text = "Loading preview…";
+        _view.GalleryPreviewErrorLabel.Text = Strings.Status_GalleryPreviewLoading;
         _galleryPreviewCancellation?.Cancel();
         _galleryPreviewCancellation?.Dispose();
         _galleryPreviewCancellation = new CancellationTokenSource();
@@ -294,11 +295,11 @@ internal sealed partial class GalleryController
         if (!token.IsCancellationRequested)
         {
             var reason = lastError?.Message ?? "No usable image URL";
-            _view.GalleryPreviewErrorLabel.Text = $"Preview unavailable: {reason}";
+            _view.GalleryPreviewErrorLabel.Text = string.Format(Strings.Status_GalleryPreviewUnavailable, reason);
             _view.GalleryPreviewDetailsLabel.Text =
                 $"{post.SourceId} · #{post.Id} · {post.DimensionsText} · {post.FileExtension.ToUpperInvariant()} · {post.FileSizeText}";
             RenderGalleryPostTags(post);
-            _view.GalleryStatusLabel.Text = $"Preview failed: {reason}";
+            _view.GalleryStatusLabel.Text = string.Format(Strings.Status_GalleryPreviewFailed, reason);
         }
     }
 
@@ -380,7 +381,7 @@ internal sealed partial class GalleryController
     {
         if (_gallerySearchInProgress)
         {
-            _view.GalleryStatusLabel.Text = "Wait until the gallery finishes loading before starting downloads";
+            _view.GalleryStatusLabel.Text = Strings.Status_GalleryWaitForSearch;
             return;
         }
         var selectedPreviews = _view.GalleryResultsList.SelectedItems?.OfType<GalleryPostPreview>().ToArray() ?? [];
@@ -388,7 +389,7 @@ internal sealed partial class GalleryController
             selectedPreviews = [current];
         if (selectedPreviews.Length == 0)
         {
-            _view.GalleryStatusLabel.Text = "Select one or more gallery posts";
+            _view.GalleryStatusLabel.Text = Strings.Status_GallerySelectPosts;
             return;
         }
         await _queuePresenter.Initialization;
