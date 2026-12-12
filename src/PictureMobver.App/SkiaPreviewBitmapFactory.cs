@@ -2,6 +2,7 @@ using Avalonia;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform;
 using PictureMobver.Core.Models;
+using PictureMobver.Application.Imaging;
 using SkiaSharp;
 using System.Runtime.InteropServices;
 
@@ -10,7 +11,7 @@ namespace PictureMobver.App;
 /// <summary>Copies a Skia BGRA preview buffer into an Avalonia-owned writable surface.</summary>
 internal static class SkiaPreviewBitmapFactory
 {
-    public const int MaximumImageDimension = 10_000;
+    public const int MaximumImageDimension = ImageDecodeLimits.MaximumImageDimension;
 
     public static unsafe WriteableBitmap Create(SKBitmap preview)
     {
