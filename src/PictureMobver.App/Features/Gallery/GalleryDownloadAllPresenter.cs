@@ -1,3 +1,4 @@
+using PictureMobver.App.Resources;
 using Avalonia.Threading;
 using PictureMobver.Application.Gallery;
 using PictureMobver.Application.Gallery.Download;
@@ -202,7 +203,7 @@ internal sealed class GalleryDownloadAllPresenter
         SearchCancellationRequested = true;
         _run?.Cancel();
         _cancellation?.Cancel();
-        _view.GalleryStatusLabel.Text = "Pausing Download all… current file will be retried or skipped on resume.";
+        _view.GalleryStatusLabel.Text = Strings.Status_DownloadAllPausing;
     }
 
     public void Stop()
@@ -213,16 +214,16 @@ internal sealed class GalleryDownloadAllPresenter
             SearchCancellationRequested = true;
             _run?.Cancel();
             _cancellation?.Cancel();
-            _view.GalleryStatusLabel.Text = "Stopping Download all…";
+            _view.GalleryStatusLabel.Text = Strings.Status_DownloadAllStopping;
             return;
         }
 
         _settings.Session = null;
         Save();
         UpdateButton();
-        _view.GalleryDownloadAllProgressLabel.Text = "Download all session stopped";
+        _view.GalleryDownloadAllProgressLabel.Text = Strings.Status_DownloadAllStopped;
         _view.GalleryDownloadAllProgressBar.Value = 0;
-        _view.GalleryStatusLabel.Text = "Download all session cleared";
+        _view.GalleryStatusLabel.Text = Strings.Status_DownloadAllCleared;
     }
 
     /// <summary>Cancels in-flight work during application shutdown.</summary>
@@ -286,12 +287,12 @@ internal sealed class GalleryDownloadAllPresenter
     {
         if (_isQueueRunning())
         {
-            _view.GalleryStatusLabel.Text = "Pause the persistent queue before starting Download all";
+            _view.GalleryStatusLabel.Text = Strings.Status_DownloadAllPauseQueueFirst;
             return;
         }
         if (_isSearchInProgress() && _settings.Session is { Active: true })
         {
-            _view.GalleryStatusLabel.Text = "The previous discovery request is still finishing after pause. Resume when the search settles.";
+            _view.GalleryStatusLabel.Text = Strings.Status_DownloadAllDiscoveryFinishing;
             return;
         }
 
@@ -300,13 +301,13 @@ internal sealed class GalleryDownloadAllPresenter
             provider.SourceId.Equals("pinterest", StringComparison.OrdinalIgnoreCase));
         if (pinterestSelected && selectedProviders.Count > 1)
         {
-            _view.GalleryStatusLabel.Text = "Select Pinterest by itself; Board IDs are provider-specific.";
+            _view.GalleryStatusLabel.Text = Strings.Status_DownloadAllPinterestAlone;
             return;
         }
         if (pinterestSelected && !_buildQuery().Split(' ', StringSplitOptions.RemoveEmptyEntries)
                 .Any(term => term.StartsWith("board_id:", StringComparison.OrdinalIgnoreCase)))
         {
-            _view.GalleryStatusLabel.Text = "Pinterest text search is not enabled yet. Enter board_id:<numeric-board-id> in the query.";
+            _view.GalleryStatusLabel.Text = Strings.Status_GalleryPinterestSearchDisabled;
             return;
         }
 
@@ -314,12 +315,12 @@ internal sealed class GalleryDownloadAllPresenter
             provider.SourceId.Equals("x", StringComparison.OrdinalIgnoreCase));
         if (xSelected && selectedProviders.Count > 1)
         {
-            _view.GalleryStatusLabel.Text = "Select X by itself; X profile URLs cannot be combined with booru tag searches.";
+            _view.GalleryStatusLabel.Text = Strings.Status_DownloadAllSelectXAlone;
             return;
         }
         if (xSelected && string.IsNullOrWhiteSpace(_view.GallerySearchBox.Text))
         {
-            _view.GalleryStatusLabel.Text = "For X, paste a profile URL or @handle into the Advanced query field.";
+            _view.GalleryStatusLabel.Text = Strings.Status_DownloadAllXProfileQuery;
             return;
         }
 
@@ -338,7 +339,7 @@ internal sealed class GalleryDownloadAllPresenter
 
         if (visiblePosts.Count == 0 && !_isSearchInProgress() && !restartDiscovery)
         {
-            _view.GalleryStatusLabel.Text = "Run a search first, then press Download all";
+            _view.GalleryStatusLabel.Text = Strings.Status_DownloadAllSearchFirst;
             return;
         }
 
@@ -363,7 +364,7 @@ internal sealed class GalleryDownloadAllPresenter
 
         _view.GalleryDownloadAllProgressBar.IsIndeterminate = false;
         _view.GalleryDownloadAllProgressBar.Value = 0;
-        _view.GalleryDownloadAllProgressLabel.Text = "Starting downloads while discovery continues…";
+        _view.GalleryDownloadAllProgressLabel.Text = Strings.Status_DownloadAllStarting;
         UpdateButton();
 
         var sourceIds = _allProviders().Select(provider => provider.SourceId)
@@ -462,7 +463,7 @@ internal sealed class GalleryDownloadAllPresenter
         }
         catch (Exception ex)
         {
-            _view.GalleryStatusLabel.Text = $"Download all failed: {ex.Message}";
+            _view.GalleryStatusLabel.Text = string.Format(Strings.Status_DownloadAllFailed, ex.Message);
             run.CompleteDiscovery(failed: true);
         }
         finally
@@ -472,7 +473,7 @@ internal sealed class GalleryDownloadAllPresenter
             catch (OperationCanceledException) { }
             catch (Exception exception)
             {
-                _view.GalleryStatusLabel.Text = $"Download All shutdown warning: {exception.Message}";
+                _view.GalleryStatusLabel.Text = string.Format(Strings.Status_DownloadAllShutdownWarning, exception.Message);
             }
 
             var totals = run.CurrentProgress;
@@ -505,36 +506,32 @@ internal sealed class GalleryDownloadAllPresenter
             Save();
             UpdateButton();
 
-            var summary = $"{downloadedTotal:N0} downloaded" +
-                (skippedTotal > 0 ? $" · {skippedTotal:N0} already on disk / skipped" : string.Empty) +
-                (reducedTotal > 0 ? $" · {reducedTotal:N0} sample only" : string.Empty) +
-                $" · {failedTotal:N0} failed";
+            var summary = string.Format(Strings.Status_DownloadAllSummary, downloadedTotal, skippedTotal > 0 ? string.Format(Strings.Status_DownloadAllSkippedCount, skippedTotal) : string.Empty, reducedTotal > 0 ? string.Format(Strings.Status_DownloadAllReducedCount, reducedTotal) : string.Empty, failedTotal);
             if (completed)
             {
                 _view.GalleryDownloadAllProgressLabel.Text =
-                    $"Finished · {summary} · {attemptedTotal:N0} discovered";
+                    string.Format(Strings.Status_DownloadAllProgressFinished, summary, attemptedTotal);
                 _view.GalleryDownloadAllProgressBar.Value = 100;
-                _view.GalleryStatusLabel.Text = $"Download all finished · {downloadedTotal:N0} downloaded" +
-                    (failedTotal > 0 ? $" · {failedTotal:N0} not downloaded (see download-all-failed.log)" : string.Empty);
+                _view.GalleryStatusLabel.Text = string.Format(Strings.Status_DownloadAllFinished, downloadedTotal) + (failedTotal > 0 ? string.Format(Strings.Status_DownloadAllNotDownloadedLog, failedTotal) : string.Empty);
             }
             else if (_progress.StopRequested)
             {
                 _view.GalleryDownloadAllProgressLabel.Text =
-                    $"Stopped · {downloadedTotal:N0} downloaded · session cleared";
+                    string.Format(Strings.Status_DownloadAllProgressStopped, downloadedTotal);
                 _view.GalleryDownloadAllProgressBar.Value = 0;
-                _view.GalleryStatusLabel.Text = "Download all stopped · saved files are kept";
+                _view.GalleryStatusLabel.Text = Strings.Status_DownloadAllStoppedKeepFiles;
             }
             else if (token.IsCancellationRequested || run.IsCancellationRequested)
             {
-                _view.GalleryDownloadAllProgressLabel.Text = $"Paused · {summary}";
+                _view.GalleryDownloadAllProgressLabel.Text = string.Format(Strings.Status_DownloadAllPausedSummary, summary);
                 _view.GalleryStatusLabel.Text =
-                    $"Download all paused · {downloadedTotal:N0} downloaded. Resume will rediscover from the beginning and skip completed files.";
+                    string.Format(Strings.Status_DownloadAllPaused, downloadedTotal);
             }
             else if (_progress.DiscoveryFailed || run.IsDiscoveryFailed)
             {
-                _view.GalleryDownloadAllProgressLabel.Text = $"Paused after discovery error · {summary}";
+                _view.GalleryDownloadAllProgressLabel.Text = string.Format(Strings.Status_DownloadAllPausedDiscoveryError, summary);
                 _view.GalleryStatusLabel.Text =
-                    "Gallery discovery failed during Download all. Progress is saved; resume will retry discovery from the beginning.";
+                    Strings.Status_DownloadAllDiscoveryFailed;
             }
         }
     }
@@ -600,7 +597,7 @@ internal sealed class GalleryDownloadAllPresenter
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
             _view.GalleryStatusLabel.Text =
-                $"Downloaded {post.SourceId} #{post.Id}, but provider tags could not be saved: {exception.Message}";
+                string.Format(Strings.Status_DownloadAllTagsSaveFailed, post.SourceId, post.Id, exception.Message);
         }
     }
 
@@ -609,17 +606,13 @@ internal sealed class GalleryDownloadAllPresenter
         _view.GalleryDownloadAllProgressBar.IsIndeterminate = false;
         _view.GalleryDownloadAllProgressBar.Value =
             progress.Total == 0 ? 0 : progress.Completed * 100d / progress.Total;
-        var text = $"Discovered {progress.Total:N0} · {progress.Completed:N0} completed · {progress.Downloaded:N0} new" +
-            (progress.Skipped > 0 ? $" · {progress.Skipped:N0} already on disk / skipped" : string.Empty) +
-            (progress.Reduced > 0 ? $" · {progress.Reduced:N0} sample only" : string.Empty) +
-            (progress.Failed > 0 ? $" · {progress.Failed:N0} failed" : string.Empty) +
-            $" · {progress.AllowedLanes}/{progress.LaneCount} lane(s)";
+        var text = string.Format(Strings.Status_DownloadAllProgressDetails, progress.Total, progress.Completed, progress.Downloaded, progress.Skipped > 0 ? string.Format(Strings.Status_DownloadAllSkippedCount, progress.Skipped) : string.Empty, progress.Reduced > 0 ? string.Format(Strings.Status_DownloadAllReducedCount, progress.Reduced) : string.Empty, progress.Failed > 0 ? string.Format(Strings.Status_DownloadAllFailedCount, progress.Failed) : string.Empty, progress.AllowedLanes, progress.LaneCount);
         _progress.UpdatePageProgress(
             progress.Page, 0, progress.Total, progress.Completed,
             progress.Skipped, progress.Reduced, progress.Failed);
         _view.GalleryDownloadAllProgressLabel.Text = text;
         _view.GalleryStatusLabel.Text = string.IsNullOrWhiteSpace(progress.Message)
-            ? "Download all · " + text
-            : $"Download all · {progress.Message} · {text}";
+            ? string.Format(Strings.Status_DownloadAllStatus, text)
+            : string.Format(Strings.Status_DownloadAllStatusWithMessage, progress.Message, text);
     }
 }
