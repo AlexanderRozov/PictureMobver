@@ -102,6 +102,72 @@ public sealed class CharacterProjectStoreTests
         }
     }
 
+
+    [Fact]
+    public async Task Save_updates_project_timestamp_and_round_trips_metadata()
+    {
+        var root = CreateTemporaryDirectory();
+        var bytes = CreatePng(40, 24);
+        try
+        {
+            var store = new CharacterProjectStore(root, new SkiaImageFilePreviewDecoder());
+            var created = await store.CreateAsync("Before", "source.png", bytes, 40, 24);
+
+            var saved = await store.SaveAsync(created with { Name = "After" });
+            var reopened = await store.OpenAsync(created.Id);
+
+            Assert.Equal("After", saved.Name);
+            Assert.True(saved.UpdatedAtUtc >= created.UpdatedAtUtc);
+            Assert.NotNull(reopened);
+            Assert.Equal("After", reopened.Name);
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task Open_rejects_source_file_with_changed_content()
+    {
+        var root = CreateTemporaryDirectory();
+        var bytes = CreatePng(40, 24);
+        try
+        {
+            var store = new CharacterProjectStore(root, new SkiaImageFilePreviewDecoder());
+            var project = await store.CreateAsync("Hash check", "source.png", bytes, 40, 24);
+            var sourcePath = Path.Combine(root, project.Id.ToString("N"), "source", "original.png");
+            await File.WriteAllBytesAsync(sourcePath, CreatePng(40, 24));
+
+            await Assert.ThrowsAsync<InvalidDataException>(() => store.OpenAsync(project.Id));
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task Open_rejects_unknown_manifest_schema_version()
+    {
+        var root = CreateTemporaryDirectory();
+        var bytes = CreatePng(40, 24);
+        try
+        {
+            var store = new CharacterProjectStore(root, new SkiaImageFilePreviewDecoder());
+            var project = await store.CreateAsync("Schema", "source.png", bytes, 40, 24);
+            var manifestPath = Path.Combine(root, project.Id.ToString("N"), "project.json");
+            var manifest = await File.ReadAllTextAsync(manifestPath);
+            await File.WriteAllTextAsync(manifestPath, manifest.Replace("\"schemaVersion\": 1", "\"schemaVersion\": 99"));
+
+            await Assert.ThrowsAsync<InvalidDataException>(() => store.OpenAsync(project.Id));
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
     private static string CreateTemporaryDirectory()
     {
         var path = Path.Combine(Path.GetTempPath(), $"picturemobver-character-{Guid.NewGuid():N}");
