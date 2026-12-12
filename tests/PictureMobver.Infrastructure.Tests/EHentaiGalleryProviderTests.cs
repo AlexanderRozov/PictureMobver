@@ -10,13 +10,13 @@ namespace PictureMobver.Infrastructure.Tests;
 public sealed class EHentaiGalleryProviderTests
 {
     [Fact]
-    public void Declares_its_non_resumable_single_image_and_archive_capabilities()
+    public void Declares_its_resumable_single_image_and_archive_capabilities()
     {
         using var client = new HttpClient(new EHentaiTestHttpMessageHandler(_ =>
             new HttpResponseMessage(HttpStatusCode.OK)));
         using var provider = new EHentaiGalleryProvider(client);
 
-        Assert.False(provider.Capabilities.SupportsResumableDownloads);
+        Assert.True(provider.Capabilities.SupportsResumableDownloads);
         Assert.True(provider.Capabilities.SupportsSingleImageDownload);
         Assert.True(provider.Capabilities.SupportsArchiveCompletion);
     }
@@ -726,4 +726,77 @@ public sealed class EHentaiGalleryProviderTests
             }
         }
     }
+    [Fact]
+    public void Archive_completion_rejects_non_image_payloads_with_image_extensions()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "PictureMobverTests", Guid.NewGuid().ToString("N"));
+        var destination = Path.Combine(root, "downloads");
+        var gallery = Path.Combine(destination, "e-hentai_9100");
+        Directory.CreateDirectory(gallery);
+        try
+        {
+            File.WriteAllText(Path.Combine(gallery, "0001.jpg"), "<html>access denied</html>");
+            File.WriteAllText(Path.Combine(destination, "e-hentai_9100.manifest.json"),
+                """{"completed":true,"expectedImages":1,"processedImages":1}""");
+
+            using var client = new HttpClient(new EHentaiTestHttpMessageHandler(_ =>
+                new HttpResponseMessage(HttpStatusCode.NotFound)));
+            using var provider = new EHentaiGalleryProvider(client);
+            var post = new GalleryPost("e-hentai", 9100, "https://e-hentai.org/g/9100/token/",
+                "https://e-hentai.org/g/9100/token/", [], null, null, null, null, ".html");
+
+            Assert.False(provider.IsArchiveDownloadComplete(post, destination));
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task Archive_download_redownloads_corrupt_existing_image_instead_of_skipping_it()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "PictureMobverTests", Guid.NewGuid().ToString("N"));
+        var galleryDirectory = Path.Combine(root, "e-hentai_9101");
+        Directory.CreateDirectory(galleryDirectory);
+        var corruptPath = Path.Combine(galleryDirectory, "0001.jpg");
+        await File.WriteAllTextAsync(corruptPath, "<html>temporary access page</html>");
+
+        using var client = new HttpClient(new EHentaiTestHttpMessageHandler(request =>
+        {
+            var uri = request.RequestUri!;
+            if (uri.Host == "e-hentai.org")
+            {
+                var html = uri.AbsolutePath.StartsWith("/s/", StringComparison.Ordinal)
+                    ? "<html><img id='img' src='https://cdn.example.test/image.jpg'></html>"
+                    : "<div>1 pages</div><a href='/s/token/9101-1'>1</a>";
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent(html, Encoding.UTF8, "text/html")
+                };
+            }
+
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new ByteArrayContent([0xFF, 0xD8, 0xFF, 0xD9])
+                { Headers = { ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("image/jpeg") } }
+            };
+        }));
+        using var provider = new EHentaiGalleryProvider(client);
+        var post = new GalleryPost("e-hentai", 9101, "https://e-hentai.org/g/9101/token/",
+            "https://e-hentai.org/g/9101/token/", [], null, null, null, null, ".html");
+
+        try
+        {
+            var resultDirectory = await provider.DownloadWithProgressAsync(post, root, null);
+            var bytes = await File.ReadAllBytesAsync(Path.Combine(resultDirectory, "0001.jpg"));
+
+            Assert.Equal(new byte[] { 0xFF, 0xD8, 0xFF, 0xD9 }, bytes);
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
 }
