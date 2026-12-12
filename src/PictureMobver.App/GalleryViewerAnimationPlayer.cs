@@ -1,6 +1,6 @@
 using Avalonia.Media.Imaging;
 using Avalonia.Threading;
-using PictureMobver.Infrastructure.Imaging;
+using PictureMobver.Application.Imaging;
 
 namespace PictureMobver.App;
 
@@ -11,6 +11,7 @@ namespace PictureMobver.App;
 internal sealed class GalleryViewerAnimationPlayer : IDisposable
 {
     private readonly GalleryViewerImagePresenter _imagePresenter;
+    private readonly IAnimatedImageDecoder _decoder;
     private DispatcherTimer? _timer;
     private CancellationTokenSource? _playbackCancellation;
     private byte[]? _encodedBytes;
@@ -32,9 +33,10 @@ internal sealed class GalleryViewerAnimationPlayer : IDisposable
     public int FrameCount => _frameDurations.Length;
     public bool CanPlay => _encodedBytes is not null && FrameCount > 1;
 
-    public GalleryViewerAnimationPlayer(GalleryViewerImagePresenter imagePresenter)
+    public GalleryViewerAnimationPlayer(GalleryViewerImagePresenter imagePresenter, IAnimatedImageDecoder decoder)
     {
         _imagePresenter = imagePresenter ?? throw new ArgumentNullException(nameof(imagePresenter));
+        _decoder = decoder ?? throw new ArgumentNullException(nameof(decoder));
     }
 
     public async Task<GalleryViewerAnimationLoadResult?> TryLoadAsync(
@@ -44,31 +46,38 @@ internal sealed class GalleryViewerAnimationPlayer : IDisposable
         ObjectDisposedException.ThrowIf(_disposed, this);
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
         Stop();
+        var generation = _playbackGeneration;
         cancellationToken.ThrowIfCancellationRequested();
 
         AnimatedImageMetadata? metadata;
         await using (var metadataStream = new FileStream(path, FileMode.Open, FileAccess.Read,
             FileShare.Read, 64 * 1024, FileOptions.Asynchronous | FileOptions.SequentialScan))
         {
-            metadata = await Task.Run(() => AnimatedImageDecoder.TryGetMetadata(metadataStream), cancellationToken);
+            metadata = await Task.Run(() => _decoder.TryGetMetadata(metadataStream), cancellationToken);
         }
 
+        EnsureGeneration(generation);
+        cancellationToken.ThrowIfCancellationRequested();
         if (metadata is null ||
             !(metadata.Format.Equals("Gif", StringComparison.OrdinalIgnoreCase) ||
               metadata.Format.Equals("Webp", StringComparison.OrdinalIgnoreCase)))
             return null;
 
         var encodedBytes = await File.ReadAllBytesAsync(path, cancellationToken);
+        EnsureGeneration(generation);
         cancellationToken.ThrowIfCancellationRequested();
         var playbackCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         Bitmap? firstFrame = null;
         try
         {
             var firstFramePng = await Task.Run(
-                () => AnimatedImageDecoder.DecodeFrameToPng(encodedBytes, encodedBytes.Length, 0),
+                () => _decoder.DecodeFrameToPng(encodedBytes, encodedBytes.Length, 0),
                 playbackCancellation.Token);
+            EnsureGeneration(generation);
+            playbackCancellation.Token.ThrowIfCancellationRequested();
             firstFrame = await _imagePresenter.DecodePngAsync(
                 firstFramePng, limitWidth: true, playbackCancellation.Token);
+            EnsureGeneration(generation);
             playbackCancellation.Token.ThrowIfCancellationRequested();
 
             _playbackCancellation = playbackCancellation;
@@ -132,7 +141,10 @@ internal sealed class GalleryViewerAnimationPlayer : IDisposable
         {
             _finished = false;
             _completedLoops = 0;
-            await DisplayFrameAsync(0);
+            var generation = _playbackGeneration;
+            await DisplayFrameAsync(0, generation);
+            if (generation != _playbackGeneration)
+                return;
         }
 
         Start();
@@ -155,6 +167,7 @@ internal sealed class GalleryViewerAnimationPlayer : IDisposable
         _encodedLength = 0;
         _frameDurations = [];
         _frameIndex = 0;
+        _frameLoading = false;
         _repeatCount = 0;
         _completedLoops = 0;
         _finished = false;
@@ -186,7 +199,7 @@ internal sealed class GalleryViewerAnimationPlayer : IDisposable
         var generation = _playbackGeneration;
         try
         {
-            await DisplayFrameAsync(nextFrame);
+            await DisplayFrameAsync(nextFrame, generation);
         }
         catch (OperationCanceledException)
         {
@@ -194,6 +207,9 @@ internal sealed class GalleryViewerAnimationPlayer : IDisposable
         }
         catch (Exception ex)
         {
+            if (generation != _playbackGeneration)
+                return;
+
             _timer?.Stop();
             StateChanged?.Invoke("Play animation", CanPlay);
             PlaybackFailed?.Invoke(ex);
@@ -205,7 +221,7 @@ internal sealed class GalleryViewerAnimationPlayer : IDisposable
         }
     }
 
-    private async Task DisplayFrameAsync(int frameIndex)
+    private async Task DisplayFrameAsync(int frameIndex, int generation)
     {
         var encodedBytes = _encodedBytes;
         var cancellation = _playbackCancellation;
@@ -214,13 +230,16 @@ internal sealed class GalleryViewerAnimationPlayer : IDisposable
 
         var token = cancellation.Token;
         var pngBytes = await Task.Run(
-            () => AnimatedImageDecoder.DecodeFrameToPng(encodedBytes, _encodedLength, frameIndex), token);
+            () => _decoder.DecodeFrameToPng(encodedBytes, _encodedLength, frameIndex), token);
+        EnsureGeneration(generation);
         token.ThrowIfCancellationRequested();
         if (!ReferenceEquals(encodedBytes, _encodedBytes))
             return;
 
         var frameBitmap = await _imagePresenter.DecodePngAsync(pngBytes, limitWidth: false, token);
-        if (token.IsCancellationRequested || !ReferenceEquals(encodedBytes, _encodedBytes))
+        if (generation != _playbackGeneration ||
+            token.IsCancellationRequested ||
+            !ReferenceEquals(encodedBytes, _encodedBytes))
         {
             frameBitmap.Dispose();
             token.ThrowIfCancellationRequested();
@@ -233,8 +252,16 @@ internal sealed class GalleryViewerAnimationPlayer : IDisposable
             frameBitmap.Dispose();
         else
             frameReady.Invoke(frameBitmap);
-        if (_timer is not null)
+
+        if (generation == _playbackGeneration && _timer is not null &&
+            frameIndex < _frameDurations.Length)
             _timer.Interval = TimeSpan.FromMilliseconds(_frameDurations[frameIndex]);
+    }
+
+    private void EnsureGeneration(int generation)
+    {
+        if (generation != _playbackGeneration)
+            throw new OperationCanceledException("Animation playback was replaced or stopped.");
     }
 
     public void Dispose()

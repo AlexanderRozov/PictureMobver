@@ -8,8 +8,6 @@ using PictureMobver.App.Configuration;
 using PictureMobver.App.Features.Gallery;
 using PictureMobver.App.Features.LocalLibrary;
 using PictureMobver.App.Features.Shell;
-using PictureMobver.Infrastructure.Gallery;
-using PictureMobver.Infrastructure.Sources.XProvider;
 
 namespace PictureMobver.App;
 
@@ -20,7 +18,6 @@ namespace PictureMobver.App;
 public sealed partial class MainWindow : Window
 {
     private readonly DesktopComposition _composition;
-    private readonly XWebViewGalleryProvider _xProvider;
     private readonly GalleryController _galleryController;
     private readonly LocalLibraryController _localLibraryController;
     private readonly ShellController _shellController;
@@ -30,8 +27,8 @@ public sealed partial class MainWindow : Window
     {
         InitializeComponent();
 
-        _xProvider = new XWebViewGalleryProvider();
-        _composition = DesktopComposition.Create(_xProvider);
+        _composition = DesktopComposition.Create();
+        ImageCompressorView.SetCompressor(_composition.ImageCompressor);
 
         var galleryView = new GalleryView(
             MainTabs,
@@ -211,7 +208,7 @@ public sealed partial class MainWindow : Window
         var galleryBrowserSessionStore = new JsonGalleryBrowserSessionStore();
         _galleryController = _composition.CreateGalleryController(
             galleryView, this, PickFolderAsync, galleryBrowserSessionStore);
-        _shellController = new ShellController(shellView, _localLibraryController.HandleKeyDown);
+        _shellController = new ShellController(shellView, _localLibraryController.HandleKeyDown, _composition.ThemeSettingsStore);
 
         _localLibraryController.Attach();
         _galleryController.Attach();
@@ -259,7 +256,6 @@ public sealed partial class MainWindow : Window
         _localLibraryController.Dispose();
         _shellController.Dispose();
         _composition.Dispose();
-        _xProvider.Dispose();
         base.OnClosed(e);
     }
 }

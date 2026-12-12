@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using PictureMobver.Application.Imaging;
 using SkiaSharp;
 
 namespace PictureMobver.Infrastructure.Imaging;
@@ -16,7 +17,7 @@ public sealed record ImageConversionResult(byte[] Bytes, string Sha256);
 /// Converts a still image into another encoded format without modifying its source.
 /// The decoded working bitmap budget is independent from the smaller preview budget.
 /// </summary>
-public sealed class SkiaImageConverter
+public sealed class SkiaImageConverter : IImageConverter
 {
     public const long MaximumDecodedWorkingBytes = 128L * 1024 * 1024;
     public const int MaximumImageDimension = 32_768;

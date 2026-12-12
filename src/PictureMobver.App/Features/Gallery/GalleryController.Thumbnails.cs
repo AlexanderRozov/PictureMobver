@@ -6,7 +6,6 @@ using Avalonia.Threading;
 using Avalonia.VisualTree;
 using PictureMobver.Application.Gallery;
 using PictureMobver.Core.Models;
-using PictureMobver.Infrastructure.Imaging;
 
 namespace PictureMobver.App.Features.Gallery;
 
@@ -18,12 +17,7 @@ internal sealed partial class GalleryController
 
     private void RestartGalleryThumbnailPipeline()
     {
-        _galleryThumbnailsCancellation?.Cancel();
-        _galleryThumbnailsCancellation?.Dispose();
-        _galleryThumbnailsCancellation = new CancellationTokenSource();
-        _galleryThumbnailGeneration++;
-        _galleryThumbnailBatchLoading = false;
-        _galleryThumbnailRestoreLoading = false;
+        _thumbnailPipeline.Restart();
         _galleryThumbnailBitmapCache.Clear();
         foreach (var item in _galleryPosts)
         {
@@ -91,12 +85,11 @@ internal sealed partial class GalleryController
 
     private void SuppressGalleryThumbnailsForLargeResult(long estimatedTotal)
     {
-        if (_galleryThumbnailsSuppressedForLargeResult)
+        if (_thumbnailPipeline.IsSuppressed)
             return;
 
-        _galleryThumbnailsSuppressedForLargeResult = true;
         _galleryThumbnailNextIndex = _galleryThumbnailItems.Count;
-        _galleryThumbnailsCancellation?.Cancel();
+        _thumbnailPipeline.Suppress();
         _galleryThumbnailBitmapCache.Clear();
         _view.GalleryStatusLabel.Text =
             $"Large result set (~{estimatedTotal:N0}+) · thumbnail downloads disabled to reduce disk/network I/O";
@@ -105,7 +98,7 @@ internal sealed partial class GalleryController
 
     private async Task RestoreVisibleGalleryThumbnailWindowAsync()
     {
-        if (_galleryThumbnailsSuppressedForLargeResult ||
+        if (_thumbnailPipeline.IsSuppressed ||
             _galleryThumbnailRestoreLoading || _galleryThumbnailBatchLoading ||
             _galleryResultsScrollViewer is null || _galleryThumbnailItems.Count == 0)
             return;
@@ -122,30 +115,33 @@ internal sealed partial class GalleryController
         if (missing.Length == 0)
             return;
 
-        _galleryThumbnailRestoreLoading = true;
+        if (!_thumbnailPipeline.TryBeginRestore(out var generation, out var token))
+            return;
+
+        UpdateGalleryLoadingPauseButton();
         try
         {
-            await LoadGalleryThumbnailsAsync(
-                missing, _galleryThumbnailsCancellation?.Token ?? CancellationToken.None);
+            await LoadGalleryThumbnailsAsync(missing, token);
         }
         finally
         {
-            _galleryThumbnailRestoreLoading = false;
+            _thumbnailPipeline.EndRestore(generation);
+            UpdateGalleryLoadingPauseButton();
         }
     }
 
     private async Task LoadNextGalleryThumbnailBatchAsync()
     {
-        if (_galleryThumbnailsSuppressedForLargeResult ||
+        if (_thumbnailPipeline.IsSuppressed ||
             _view.GalleryBackgroundThumbnailsCheckBox.IsChecked != true ||
             _galleryThumbnailBatchLoading || _galleryThumbnailRestoreLoading ||
             _galleryThumbnailNextIndex >= _galleryThumbnailItems.Count)
             return;
 
-        var generation = _galleryThumbnailGeneration;
+        if (!_thumbnailPipeline.TryBeginBatch(out var generation, out var token))
+            return;
+
         var items = _galleryThumbnailItems;
-        var token = _galleryThumbnailsCancellation?.Token ?? CancellationToken.None;
-        _galleryThumbnailBatchLoading = true;
         UpdateGalleryLoadingPauseButton();
         try
         {
@@ -193,8 +189,7 @@ internal sealed partial class GalleryController
         }
         finally
         {
-            if (generation == _galleryThumbnailGeneration)
-                _galleryThumbnailBatchLoading = false;
+            _thumbnailPipeline.EndBatch(generation);
             UpdateGalleryLoadingPauseButton();
         }
 
@@ -222,7 +217,7 @@ internal sealed partial class GalleryController
         IReadOnlyList<GalleryPostPreview> posts,
         CancellationToken token)
     {
-        if (_galleryThumbnailsSuppressedForLargeResult || posts.Count == 0)
+        if (_thumbnailPipeline.IsSuppressed || posts.Count == 0)
             return;
 
         var pending = posts.Where(item => item.Thumbnail is null).ToArray();
@@ -240,7 +235,7 @@ internal sealed partial class GalleryController
             async (post, cancellationToken) =>
             {
                 var item = previewByKey[(post.SourceId, post.Id)];
-                await _galleryLoadingPauseGate.WaitAsync(cancellationToken);
+                await _searchSession.WaitWhilePausedAsync(cancellationToken);
                 return await TryLoadThumbnailAsync(item, cancellationToken);
             },
             async (post, bitmap, cancellationToken) =>
@@ -305,7 +300,7 @@ internal sealed partial class GalleryController
         _view.GallerySearchProgressBar.IsIndeterminate = false;
         _view.GallerySearchProgressBar.Value =
             total == 0 ? 100 : Math.Clamp(settled * 100d / total, 0d, 100d);
-        if (!_downloadAllRunning && !_galleryLoadingPauseGate.IsPaused)
+        if (!_downloadAllRunning && !_searchSession.IsPaused)
             _view.GalleryStatusLabel.Text = string.Format(Strings.Status_GalleryLoadingThumbnails, settled, total);
     }
 
@@ -324,7 +319,7 @@ internal sealed partial class GalleryController
                     return await Task.Run(() =>
                     {
                         using var localStream = File.OpenRead(localPath);
-                        using var tile = SkiaGalleryThumbnailRenderer.DecodeGalleryTileBitmap(localStream, tileSize: 256);
+                        var tile = _services.ThumbnailRenderer.DecodeGalleryTile(localStream, tileSize: 256);
                         return SkiaPreviewBitmapFactory.Create(tile);
                     }, token);
                 }
@@ -357,7 +352,7 @@ internal sealed partial class GalleryController
 
     private static Bitmap DecodeAndCreateThumbnailBitmap(Stream stream)
     {
-        using var tile = SkiaGalleryThumbnailRenderer.DecodeGalleryTileBitmap(stream, tileSize: 256);
+        var tile = _services.ThumbnailRenderer.DecodeGalleryTile(stream, tileSize: 256);
         return SkiaPreviewBitmapFactory.Create(tile);
     }
 }

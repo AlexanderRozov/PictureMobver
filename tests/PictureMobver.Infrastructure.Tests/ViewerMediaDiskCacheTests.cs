@@ -1,4 +1,5 @@
 using PictureMobver.Infrastructure.Caching;
+using PictureMobver.Application.Gallery;
 
 namespace PictureMobver.Infrastructure.Tests;
 

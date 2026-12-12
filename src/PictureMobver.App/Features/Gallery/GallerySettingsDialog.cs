@@ -57,7 +57,7 @@ internal sealed class GallerySettingsDialog
         };
 
         var content = new StackPanel { Margin = new Avalonia.Thickness(18), Spacing = 10 };
-        var themeSettingsStore = new AppThemeSettingsStore();
+        var themeSettingsStore = _services.ThemeSettingsStore;
         var currentTheme = themeSettingsStore.Load();
         content.Children.Add(new TextBlock { Text = "APPLICATION APPEARANCE", FontSize = 15, FontWeight = Avalonia.Media.FontWeight.Bold });
         content.Children.Add(new TextBlock

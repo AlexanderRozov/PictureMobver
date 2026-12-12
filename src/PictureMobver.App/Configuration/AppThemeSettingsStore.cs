@@ -1,5 +1,5 @@
 
-using PictureMobver.Infrastructure.Serialization;
+using PictureMobver.Application.Persistence;
 using System.Text.Json;
 
 namespace PictureMobver.App.Configuration;
@@ -7,12 +7,14 @@ namespace PictureMobver.App.Configuration;
 /// <summary>Persists presentation preferences independently from provider credentials.</summary>
 public sealed class AppThemeSettingsStore
 {
-    private static readonly string SettingsPath = Path.Combine(
+    internal static readonly string SettingsPath = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
         "PictureMobver",
         "app-theme-settings.json");
-    private readonly JsonFileStore<AppThemeSettings> _store =
-        new(SettingsPath, AppJsonContext.Default.AppThemeSettings);
+    private readonly IJsonFileStore<AppThemeSettings> _store;
+
+    public AppThemeSettingsStore(IJsonFileStore<AppThemeSettings> store) =>
+        _store = store ?? throw new ArgumentNullException(nameof(store));
 
     public AppThemeSettings Load()
     {

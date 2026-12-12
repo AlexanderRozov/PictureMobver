@@ -8,14 +8,11 @@ using Avalonia.Threading;
 using PictureMobver.App.Configuration;
 using PictureMobver.App.ViewModels;
 using PictureMobver.Application.Gallery;
+using PictureMobver.Application.Caching;
 using PictureMobver.Application.Gallery.Download;
 using PictureMobver.Application.Sources;
 using PictureMobver.Core.Abstractions;
 using PictureMobver.Core.Models;
-using PictureMobver.Infrastructure.Caching;
-using PictureMobver.Infrastructure.Sources.XProvider;
-using PictureMobver.Infrastructure.Sources.Pinterest;
-using PictureMobver.Infrastructure.Sources.SiteWebView;
 using System.Collections.ObjectModel;
 
 namespace PictureMobver.App.Features.Gallery;
@@ -36,10 +33,6 @@ internal sealed partial class GalleryController : IDisposable
     private readonly Func<string, Task<string?>> _pickFolder;
     private readonly GalleryControllerServices _services;
     private readonly GalleryProviderSettingsStore _providerSettingsStore;
-    private readonly XWebViewGalleryProvider _xProvider;
-    private readonly PinterestWebViewGalleryProvider _pinterestWebViewProvider;
-    private readonly SiteWebViewGalleryProvider _zerochanWebViewProvider;
-    private readonly SiteWebViewGalleryProvider _rule34WebViewProvider;
     private readonly GallerySearchService _searchService;
     private readonly GalleryLocalTagService _galleryTags;
 
@@ -58,13 +51,14 @@ internal sealed partial class GalleryController : IDisposable
     // Complete search result set. The observable collection contains only items matching
     // the current live include/exclude filters, so changing filters can reveal older posts.
     private readonly List<GalleryPostPreview> _galleryDiscoveredPosts = [];
-    private readonly AsyncPauseGate _galleryLoadingPauseGate;
+    private readonly GallerySearchSessionCoordinator _searchSession;
+    private readonly GallerySearchProgressTracker _searchProgress;
     // Byte-bounded LRU: only disposable thumbnail/preview bytes live here; user originals never do.
-    private readonly WeightedLruCache<string, byte[]> _galleryThumbnailCache =
-        new(64L * 1024 * 1024);
+    private readonly IWeightedCache<string, byte[]> _galleryThumbnailCache;
     private readonly GalleryThumbnailBitmapLru _galleryThumbnailBitmapCache =
         new(128L * 1024 * 1024);
     private readonly GalleryThumbnailScheduler _thumbnailScheduler = new();
+    private readonly GalleryThumbnailPipelineState _thumbnailPipeline;
     private readonly GalleryBrowserNavigationState _browserNavigation;
 
     private List<GalleryPostPreview> _galleryThumbnailItems = [];
@@ -87,18 +81,17 @@ internal sealed partial class GalleryController : IDisposable
         get => _thumbnailScheduler.NextIndex;
         set => _thumbnailScheduler.SetCursor(value);
     }
-    private int _galleryThumbnailGeneration;
-    private bool _galleryThumbnailBatchLoading;
-    private bool _galleryThumbnailRestoreLoading;
-    private bool _galleryThumbnailsSuppressedForLargeResult;
-    private bool _gallerySearchInProgress;
+    private int _galleryThumbnailGeneration => _thumbnailPipeline.Generation;
+    private bool _galleryThumbnailBatchLoading => _thumbnailPipeline.IsBatchLoading;
+    private bool _galleryThumbnailRestoreLoading => _thumbnailPipeline.IsRestoreLoading;
+    private bool _galleryThumbnailsSuppressedForLargeResult => _thumbnailPipeline.IsSuppressed;
+    private bool _gallerySearchInProgress => _searchSession.IsRunning;
     private bool _isSyncingGallerySelection;
     private bool _isRestoringGallerySession;
     private int? _galleryRestoreThumbnailCursor;
     private double _galleryRestoreScrollOffset;
     private Bitmap? _galleryPreviewBitmap;
     private CancellationTokenSource? _galleryPreviewCancellation;
-    private CancellationTokenSource? _galleryThumbnailsCancellation;
     private CancellationTokenSource? _galleryTagSuggestionCancellation;
     private CancellationTokenSource? _galleryNegativeTagSuggestionCancellation;
 
@@ -106,22 +99,17 @@ internal sealed partial class GalleryController : IDisposable
         GalleryView view,
         Window owner,
         Func<string, Task<string?>> pickFolder,
-        GalleryControllerServices services,
-        XWebViewGalleryProvider xProvider,
-        PinterestWebViewGalleryProvider pinterestWebViewProvider,
-        SiteWebViewGalleryProvider zerochanWebViewProvider,
-        SiteWebViewGalleryProvider rule34WebViewProvider)
+        GalleryControllerServices services)
     {
         _view = view ?? throw new ArgumentNullException(nameof(view));
         _owner = owner ?? throw new ArgumentNullException(nameof(owner));
         _pickFolder = pickFolder ?? throw new ArgumentNullException(nameof(pickFolder));
         _services = services ?? throw new ArgumentNullException(nameof(services));
+        _searchSession = _services.SearchSession;
+        _searchProgress = _services.SearchProgress;
+        _thumbnailPipeline = _services.ThumbnailPipeline;
+        _galleryThumbnailCache = _services.ThumbnailByteCache;
         _browserNavigation = _services.BrowserNavigation;
-        _galleryLoadingPauseGate = _services.LoadingPauseGate;
-        _xProvider = xProvider ?? throw new ArgumentNullException(nameof(xProvider));
-        _pinterestWebViewProvider = pinterestWebViewProvider ?? throw new ArgumentNullException(nameof(pinterestWebViewProvider));
-        _zerochanWebViewProvider = zerochanWebViewProvider ?? throw new ArgumentNullException(nameof(zerochanWebViewProvider));
-        _rule34WebViewProvider = rule34WebViewProvider ?? throw new ArgumentNullException(nameof(rule34WebViewProvider));
 
         _providerSettingsStore = services.ProviderSettingsStore;
         _galleryProviders = services.Providers;
@@ -346,7 +334,7 @@ internal sealed partial class GalleryController : IDisposable
         // Pause is a runtime control, not a durable session state. The browser session
         // is restored automatically below, so restoring a persisted paused gate here
         // would block its very first provider request until the user manually resumes.
-        _galleryLoadingPauseGate.Resume();
+        _searchSession.Resume();
         _galleryBrowserState.IsPaused = false;
 
         UpdateGalleryLoadingPauseButton();
@@ -415,11 +403,11 @@ internal sealed partial class GalleryController : IDisposable
         }
 
         // Stop the viewer before disposing the provider instances it may still be cancelling/awaiting.
+        _searchSession.Cancel();
         _sequentialGalleryViewer?.Close();
         _galleryPreviewCancellation?.Cancel();
         _galleryPreviewCancellation?.Dispose();
-        _galleryThumbnailsCancellation?.Cancel();
-        _galleryThumbnailsCancellation?.Dispose();
+        _thumbnailPipeline.Dispose();
         _galleryThumbnailBitmapCache.Clear();
         foreach (var item in _galleryDiscoveredPosts)
         {

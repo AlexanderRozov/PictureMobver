@@ -1,4 +1,5 @@
 using SkiaSharp;
+using PictureMobver.Application.Imaging;
 
 namespace PictureMobver.Infrastructure.Imaging;
 

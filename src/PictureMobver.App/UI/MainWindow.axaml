@@ -549,7 +549,7 @@
       </Grid>
     </TabItem>
     <TabItem Header="{x:Static r:Strings.Main_Compressor}">
-      <compression:CompressorView />
+      <compression:CompressorView x:Name="ImageCompressorView" />
     </TabItem>
   </TabControl>
   </LayoutTransformControl>

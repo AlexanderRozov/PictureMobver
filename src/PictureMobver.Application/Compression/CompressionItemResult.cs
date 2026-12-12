@@ -1,4 +1,4 @@
-namespace PictureMobver.Infrastructure.Compression;
+namespace PictureMobver.Application.Compression;
 
 public sealed record CompressionItemResult(
     string SourcePath,
@@ -9,7 +9,5 @@ public sealed record CompressionItemResult(
     string? Message = null)
 {
     public long SavedBytes => Status == CompressionStatus.Compressed ? Math.Max(0, OriginalSizeBytes - CompressedSizeBytes) : 0;
-    public double SavedPercent => OriginalSizeBytes <= 0
-        ? 0
-        : SavedBytes * 100d / OriginalSizeBytes;
+    public double SavedPercent => OriginalSizeBytes <= 0 ? 0 : SavedBytes * 100d / OriginalSizeBytes;
 }

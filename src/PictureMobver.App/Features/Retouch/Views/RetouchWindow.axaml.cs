@@ -1,13 +1,13 @@
 using PictureMobver.App.Resources;
 using Avalonia.Controls;
 using PictureMobver.Core.Retouch.Models;
-using PictureMobver.Infrastructure.Retouch;
+using PictureMobver.Core.Retouch.Abstractions;
 
 namespace PictureMobver.App.Features.Retouch.Views;
 
 public sealed partial class RetouchWindow : Window
 {
-    private readonly OpenCvInpaintingEngine _engine = new();
+    private IInpaintingEngine? _engine;
     private string? _sourcePath;
     private string? _previewPath;
 
@@ -18,9 +18,10 @@ public sealed partial class RetouchWindow : Window
         ConfigureControls();
     }
 
-    public RetouchWindow(string imagePath)
+    public RetouchWindow(string imagePath, IInpaintingEngine engine)
         : this()
     {
+        _engine = engine ?? throw new ArgumentNullException(nameof(engine));
         LoadImage(imagePath);
     }
 
@@ -136,7 +137,8 @@ public sealed partial class RetouchWindow : Window
                 method);
 
             var progress = new Progress<string>(message => ProcessingStatusLabel.Text = message);
-            var result = await _engine.ProcessAsync(request, progress);
+            var engine = _engine ?? throw new InvalidOperationException("The retouch engine has not been configured.");
+            var result = await engine.ProcessAsync(request, progress);
 
             _previewPath = result.OutputPath;
             ImageCanvas.SetPreviewImage(_previewPath);

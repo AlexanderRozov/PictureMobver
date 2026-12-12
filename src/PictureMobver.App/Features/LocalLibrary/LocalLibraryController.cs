@@ -9,6 +9,7 @@ using Avalonia.Threading;
 using PictureMobver.App.Composition;
 using PictureMobver.App.Features.Retouch.Views;
 using PictureMobver.Application.Catalog;
+using PictureMobver.Application.LocalLibrary;
 using PictureMobver.Application.Tags;
 using PictureMobver.Core;
 using PictureMobver.Core.Abstractions;
@@ -16,6 +17,7 @@ using PictureMobver.Core.Duplicates;
 using PictureMobver.Core.Models;
 using PictureMobver.Core.Media;
 using PictureMobver.Core.Tags;
+using PictureMobver.Core.Retouch.Abstractions;
 using System.Collections.ObjectModel;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
@@ -40,6 +42,7 @@ internal sealed class LocalLibraryController : IDisposable
     private readonly LocalLibrarySortingService _sorting;
     private readonly LocalLibraryDuplicateController _duplicates;
     private readonly LocalLibraryTagController _tags;
+    private readonly IInpaintingEngine _retouchEngine;
     private readonly LocalLibraryState _state = new();
     private readonly List<Button> _destinationButtons = [];
 
@@ -93,9 +96,11 @@ internal sealed class LocalLibraryController : IDisposable
         ITagRepository tagRepository,
         AssignTagsUseCase assignTags,
         RemoveTagsUseCase removeTags,
-        GetOrCreateTagUseCase getOrCreateTag)
+        GetOrCreateTagUseCase getOrCreateTag,
+        IInpaintingEngine retouchEngine)
     {
         _view = view ?? throw new ArgumentNullException(nameof(view));
+        _retouchEngine = retouchEngine ?? throw new ArgumentNullException(nameof(retouchEngine));
         _owner = owner ?? throw new ArgumentNullException(nameof(owner));
         _pickFolder = pickFolder ?? throw new ArgumentNullException(nameof(pickFolder));
         _loader = new LocalLibraryLoader(catalog ?? throw new ArgumentNullException(nameof(catalog)));
@@ -845,7 +850,7 @@ internal sealed class LocalLibraryController : IDisposable
         try
         {
             var imagePath = selectedImage.FullPath;
-            new RetouchWindow(imagePath).Show(_owner);
+            new RetouchWindow(imagePath, _retouchEngine).Show(_owner);
             _view.StatusLabel.Text = string.Format(Strings.Status_LocalRetouchOpened, Path.GetFileName(imagePath));
         }
         catch (Exception ex)

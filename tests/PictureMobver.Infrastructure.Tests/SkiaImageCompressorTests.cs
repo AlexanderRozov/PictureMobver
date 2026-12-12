@@ -1,4 +1,5 @@
 using PictureMobver.Infrastructure.Compression;
+using PictureMobver.Application.Compression;
 using SkiaSharp;
 
 namespace PictureMobver.Infrastructure.Tests;

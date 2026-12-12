@@ -1,4 +1,4 @@
-using PictureMobver.App.Features.LocalLibrary;
+using PictureMobver.Application.LocalLibrary;
 using PictureMobver.Core;
 using Xunit;
 

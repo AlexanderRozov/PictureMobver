@@ -1,4 +1,3 @@
-using PictureMobver.Infrastructure.Sources.SiteWebView;
 
 namespace PictureMobver.App.Features.Gallery;
 
@@ -15,20 +14,13 @@ internal sealed partial class GalleryController
                 _view.XBrowserDestinationButton, _view.XBrowserStatusLabel, _view.XBrowserStartButton,
                 _view.XBrowserStopButton, _view.XBrowserDestinationLabel, _view.XCaptureStatsLabel,
                 _view.XScrollSpeedSlider, _view.XScrollSpeedLabel, _view.XBrowserWebView),
-            new WebCaptureProviderBridge(
-                _xProvider,
-                json => _xProvider.PublishCapturedPosts(
-                    json, _view.XIncludeQuotedCheckBox.IsChecked == true),
-                _xProvider.DrainPendingDownloadPosts,
-                () => new WebCaptureCounts(
-                    _xProvider.CapturedPostCount,
-                    _xProvider.CapturedImageCount,
-                    _xProvider.PostsWithImagesCount)),
+            _services.XCaptureProvider,
             _galleryQueueViewModel,
             () => _galleryDestination,
             ChooseGalleryDestinationAsync,
             UpdateWebCaptureDestinationLabels,
-            () => _queuePresenter.Initialization));
+            () => _queuePresenter.Initialization,
+            () => _view.XIncludeQuotedCheckBox.IsChecked == true));
 
         _webCaptureBrowsers.Add(new WebCaptureBrowserController(
             WebCaptureProfiles.Pinterest,
@@ -39,13 +31,7 @@ internal sealed partial class GalleryController
                 _view.PinterestBrowserStopButton, _view.PinterestBrowserDestinationLabel,
                 _view.PinterestCaptureStatsLabel, _view.PinterestScrollSpeedSlider,
                 _view.PinterestScrollSpeedLabel, _view.PinterestBrowserWebView),
-            new WebCaptureProviderBridge(
-                _pinterestWebViewProvider,
-                _pinterestWebViewProvider.PublishCapturedPins,
-                _pinterestWebViewProvider.DrainPendingDownloadPosts,
-                () => new WebCaptureCounts(
-                    _pinterestWebViewProvider.CapturedPinCount,
-                    _pinterestWebViewProvider.CapturedImageCount)),
+            _services.PinterestCaptureProvider,
             _galleryQueueViewModel,
             () => _galleryDestination,
             ChooseGalleryDestinationAsync,
@@ -54,7 +40,7 @@ internal sealed partial class GalleryController
 
         _webCaptureBrowsers.Add(CreateSiteWebCaptureBrowser(
             WebCaptureProfiles.Zerochan,
-            _zerochanWebViewProvider,
+            _services.ZerochanCaptureProvider,
             new WebCaptureBrowserControls(
                 _view.ZerochanBrowserAddressBox, _view.ZerochanBrowserOpenButton,
                 _view.ZerochanBrowserCaptureButton, _view.ZerochanBrowserDestinationButton,
@@ -65,7 +51,7 @@ internal sealed partial class GalleryController
 
         _webCaptureBrowsers.Add(CreateSiteWebCaptureBrowser(
             WebCaptureProfiles.Rule34,
-            _rule34WebViewProvider,
+            _services.Rule34CaptureProvider,
             new WebCaptureBrowserControls(
                 _view.Rule34BrowserAddressBox, _view.Rule34BrowserOpenButton,
                 _view.Rule34BrowserCaptureButton, _view.Rule34BrowserDestinationButton,
@@ -77,18 +63,12 @@ internal sealed partial class GalleryController
 
     private WebCaptureBrowserController CreateSiteWebCaptureBrowser(
         WebCaptureBrowserProfile profile,
-        SiteWebViewGalleryProvider provider,
+        WebCaptureProviderBridge provider,
         WebCaptureBrowserControls controls) =>
         new(
             profile,
             controls,
-            new WebCaptureProviderBridge(
-                provider,
-                provider.PublishCapturedItems,
-                provider.DrainPendingDownloadPosts,
-                () => new WebCaptureCounts(
-                    provider.CapturedItemCount,
-                    provider.CapturedImageCount)),
+            provider,
             _galleryQueueViewModel,
             () => _galleryDestination,
             ChooseGalleryDestinationAsync,

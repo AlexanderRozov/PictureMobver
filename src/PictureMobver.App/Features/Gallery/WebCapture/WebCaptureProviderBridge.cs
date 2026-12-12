@@ -9,6 +9,6 @@ namespace PictureMobver.App.Features.Gallery;
 /// </summary>
 internal sealed record WebCaptureProviderBridge(
     IGallerySourceProvider Provider,
-    Func<string, int> Publish,
+    Func<string, bool, int> Publish,
     Func<IReadOnlyList<GalleryPost>> DrainPending,
     Func<WebCaptureCounts> ReadCounts);

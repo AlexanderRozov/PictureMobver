@@ -3,7 +3,7 @@ using PictureMobver.Application.Catalog;
 using PictureMobver.Core;
 using PictureMobver.Core.Models;
 
-namespace PictureMobver.App.Features.LocalLibrary;
+namespace PictureMobver.Application.LocalLibrary;
 
 /// <summary>
 /// Streams local image records from the catalog in bounded batches.

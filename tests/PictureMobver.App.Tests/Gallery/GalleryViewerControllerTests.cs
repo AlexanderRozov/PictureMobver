@@ -143,6 +143,18 @@ public sealed class GalleryViewerControllerTests
         Assert.Equal("Loaded", state.Status);
     }
 
+    [Fact]
+    public async Task Cancellation_from_loader_is_not_reported_as_a_media_failure()
+    {
+        var (controller, state) = CreateController(0, (_, _, _) =>
+            Task.FromException<GalleryViewerLoadResult>(new OperationCanceledException()));
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => controller.LoadCurrentAsync());
+
+        Assert.False(state.IsLoading);
+        Assert.Equal("Loading cancelled.", state.Status);
+    }
+
     private static (GalleryViewerController Controller, GalleryViewerState State) CreateController(
         int selectedIndex,
         Func<GalleryPost, int, CancellationToken, Task<GalleryViewerLoadResult>> load)

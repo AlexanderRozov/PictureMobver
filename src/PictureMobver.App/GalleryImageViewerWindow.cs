@@ -6,13 +6,12 @@ using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform.Storage;
 using PictureMobver.Application.Gallery;
+using PictureMobver.Application.Imaging;
 using PictureMobver.App.Features.Gallery;
 using PictureMobver.Application.Sources;
 using PictureMobver.Core.Abstractions;
 using PictureMobver.Core.Models;
-using PictureMobver.Infrastructure.Caching;
 using Microsoft.Extensions.Logging;
-using PictureMobver.Infrastructure.Imaging;
 
 namespace PictureMobver.App;
 
@@ -47,7 +46,7 @@ public sealed class GalleryImageViewerWindow : Window
     private readonly GallerySequentialMediaProcessor _sequentialMediaProcessor = new();
     private readonly GalleryViewerImagePresenter _imagePresenter = new();
     private readonly GalleryViewerAnimationPlayer _animationPlayer;
-    private readonly SkiaImageConverter _imageConverter;
+    private readonly IImageConverter _imageConverter;
     private readonly ILogger<GalleryImageViewerWindow> _logger;
     private string? _lastSavedPath;
     private bool _preserveOriginalOnly;
@@ -69,21 +68,23 @@ public sealed class GalleryImageViewerWindow : Window
         bool sequentialMode = false,
         string sequentialFormat = "Original",
         IMediaFileStore? mediaFileStore = null,
-        ViewerMediaDiskCache? viewerMediaCache = null,
+        IViewerMediaCache? viewerMediaCache = null,
         ILogger<GalleryImageViewerWindow>? logger = null,
         IGalleryDownloadOutcomeRecorder? outcomeRecorder = null,
-        SkiaImageConverter? imageConverter = null)
+        IImageConverter? imageConverter = null,
+        IAnimatedImageDecoder? animationDecoder = null)
     {
         _providers = providers;
         _mediaFileStore = mediaFileStore ?? throw new ArgumentNullException(nameof(mediaFileStore));
         var mediaCache = viewerMediaCache ?? throw new ArgumentNullException(nameof(viewerMediaCache));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         _mediaSession = new GalleryViewerMediaSession(_providers, _mediaFileStore, mediaCache, _logger);
-        _animationPlayer = new GalleryViewerAnimationPlayer(_imagePresenter);
+        _animationPlayer = new GalleryViewerAnimationPlayer(_imagePresenter,
+            animationDecoder ?? throw new ArgumentNullException(nameof(animationDecoder)));
         _animationPlayer.FrameReady += OnAnimationFrameReady;
         _animationPlayer.StateChanged += OnAnimationStateChanged;
         _animationPlayer.PlaybackFailed += ex => SetStatus($"Animation playback stopped: {ex.Message}");
-        _imageConverter = imageConverter ?? new SkiaImageConverter();
+        _imageConverter = imageConverter ?? throw new ArgumentNullException(nameof(imageConverter));
         _posts = posts;
         _viewerState = new GalleryViewerState();
         _viewerController = new GalleryViewerController(posts, selectedIndex, _viewerState, LoadMediaForControllerAsync, PrefetchNextMedia);
@@ -356,7 +357,16 @@ public sealed class GalleryImageViewerWindow : Window
                 stagedMedia.Path, stagedMedia.ByteLength, stagedMedia.Sha256, extension.TrimStart('.'), isSample);
             _loadedMediaIsCached = original.IsCached;
             var preview = await DecodePreviewAsync(stagedMedia.Path, extension, token);
-            token.ThrowIfCancellationRequested();
+            try
+            {
+                token.ThrowIfCancellationRequested();
+            }
+            catch
+            {
+                preview.Bitmap.Dispose();
+                throw;
+            }
+
             _preserveOriginalOnly = preview.IsSupportedAnimation ||
                 extension.Equals(".gif", StringComparison.OrdinalIgnoreCase);
             PublishLoadedPreview(post, postIndex, mediaIndex, stagedMedia, original,
@@ -365,14 +375,12 @@ public sealed class GalleryImageViewerWindow : Window
         }
         catch (OperationCanceledException) when (externalCancellationToken.IsCancellationRequested)
         {
-            if (stagedMedia is not null && _loadedMedia is null && !stagedMediaIsCached)
-                await _mediaFileStore.DeleteStagedAsync(stagedMedia.Path);
+            await DiscardCancelledMediaAsync(stagedMedia, stagedMediaIsCached);
             throw;
         }
         catch (OperationCanceledException)
         {
-            if (stagedMedia is not null && _loadedMedia is null && !stagedMediaIsCached)
-                await _mediaFileStore.DeleteStagedAsync(stagedMedia.Path);
+            await DiscardCancelledMediaAsync(stagedMedia, stagedMediaIsCached);
             return GalleryViewerLoadResult.Failed;
         }
         catch (Exception ex)
@@ -402,6 +410,44 @@ public sealed class GalleryImageViewerWindow : Window
 
             SetStatus($"Original was acquired but could not be displayed: {ex.Message}");
             return GalleryViewerLoadResult.Failed;
+        }
+    }
+
+    private async Task DiscardCancelledMediaAsync(StagedMediaFile? stagedMedia, bool isCached)
+    {
+        if (stagedMedia is null)
+            return;
+
+        if (_loadedMedia is { } loaded &&
+            string.Equals(loaded.StagedFilePath, stagedMedia.Path, StringComparison.OrdinalIgnoreCase))
+        {
+            _loadedMedia = null;
+            _loadedMediaIsCached = false;
+            _preserveOriginalOnly = false;
+            _image.Source = null;
+            _saveToFolderButton.IsEnabled = false;
+            _saveAsButton.IsEnabled = false;
+            _saveFormatSelector.IsEnabled = false;
+            _bitmap?.Dispose();
+            _bitmap = null;
+        }
+
+        StopAnimation();
+
+        // Cached files are owned by GalleryViewerMediaSession; only uncached staged files
+        // belong to this load operation and may be deleted here.
+        if (!isCached)
+        {
+            try
+            {
+                await _mediaFileStore.DeleteStagedAsync(stagedMedia.Path);
+            }
+            catch (Exception exception)
+            {
+                _logger.LogWarning(exception,
+                    "Could not delete cancelled viewer media staging file {StagedFilePath}.",
+                    stagedMedia.Path);
+            }
         }
     }
 

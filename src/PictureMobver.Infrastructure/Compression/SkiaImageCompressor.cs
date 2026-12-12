@@ -1,4 +1,5 @@
 using PictureMobver.Infrastructure.Imaging;
+using PictureMobver.Application.Compression;
 using SkiaSharp;
 
 namespace PictureMobver.Infrastructure.Compression;
@@ -6,7 +7,7 @@ namespace PictureMobver.Infrastructure.Compression;
 /// <summary>
 /// Creates compressed copies of supported still images. Source files are never modified.
 /// </summary>
-public sealed class SkiaImageCompressor
+public sealed class SkiaImageCompressor : IImageCompressor
 {
     private const long MaximumDecodedImageBytes = 128L * 1024 * 1024;
     private const int MaximumImageDimension = 32_768;

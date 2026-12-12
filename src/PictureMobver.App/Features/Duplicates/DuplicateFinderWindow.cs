@@ -32,7 +32,7 @@ public sealed class DuplicateFinderWindow : Window
     private readonly TextBlock _status;
     private CancellationTokenSource? _scanCancellation;
 
-    public DuplicateFinderWindow(IDuplicateIndexRepository repository, IDuplicateScanner scanner)
+    public DuplicateFinderWindow(SqliteDuplicateIndexRepository repository, IDuplicateScanner scanner)
     {
         _repository = repository ?? throw new ArgumentNullException(nameof(repository));
         _scanner = scanner ?? throw new ArgumentNullException(nameof(scanner));

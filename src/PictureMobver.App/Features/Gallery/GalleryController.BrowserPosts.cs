@@ -12,8 +12,6 @@ using PictureMobver.Application.Gallery;
 using PictureMobver.Application.Gallery.Download;
 using PictureMobver.Core.Abstractions;
 using PictureMobver.Core.Models;
-using PictureMobver.Infrastructure.Caching;
-using PictureMobver.Infrastructure.Imaging;
 
 namespace PictureMobver.App.Features.Gallery;
 
@@ -200,7 +198,7 @@ internal sealed partial class GalleryController
                     var localBitmap = await Task.Run(() =>
                     {
                         using var localStream = File.OpenRead(localPreviewPath);
-                        return SkiaPreviewBitmapFactory.Create(SkiaGalleryThumbnailRenderer.DecodePreview(localStream, 1400, 1400));
+                        return SkiaPreviewBitmapFactory.Create(_services.ThumbnailRenderer.DecodePreview(localStream, 1400, 1400));
                     }, token);
                     if (token.IsCancellationRequested)
                     {
@@ -247,29 +245,20 @@ internal sealed partial class GalleryController
                 }
                 else
                 {
-                    await using var requestPermit =
-                        await _galleryQueueViewModel.AcquireProviderRequestAsync(post.SourceId, token);
-                    var provider = _galleryProviders.GetRequired(post.SourceId);
-                    await using var input = string.Equals(url, post.FileUrl, StringComparison.OrdinalIgnoreCase)
-                        ? await provider.OpenViewerReadAsync(post, 0, token)
-                        : await provider.OpenReadAsync(mediaUri, token);
-                    bytes = await ReadGalleryImageBytesAsync(input, 32 * 1024 * 1024, token);
-                    if (LooksLikeHtmlResponse(bytes))
-                        throw new InvalidDataException(
-                            "The server returned HTML instead of an image (possible hotlink protection or access challenge).");
+                    bytes = await _services.ThumbnailAcquisition
+                        .LoadViewerPreviewBytesAsync(post, url, token);
                     if (bytes.Length <= 512 * 1024)
                         _galleryThumbnailCache.Set(url, bytes, bytes.Length);
                 }
 
                 using var memory = new MemoryStream(bytes, writable: false);
                 var bitmap = await Task.Run(() =>
-                    SkiaPreviewBitmapFactory.Create(SkiaGalleryThumbnailRenderer.DecodePreview(memory, 1600, 1600)), token);
+                    SkiaPreviewBitmapFactory.Create(_services.ThumbnailRenderer.DecodePreview(memory, 1600, 1600)), token);
                 if (token.IsCancellationRequested)
                 {
                     bitmap.Dispose();
                     return;
                 }
-                _galleryQueueViewModel.ReportProviderRequestSuccess(post.SourceId);
                 _galleryPreviewBitmap = bitmap;
                 _view.GalleryPreviewImage.Source = bitmap;
                 _view.GalleryPreviewErrorLabel.Text = string.Empty;
@@ -283,11 +272,6 @@ internal sealed partial class GalleryController
             }
             catch (Exception ex)
             {
-                if (ex is HttpRequestException httpError && IsTransientGalleryHttpFailure(httpError))
-                    _galleryQueueViewModel.ReportProviderRequestFailure(post.SourceId,
-                        httpError.StatusCode == System.Net.HttpStatusCode.TooManyRequests);
-                else if (ex is IOException or InvalidDataException)
-                    _galleryQueueViewModel.ReportProviderRequestFailure(post.SourceId);
                 lastError = new InvalidDataException($"{post.SourceId} #{post.Id}: {ex.Message}", ex);
             }
         }
@@ -338,43 +322,6 @@ internal sealed partial class GalleryController
             };
             _view.GalleryPreviewTagsPanel.Children.Add(chip);
         }
-    }
-
-    private static bool IsTransientGalleryHttpFailure(HttpRequestException exception)
-    {
-        if (exception.StatusCode is null)
-            return true;
-        var statusCode = (int)exception.StatusCode.Value;
-        return statusCode is 408 or 429 || statusCode >= 500;
-    }
-
-    private static async Task<byte[]> ReadGalleryImageBytesAsync(
-        Stream input, int maximumBytes, CancellationToken cancellationToken)
-    {
-        using var memory = new MemoryStream();
-        var buffer = new byte[64 * 1024];
-        int read;
-        while ((read = await input.ReadAsync(buffer, cancellationToken)) > 0)
-        {
-            if (memory.Length + read > maximumBytes)
-                throw new InvalidDataException($"Image response exceeds {maximumBytes / 1024 / 1024} MB.");
-            await memory.WriteAsync(buffer.AsMemory(0, read), cancellationToken);
-        }
-
-        if (memory.Length == 0)
-            throw new InvalidDataException("The image server returned an empty response.");
-        return memory.ToArray();
-    }
-
-    private static bool LooksLikeHtmlResponse(byte[] bytes)
-    {
-        var prefix = System.Text.Encoding.UTF8.GetString(bytes, 0, Math.Min(bytes.Length, 512))
-            .TrimStart('\uFEFF', ' ', '\t', '\r', '\n');
-        return prefix.StartsWith("<!doctype", StringComparison.OrdinalIgnoreCase) ||
-               prefix.StartsWith("<html", StringComparison.OrdinalIgnoreCase) ||
-               prefix.StartsWith("<", StringComparison.OrdinalIgnoreCase) ||
-               prefix.StartsWith("{", StringComparison.OrdinalIgnoreCase) ||
-               prefix.StartsWith("[", StringComparison.OrdinalIgnoreCase);
     }
 
     private async Task EnqueueSelectedGalleryPostAsync()

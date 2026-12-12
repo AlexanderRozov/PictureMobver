@@ -1,300 +1,246 @@
-# Architecture
+# PictureMobver architecture
 
-## Dependency direction
+This document is the single current reference for solution boundaries, desktop feature UI, workflow ownership, downloads and performance. Provider-specific behavior remains in the provider documents; repository contribution and code-writing rules remain in `CONTRIBUTING.md` and `docs/CODEX_HANDOFF_CSHARP.md`.
 
+## 1. Solution structure and dependency direction
+
+```text
+Avalonia App (Views, Feature Controllers, Feature State, composition root)
+                         |
+                    Application
+                         |
+                       Core
+                         ^
+                  Infrastructure
 ```
-Presentation (Avalonia views)
-        |
-Application (use cases, coordinators, retry policy)
-        |
-Core (identity, domain models, ports)
-        ^
-Infrastructure (filesystem, codecs, caches, HTTP providers, SQLite)
-```
 
-- **Core** owns stable domain models and contracts. It must not reference Avalonia, SkiaSharp, HttpClient, SQLite or platform APIs.
-- **Application** owns use cases and orchestration. It selects providers through Core contracts, coordinates cancellation and reports outcomes. It must not depend on concrete Infrastructure classes.
-- **Infrastructure** implements provider adapters, file stores, image codecs, persistent caches and SQLite repositories.
-- **App** contains Avalonia views and the composition root. Views call Application use cases; only the composition root wires Infrastructure implementations.
+| Project | Owns | Must not own |
+|---|---|---|
+| `PictureMobver.Core` | Domain models, stable identities, provider-neutral contracts and ports | Avalonia, SkiaSharp, HTTP, SQLite, platform APIs |
+| `PictureMobver.Application` | Use cases, workflow coordinators/state machines, cancellation, scheduling, retry decisions, progress contracts | UI controls, Avalonia dispatch, concrete Infrastructure types |
+| `PictureMobver.Infrastructure` | HTTP/provider adapters, filesystem, image codecs, caches, SQLite and implementations of ports | Product workflow policy or UI state |
+| `PictureMobver.App` | Avalonia views, feature controllers/state projections and the desktop composition root | HTTP policy, retry policy, durable workflow state or business orchestration in views/controllers |
 
-The current solution has not fully reached this boundary: `GalleryDownloadQueue` is constructed and orchestrated from `MainWindow`, and Download all maintains a separate session. Sequential traversal, pause/stop state and outcome journaling now live in the App-level `GalleryViewerSequentialSession`; `GalleryImageViewerWindow` supplies the UI-bound load/save callback and owns presentation. Treat the remaining queue and Download all boundaries as migration debt and move one use case at a time. Do not perform a broad MVVM rewrite as part of a reliability fix.
+Dependencies point inward. Infrastructure implements ports defined by Core or Application. App may reference Infrastructure to construct implementations in the composition root; feature views and controllers must consume application-facing contracts rather than concrete adapters.
 
-## Download pipeline boundaries
+The composition root is explicit and reflection-free. It creates shared services once, passes feature-scoped dependencies to controllers and defines disposal ownership. Do not introduce service-locator reach-through from feature controllers.
 
-A download is a durable operation, not a viewer action. Its stages are independent:
+## 2. Desktop feature UI
 
-1. Resolve an immutable media plan (ordered URL/referer candidates and original/reduced classification).
-2. Fetch bytes as a stream to a unique temporary file while computing SHA-256.
-3. Validate status, content type, image signature, byte length and candidate identity.
+PictureMobver uses one presentation pattern: **Feature View + Feature Controller + Feature State**. This is a presenter/controller architecture, not a mixture of controller-driven code-behind and command-driven MVVM.
+
+### View (Avalonia)
+
+- Declares controls, layout, styles and visual templates.
+- Forwards user intent through the feature view contract/events.
+- Does not perform HTTP, filesystem/database persistence, retry, scheduling or business decisions.
+- Does not keep a second copy of feature state in event handlers.
+
+### Feature Controller (App)
+
+- Subscribes to view events and maps user input to typed Application requests.
+- Calls Application use cases/coordinators.
+- Dispatches accepted immutable state/progress snapshots to the UI thread.
+- Projects state into Avalonia controls and observable UI collections.
+- Owns view-lifetime resources only: subscriptions, dialogs, focus, selection/scroll/bitmap presentation, UI dispatch and cancellation of view-only work.
+- Disposes subscriptions and view-scoped resources.
+
+A controller may be split into files for cohesive capabilities, but partial files must not become independent owners of the same lifecycle. Prefer a composed feature-specific adapter when a capability has its own state, lifecycle and testable contract. Feature controllers and views consume Application/Core ports; concrete Infrastructure implementations are created and wired only by `DesktopComposition`.
+
+### Feature State
+
+Feature State is the single source of truth for values displayed by the feature: selected item, visible counters, status text, progress snapshot and enabled/visible state.
+
+- It has no HTTP, filesystem, SQLite or provider dependencies.
+- It does not execute workflows or own retry/scheduling.
+- It is updated by controller commands and Application state/progress events.
+- It is a projection, not a second mutable copy of Application workflow state.
+
+Do not add ViewModel types that mix UI state with callbacks into controllers. Existing ViewModel-shaped types are migration targets only where command execution and workflow ownership still need separation; do not rename/move types without migrating their call sites safely.
+
+### Application and Infrastructure
+
+Application owns product use cases, workflow state machines, cancellation semantics, retries, concurrency, pagination, checkpoints, persistence contracts and immutable progress snapshots. It exposes operations as methods and progress/state as immutable events or snapshots. It never receives callbacks that manipulate controls.
+
+Infrastructure implements ports for HTTP, providers, SQLite, filesystem, image codecs, image conversion, animation decoding, compression, retouching and caches. It does not own product workflow policy. App-level configuration persistence also goes through `IJsonFileStore<T>`; `JsonFileStore<T>` is registered/constructed at the composition boundary.
+
+### State ownership test
+
+For every mutable field, there must be exactly one authoritative owner:
+
+- What the user currently sees or selected: Feature State / App.
+- Progress or lifecycle of an operation that must survive view refresh or resume: Application coordinator/session.
+- Disposable Avalonia object or view-lifetime token: Feature Controller / App.
+- Durable bytes/rows or external-system detail: Infrastructure.
+
+A controller may keep a transient projection for rendering, but it must not mirror mutable workflow state. View disposal must not silently corrupt or cancel a resumable Application session.
+
+### Progress and cancellation
+
+- Application emits immutable progress snapshots with operation/session identity.
+- Controllers ignore stale snapshots from superseded operations and dispatch accepted snapshots to the UI thread.
+- User cancellation is sent to the Application operation/session.
+- View-only cancellation (preview decode, thumbnail bitmap creation, selection debounce) remains in App.
+- HTTP progress is measured/reported by the Application workflow through provider-neutral contracts. App formats and renders it; it does not own transfer counters or retry decisions.
+- Workflow persistence goes through Application ports implemented by Infrastructure. Controllers never save workflow/session state directly.
+
+## 3. Current workflow ownership
+
+The system deliberately has multiple workflow coordinators over shared application services. Do not force unrelated workflows into one universal coordinator.
+
+### Gallery search and browser
+
+Application owns provider-neutral search criteria/policy, provider registry, navigation state, browser-session mapping, thumbnail scheduling/acquisition/coordinator, local tag use cases and the workflows already extracted into Application.
+
+Relevant Application components include:
+
+- `GallerySourceProviderRegistry` and search services.
+- `GalleryBrowserNavigationState` and `GalleryBrowserSessionCoordinator`.
+- `GallerySearchSessionCoordinator` owns the active search run, linked cancellation, single-run guard and shared pause gate.
+- `GallerySearchProgressTracker` aggregates concurrent provider callbacks into thread-safe, UI-neutral per-source snapshots.
+- `GalleryThumbnailScheduler`, `GalleryThumbnailPipelineState`, `GalleryThumbnailAcquisitionService` and `GalleryThumbnailCoordinator`. `GalleryThumbnailAcquisitionService` owns bounded network reads for both small thumbnails and viewer previews, provider request-gate permits and adaptive-gate feedback; App retains byte caching, decoding and bitmap ownership. The pipeline state owns the current thumbnail generation, cancellation token, exclusive batch/visible-restore phase and large-result suppression; App owns only viewport geometry, item projection and bitmap lifetime.
+- `GalleryLocalTagService`.
+
+App supplies viewport geometry and provider-neutral loading/presentation adapters; it owns Avalonia collection updates, bitmap caches and UI rendering. Thumbnail decoding, animation decoding, image conversion, viewer-original caching and byte-budgeted cache implementations are exposed through Application ports and supplied by Infrastructure at composition time.
+
+`GalleryController` is now the UI adapter for search lifecycle and progress: it validates UI inputs, builds provider-neutral options/callbacks, delegates execution to `GallerySearchSessionCoordinator`, and renders snapshots from `GallerySearchProgressTracker`. Search cancellation, active-run ownership, pause/resume coordination and per-source progress aggregation live in Application. Localized text, Avalonia controls, and discovered-post presentation remain in App. Provider-registry resolution and UI dispatch remain at the App boundary; Application must not receive Avalonia callbacks. WebView capture providers are wrapped in feature-scoped `WebCaptureProviderBridge` adapters created by `DesktopComposition`.
+
+### Gallery downloads
+
+There are three distinct workflows with different user semantics:
+
+1. **Persistent queue** — durable scheduling, ordering, restart recovery and queue-specific operations.
+2. **Download All** — search/discovery-driven bounded workers, page/result limits and resumable discovery session.
+3. **Sequential viewer** — viewer-selected traversal, media-index progression and pause/stop behavior.
+
+Application owns each workflow's state transitions, scheduling, cancellation and progress contracts. Shared Application services handle item-level download/retry behavior where already integrated. Infrastructure owns HTTP transport, provider-specific URL resolution, file writes, hashing, SQLite and durable stores. App owns dialogs, controls, bitmap lifetime and rendering.
+
+These workflows should converge on shared item-transfer and outcome services, not be collapsed into one workflow engine. Preserve the application-wide concurrency cap and provider-specific request gates. A sample/reduced result is not an original success.
+
+### Sequential viewer
+
+Application owns sequential traversal/session state, media acquisition/retry/fallback policy and sequential media processing. The viewer owns Avalonia bitmap presentation, zoom, playback controls and save-format UI. Original-media cache, image conversion and animated-frame decoding are consumed through `IViewerMediaCache`, `IImageConverter` and `IAnimatedImageDecoder`; Infrastructure supplies the disk/Skia adapters.
+
+A valid download must not be invalidated by a preview decode failure. Keep acquisition, durable save and display as separate stages.
+
+### Local Library
+
+Local Library now uses Application services for streamed catalog loading, tag-metadata hydration and filtering, search parsing, sorting/undo, duplicate highlighting and tag-name normalization. `LocalLibraryController` coordinates view events and selection; dedicated tag and duplicate presenters own their UI lifecycles. Duplicate persistence/scanning is passed through `IDuplicateIndexRepository` and `IDuplicateScanner` contracts. Shell keyboard routing uses a callback rather than a concrete Local Library controller reference.
+
+Keep Infrastructure construction in `DesktopComposition`. Further extraction from `LocalLibraryController` should target cohesive UI workflows with their own lifecycle, not split methods into generic managers or duplicate the Application services already extracted.
+
+Do not change tag persistence semantics, positive/negative tag selection, duplicate review behavior or existing Local Library user workflows as part of boundary cleanup.
+
+## 4. Download and media pipeline
+
+A download is a durable operation, not a viewer action. Keep these stages independent:
+
+1. Resolve an immutable media plan containing ordered URL/referer candidates and original/reduced classification.
+2. Fetch bytes as a stream to a unique temporary file while computing SHA-256 and byte length.
+3. Validate HTTP status, content type, image signature, expected length and candidate identity.
 4. Atomically finalize the output without replacing an existing valid file.
 5. Decode a bounded preview from the saved file. Display failure must not invalidate the saved original.
 
-An immutable `LoadedMedia` (source ID, post ID, media index, candidate, path, byte length, SHA-256, extension and verification time) crosses stage boundaries. Do not use mutable window fields as the identity of an in-flight download.
+Carry immutable media identity across asynchronous boundaries: source ID, post ID, media index, selected candidate, path, byte length, SHA-256, extension and verification time. Never recover an in-flight item's identity from mutable viewer fields after an await.
 
-## Shared policies
+### Shared failure policy
 
-- One `DownloadFailureClassifier` defines transient, rate-limited, missing, rejected and local-I/O failures.
-- Retry-After is carried from the HTTP adapter to Application policy.
-- Disk-full, permission and path errors never reduce network concurrency.
-- All workflows persist per-item outcomes in SQLite; queue, Download all and Sequential must not maintain separate definitions of completion.
-- Reduced/sample output is distinct from original completion and can be explicitly upgraded.
-- Duplicate detection never silently deletes a just-downloaded file or a whole gallery directory.
+The shared failure classifier distinguishes:
 
-## Code organization
+| Category | Examples | Policy |
+|---|---|---|
+| Transient | Connection reset, timeout, truncated body, HTTP 408/5xx | Bounded retry with backoff |
+| RateLimited | HTTP 429 or provider throttle with Retry-After | Delay the affected provider/workflow as specified |
+| Missing | HTTP 404/410 | Do not retry the same candidate; try another candidate when available |
+| Rejected | 401/403, challenge page, invalid signature, unsupported media | No blind retry; report actionable failure |
+| LocalIo | Disk full, permission denied, invalid destination path | Do not reduce network concurrency; report local failure |
+
+Retry policy consumes normalized failure data and Retry-After metadata. It must not retry every exception indiscriminately.
+
+### Durable outcomes and integrity
+
+- Persist per-item outcomes in SQLite through an Application port.
+- Keep queue operational state separate from the shared per-item outcome journal.
+- Record output path, SHA-256, byte length and verification time for successful/reduced outputs.
+- Failed outcomes retain actionable error details and must not claim a verified file.
+- A reduced/sample output is distinct from an original and can be explicitly upgraded.
+- Duplicate detection must not silently delete downloaded files or gallery directories. Cleanup is a separate user-confirmed quarantine/trash operation.
+
+### HTTP and provider tests
+
+Provider and transfer behavior must be testable offline with injected handlers or a local loopback server. Cover large/slow streamed bodies, interrupted streams, 404/410, challenge HTML/JSON, 429 and both Retry-After forms, 5xx/provider-specific failures, ignored Range, invalid Content-Range/changed ETag, cancellation and destination write failures. Live provider tests remain opt-in and are not substitutes for deterministic tests.
+
+E-Hentai is an HTML gallery adapter, not a Booru provider. Keep its HTML parsing and quota/509 recovery isolated; do not spread E-Hentai semantics into shared Booru abstractions.
+
+## 5. Performance and large collections
+
+Large local libraries and gallery result sets are first-class workloads.
+
+- Stream directory enumeration; do not wait for a complete scan before first results.
+- Batch collection and metadata changes.
+- Virtualize large list/grid controls; create visual elements only for visible and nearby items.
+- Keep result enumeration independent from thumbnail visibility and thumbnail download completion.
+- Bound every queue, worker pool, cache and in-flight request; document the bound at its owning service.
+- Decode previews close to viewport pixel size and keep full-resolution originals out of thumbnail caches.
+- Use byte-budgeted LRU caches, deduplicate in-flight work and cancel stale requests.
+- Keep file I/O, HTTP and image decoding off the UI thread.
+- Prefetch only visible/nearby or adjacent items; make background thumbnail work pausable/cancellable.
+- Batch database operations and avoid repeated full-queue serialization or excessive small disk writes.
+- Expose long-running work state and durable failures so it can be resumed or diagnosed.
+
+Current documented implementation limits and the repeatable 10k/50k/100k performance protocol are maintained in [Large Collection Performance](Large-Collection-Performance.md). Update that guide when implementation limits change.
+
+## 6. Provider extension point
+
+Implement provider adapters in Infrastructure and register them in the desktop composition root. Application selects providers through stable IDs and Core contracts.
+
+- Provider-specific authentication, HTTP headers, pagination, parsing and URL resolution stay in Infrastructure.
+- Provider-neutral search, capability decisions, retry policy and workflow orchestration stay in Application.
+- Provider DTOs remain inside Infrastructure and map to provider-neutral Core/Application models.
+- Validate absolute HTTPS media URLs and expected hosts before opening streams.
+- Never leak credentials into URLs, logs, exceptions, telemetry or search history.
+- Describe provider capabilities explicitly; do not infer them through concrete provider type checks in UI code.
+- Keep parser behavior fixture-tested and HTTP behavior deterministic/offline.
+
+Provider-specific setup and API notes belong in the relevant provider document, not duplicated here.
+
+## 7. Code organization and architectural constraints
+
+The following source-organization rules are intentional and remain in force:
 
 - Keep one top-level type per source file. Each `class`, `record`, `struct`, `interface` and `enum` must have its own file named after that type.
 - Do not declare nested types. A helper class, record, enum or struct belongs in its own file, even when it is used by only one containing type.
 - Keep partial declarations in separate files only when partial types are required by source generation or a framework convention; each file must still contain only that one logical type.
 - Do not introduce new multi-type files or nested types. Split existing files incrementally when touching the relevant code; avoid unrelated bulk file moves.
 - Generated source is exempt because its layout is controlled by the generator.
-
-## Performance rules
-
-1. Enumerate sources as streams; do not block first paint on a complete recursive scan.
-2. Batch collection changes and virtualize large list/grid controls.
-3. Decode previews at viewport pixel size; never decode a 100 MP original for a 1600 px viewer.
-4. Limit concurrent decodes and cancel stale selection work.
-5. Use a byte-budgeted LRU cache, not an unbounded dictionary.
-6. Prefetch only adjacent items.
-7. Keep file I/O and decoding off the UI thread.
-8. Never hold decoded full-size images for every catalog item.
-9. Use stable source and asset IDs so remote providers can resume cursor pagination.
-10. Treat sorting as a source capability: local files can move/copy; remote providers may download/export.
-
-## External source extension point
-
-Implement `IImageSourceProvider` in Infrastructure and register it in the composition root:
-- `ProviderId`: stable provider key.
-- `EnumerateAsync`: streaming/paged enumeration with cancellation.
-- `OpenReadAsync`: opens image bytes or a cached local representation.
-
-A gallery adapter owns website-specific API/authentication, request headers, pagination and URL resolution. It must not own the shared queue, retry policy, duplicate cleanup or durable completion state. Provider-specific HTTP details belong in Infrastructure; provider selection and operation orchestration belong in Application.
-
-## Current performance implementation
-
-- The local source is enumerated asynchronously and the UI receives batches of 128 records.
-- The first image can be displayed before the entire folder scan completes.
-- Previews are capped at 2560x1600, decode concurrency is limited to two and a 128 MiB LRU cache stores preview buffers.
-- The selected image's immediate neighbors are prefetched.
-- The current window still contains some orchestration. A full MVVM split and bounded thumbnail-grid pipeline remain follow-up work.
-
-## Gallery Browser
-
-Remote gallery sources use `IGallerySourceProvider`:
-- `SearchAsync`: provider-specific tag query and page request.
-- `SuggestTagsAsync`: provider-specific tag autocomplete endpoint.
-- `OpenReadAsync`: provider-authenticated media stream.
-- `DownloadAsync`: legacy provider-specific download path, to be migrated behind the shared transfer use case.
-
-`GallerySourceProviderRegistry` selects providers by stable source ID. The persistent `GalleryDownloadQueue` is currently SQLite-backed, but its UI orchestration is not yet isolated in Application.
-
-## Provider and multi-presentation architecture roadmap
-
-This section extends the existing boundaries into a concrete plan for adding providers and reusing the same application logic from desktop, web and command-line hosts. It is a migration plan, not a claim that these targets already exist.
-
-### Current code facts and constraints
-
-- The current gallery contract is `IGallerySourceProvider` in Core. It exposes source identity, search, tag suggestions, media streams, viewer media and a legacy `DownloadAsync` entry point.
-- `GallerySearchRequest` currently contains only a free-form tag string, page and page size. Provider-specific filters must not be smuggled into undocumented tag syntax as the contract evolves.
-- `GalleryPost` is the provider-neutral result model. Keep provider-specific JSON DTOs inside Infrastructure and map them into this model.
-- `GallerySourceProviderRegistry` is in Application, while the Avalonia `MainWindow` currently constructs concrete providers and the registry itself. This is composition-root leakage and must be removed incrementally.
-- The current provider contract has no explicit capabilities or structured source metadata. Do not infer support by checking concrete provider types or source IDs in UI code.
-- Existing Booru providers share Booru-specific parsing and request conventions. Wallhaven is a JSON REST API and must be a separate adapter; it must not inherit a Booru parser/base class.
-- Do not introduce a broad MVVM rewrite while fixing download reliability. Move one use case and one responsibility at a time.
-
-### Target solution boundaries
-
-The intended dependency direction is:
-
-```
-Desktop UI (Avalonia) ─┐
-Web UI (future) ───────┼──> Application use cases ───> Core contracts/models
-CLI / API host (future)┘              |
-                              Infrastructure adapters
-                       (providers, HTTP, files, SQLite, codecs)
-```
-
-Responsibilities:
-
-- **Core**: provider-neutral entities, value objects, request/result models, capability metadata and interfaces. No Avalonia, ASP.NET Core, SkiaSharp, HttpClient or SQLite references.
-- **Application**: search, gallery browsing, queue management, download/resume, history, duplicate review and settings use cases. Owns orchestration, cancellation, retry decisions and progress events. Depends only on Core contracts.
-- **Infrastructure**: Wallhaven and other provider adapters, HTTP clients, authentication storage adapters, media transfer, file storage, image codecs, cache and SQLite implementations.
-- **Presentation.Abstractions (optional)**: only if multiple hosts need shared presentation-facing event/view models. Do not move domain behavior here.
-- **App.Desktop**: Avalonia views and desktop composition root. UI invokes Application use cases and renders their state; it does not construct individual providers.
-- **App.Web (future)**: ASP.NET Core host and web client. Controllers/minimal API endpoints invoke the same Application use cases; they do not implement a second search or download pipeline.
-- **App.Cli (optional)**: thin host for diagnostics, batch tasks and automation using the same use cases.
-
-The Web host must not reference Avalonia or desktop window classes. The Application and Core projects must remain usable without either UI stack.
-
-### Provider contract evolution
-
-Evolve the existing contract compatibly and incrementally. The target contract should expose:
-
-- Stable `ProviderId` / existing `SourceId` and a display name.
-- A structured `ProviderCapabilities` value, not UI-specific booleans scattered through views.
-- A structured search request with common fields (query/tags, page/cursor, page size, sort and rating/purity intent) plus a provider-specific options object only where necessary.
-- A provider-neutral search page containing items, exact/approximate total metadata, next-page/cursor information and normalized rate-limit metadata.
-- Provider-neutral media descriptors distinguishing preview, sample and original URLs, plus dimensions, format and known byte length.
-- Stream-opening methods for media. Download orchestration, retry policy, resumability and durable completion remain shared Application/Infrastructure services, not provider-owned workflows.
-
-Capabilities should cover at least tag search, tag suggestions, pagination/cursors, exact totals, authentication, collections/multiple media, original media, resumable transfer and provider-side sorting. Capabilities describe what a provider actually supports; unsupported filters must be reported or omitted rather than silently ignored.
-
-Do not break every provider in one change. Add metadata/default adapters first, migrate providers one by one, and keep the existing interface working until all call sites have moved.
-
-### Pixiv and Zerochan providers
-
-Both providers are independent Infrastructure adapters and do not inherit the Booru parser.
-
-**Pixiv**
-- Uses the public web AJAX search endpoint and maps artwork metadata into GalleryPost.
-- Defaults to safe search. An optional PHPSESSID can be injected for account-gated AJAX requests; the cookie is never forwarded to the image CDN.
-- Resolves original page URLs lazily through the illustration pages endpoint and exposes multi-page works through the viewer contract.
-- Sends the Pixiv site Referer for CDN media and validates HTTPS URLs on i.pximg.net.
-- The web AJAX API is reverse-engineered, not a stable official public API. Keep parsing isolated and fixture-tested. The desktop settings dialog accepts an optional PHPSESSID; it is stored separately as a Windows DPAPI-protected value scoped to the current user. The cookie is attached only to Pixiv AJAX requests, never image CDN requests or logs.
-
-**Zerochan**
-- Uses the read-only JSON endpoints, maps original and preview URLs separately, and supports pagination and documented tag/sort/time/dimension/color filters.
-- Sends an identifying User-Agent and throttles search requests below the documented 60 requests/minute limit.
-- Validates HTTPS media URLs on Zerochan domains and sends the site Referer for media.
-- The API documentation asks clients to include the project name and Zerochan username in User-Agent. The desktop settings dialog exposes the Zerochan username and applies it to search and media request User-Agent headers.
-
-### Wallhaven provider: first non-Booru adapter
-
-Implement Wallhaven as `WallhavenGalleryProvider` in Infrastructure using the official JSON API, not HTML scraping.
-
-- API documentation: https://wallhaven.cc/help/api
-- Search endpoint: `GET https://wallhaven.cc/api/v1/search`.
-- Page size is controlled by the service (currently 24 results per page); consume the response metadata rather than assuming a locally configured page size is honored.
-- Map `data[].id`, `data[].path` (original), `data[].thumbs.small`, `data[].thumbs.large` / `original`, dimensions, file size, file type and purity into provider-neutral gallery models.
-- Read `meta.current_page`, `meta.last_page`, `meta.total`, `meta.per_page` and `meta.seed` to construct accurate pagination state. Do not calculate total pages from a guessed page size.
-- Support API query parameters where available: `q`, `categories`, `purity`, `sorting`, `order`, `toplist_range`, `resolutions`, `ratios`, `colors`, `page` and `seed`.
-- Keep query syntax parsing in the Wallhaven adapter (or a dedicated parser beside it). Translate supported tokens to documented API parameters; preserve unknown user terms as search text or report unsupported syntax. Do not make the UI depend on Wallhaven's query grammar.
-- Default to safe content. Sketchy/NSFW results require an explicitly configured user choice and a valid API key. Never widen purity automatically.
-- Send the API key in the `X-API-Key` request header. Never put it in a URL, logs, exception text, telemetry or persisted search history.
-- API key configuration must use the application's settings/credential abstraction. Do not hardcode secrets or add a plain-text key to source control. If secure credential storage is not yet available, implement the provider with an injected optional credential and defer UI persistence until the settings boundary exists.
-- Handle HTTP 429 and `Retry-After` as rate-limit metadata for the shared retry policy. Do not reuse E-Hentai's request interval as a global policy. Keep a provider-specific conservative request gate and make it testable.
-- Validate all media URLs as absolute HTTPS URLs on expected hosts before opening them. API response URLs are data, not trusted instructions.
-- The provider must not own the download queue, SQLite completion journal, global retry policy or UI state.
-
-Required tests with a fake `HttpMessageHandler`:
-
-1. Parse a representative successful search response and map preview/original URLs, dimensions, size, format and purity.
-2. Map page, last page, exact total and seed correctly; stop at the last page.
-3. SFW search works without an API key; API key is sent only as a header when configured.
-4. Sketchy/NSFW search is not enabled by default and missing credentials produce a clear actionable error.
-5. Normalize 401/403, malformed JSON, API error payloads and missing media URLs into useful provider errors without leaking credentials.
-6. Preserve and honor 429 `Retry-After` for Application retry policy.
-7. Reject non-HTTPS or unexpected media hosts.
-8. Cancellation interrupts search and media stream opening.
-
-### Additional provider discovery and implementation order
-
-Use the Grabber project (https://github.com/bionus/imgbrd-grabber) as a discovery/reference catalogue, not as a runtime dependency and not as proof that a source is currently accessible. Verify each provider against its official API/site rules, authentication model, rate limits and current availability before implementation.
-
-Candidates to evaluate after Wallhaven:
-
-| Priority | Provider/source | Reason | Main risks / verification |
-|---|---|---|---|
-| High | Pixiv | Large illustration source and clear user value | AJAX API is reverse-engineered; session lifecycle, original URL access and policy must be monitored |
-| High | ArtStation | Portfolio/art source with useful metadata | API stability, pagination and media variants |
-| High | Zerochan | Anime illustration catalogue | Read-only JSON API, identifying User-Agent, 60 requests/minute limit and original media mapping |
-| Medium | DeviantArt | Broad artist/portfolio content | OAuth, API access and rate limits |
-| Medium | Sankaku | Tag-based image catalogue | Authentication, content controls and API limits |
-| Medium | Kemono | Archive-style source | Availability, legal/policy constraints and unstable endpoints |
-| Evaluate | E-Shuushuu, FurAffinity, Nijie, Newgrounds, Philomena, Shimmie, Szurubooru, Mastodon, Tumblr | Expand source coverage where demand justifies it | Verify official access, auth, pagination, media rights and maintenance cost |
-
-Do not add providers solely to increase the count. Each adapter must have a documented source of truth, supported capabilities, authentication story, rate-limit behavior, URL validation and automated tests. Sources without a stable/allowed API may be explicitly marked experimental and isolated from stable providers.
-
-### Shared application services and progress delivery
-
-The following workflows should be implemented once in Application and reused by every host:
-
-- Search and paginate galleries.
-- Browse post details and resolve media variants.
-- Add/review/reorder/cancel queue items.
-- Download, pause, resume, retry and reconcile partial files.
-- Persist per-item outcomes and history.
-- Find/review duplicates and perform confirmed actions.
-- Manage provider settings and credentials.
-
-Progress is emitted as provider-neutral application events (operation ID, item ID, stage, completed bytes, total bytes when known, status and error category). Desktop subscribes and updates Avalonia controls. A future Web host can publish the same events through SignalR or Server-Sent Events. The transport is host-specific; event semantics and work orchestration are not.
-
-A reconnecting client must be able to query current operation/queue state from the durable store. Do not rely on transient UI events as the only record of progress or completion.
-
-### Incremental migration plan
-
-1. **Architecture baseline (this document):** record boundaries, provider extension rules, Wallhaven scope and provider discovery priorities.
-2. **Composition root:** move concrete provider construction out of `MainWindow` into a desktop composition root/Infrastructure registration extension. Keep registry lookup in Application.
-3. **Wallhaven vertical slice:** add provider, options/credentials injection, parser, pagination, request throttling and focused tests; register it through composition, then expose provider metadata to the existing source selector.
-4. **Capabilities and structured search:** add capability metadata and structured filters without breaking current providers; migrate one adapter at a time.
-5. **Application use cases:** extract gallery search and queue/download orchestration from `MainWindow` and `GalleryImageViewerWindow`. UI becomes a client of use cases.
-6. **Shared progress and persistence:** publish operation events and reconcile them with the SQLite outcome journal; desktop and future web clients use the same state.
-7. **Web host proof:** add a minimal ASP.NET Core host that invokes the same search and queue use cases. Do not duplicate providers or download logic.
-8. **Additional providers:** implement candidates only after the extension point and tests are stable.
-
-### Non-negotiable implementation rules
-
-- Work only on `feature/reliable-download-pipeline` unless the user explicitly authorizes another branch.
-- Never modify `main` or the Rust port during this C# work.
-- Before each commit, fetch the current branch HEAD and use an expected-SHA guard when updating the ref. If the head changed, stop and reconcile.
-- Keep commits small and focused; do not mix a provider, broad UI refactor and unrelated reliability fixes in one commit.
-- Add tests for parsing, pagination, auth, rate limits, cancellation and URL validation before wiring UI.
-- Do not claim build/test success unless the corresponding commands or CI checks actually ran and passed.
-- Preserve the existing E-Hentai and other provider behavior while introducing shared abstractions.
-- Keep secrets out of logs, URLs, fixtures and committed settings.
-
-## Implementation status
-
-Status is tracked here so the architecture document remains the source of truth for the migration.
-
-| Roadmap step | Status | Notes |
-|---|---|---|
-| 1. Architecture baseline | Done | Boundaries, provider contract direction, Wallhaven scope and source evaluation list are documented above. |
-| 2. Desktop composition root | Implemented, CI pending | Concrete gallery providers are now created by `DesktopComposition`, not by `MainWindow`. The X provider is passed in by the desktop host because its capture bridge is wired to the Avalonia WebView. |
-| 3. Wallhaven vertical slice | Implemented, CI pending | Added the JSON API adapter, SFW defaults, optional injected API key, structured query-token mapping, pagination metadata, media-host validation, rate-limit handling, resumable transfer integration, tests and source-selector registration. The API key is not yet persisted in UI settings; secure credential/settings integration remains separate work. |
-| 4. Capabilities and structured search | Core contract implemented; provider migration in progress | Added default capability metadata and backward-compatible structured filters. Wallhaven advertises its supported filters and consumes structured requests; legacy providers retain their existing query syntax. Added contract tests. |
-| 5. Application use cases | Search page use case implemented; queue/viewer extraction pending | Provider lookup, transient HTTP retry policy and Retry-After handling live in Application. Desktop delegates page searches through composition. Gallery-wide aggregation, thumbnail scheduling, queue and viewer orchestration remain in the UI. |
-| 6. Shared progress and persistence | In progress elsewhere | Existing SQLite queue/outcome journal and transfer services remain the foundation; a unified cross-host operation event model is not implemented. |
-| 7. Web host proof | Not started | No ASP.NET Core host or web client has been added. |
-| 8. Additional providers | Pixiv and Zerochan implemented; settings wired; CI pending | Pixiv session is DPAPI-protected on Windows and scoped to AJAX requests; Zerochan username is configurable. No other candidates added. |
-
-Implementation commits are kept focused on `feature/reliable-download-pipeline`. CI status must be checked against the latest branch HEAD before declaring the Wallhaven slice complete.
-
-
-
-### Konachan and Safebooru providers
-
-Both sources are read-only Booru adapters implemented on the shared `BooruGalleryProviderBase` HTTP, streaming and resumable-transfer layer. They do not inherit Gelbooru's authentication, HTML fallback or site-specific recovery behavior.
-
-**Konachan**
-- Uses the official Moebooru `/post.json` endpoint.
-- Uses one-based `page` pagination and clamps requests to the documented 100-post maximum.
-- Maps `file_url`, `preview_url`, `sample_url`, tags, dimensions, file size, rating and file extension.
-- Uses the Moebooru `/tag.json` endpoint for tag suggestions.
-- Allows HTTPS media on the configured Konachan host and its subdomains only.
-
-**Safebooru**
-- Uses the read-only Gelbooru 0.2 DAPI endpoint `index.php?page=dapi&s=post&q=index&json=1`.
-- Converts the application's one-based page number to the API's zero-based `pid`.
-- Clamps the requested page size to the documented 1,000-post maximum.
-- Maps DAPI post metadata and uses the DAPI tag endpoint for suggestions.
-- Allows HTTPS media on `safebooru.org` and its subdomains only.
-
-Both providers use the shared resumable media transfer implementation and validate media hosts before both normal and range-based downloads. Empty or malformed API responses are not silently interpreted as successful search results.
-
-Official API references:
-- Konachan: https://konachan.com/help/api
-- Safebooru: https://safebooru.org/index.php?page=help&topic=dapi
-
-| Additional provider | Status | Notes |
-|---|---|---|
-| Konachan | Implemented, CI pending | Moebooru JSON search, tag suggestions, pagination and media host validation. |
-| Safebooru | Implemented, CI pending | Gelbooru 0.2 DAPI JSON search, zero-based pagination, tag suggestions and media host validation. |
-
-## Application orchestration boundary follow-up
-
-The desktop shell must not depend on feature controllers. `ShellController` receives a narrow keyboard-event callback from the composition layer and remains responsible only for window-level presentation concerns.
-
-Local Library duplicate workflows depend on the Core `IDuplicateIndexRepository` port. The SQLite implementation is created and registered by `DesktopComposition`; Local Library and Duplicate Finder views do not depend on the concrete repository. This preserves the existing SQLite storage and scan behavior without a data migration.
-
-Gallery's asynchronous pause gate is an Application service supplied through the feature-scoped controller services. Avalonia controls still own the pause/resume interaction and status rendering; the gate itself is independent of the UI framework.
+- Do not create a partial controller file merely to move methods. Extract a composed object only when it has a cohesive responsibility, independent state/lifecycle and a testable contract.
+- Avoid a generic base controller, generic event bus, MediatR or another DI framework.
+- Preserve existing user-visible behavior and persisted formats unless a migration is explicitly part of the task.
+- Prefer narrow contracts and explicit composition over service-locator access or concrete Infrastructure dependencies in feature code.
+
+For contribution workflow, commit policy and task completion checks, follow `CONTRIBUTING.md`. For agent handoff/task protocol, follow `docs/CODEX_HANDOFF_CSHARP.md`. This architecture document does not replace or weaken those rules.
+
+## 8. Issue #28 migration backlog
+
+This is the remaining architecture work, not a claim that the target state is already complete.
+
+1. Move Gallery search-run cancellation, pause/resume, progress aggregation and operation lifecycle into an Application-owned search session/coordinator. Keep UI dispatch and control rendering in App. (Completed.)
+2. Move Gallery thumbnail-pipeline generation, cancellation, exclusive batch/visible-restore lifecycle and suppression state into Application. Keep viewport calculation, bitmap ownership and Avalonia rendering in App. (Completed.)
+3. Replace Local Library's concrete catalog/repository dependencies with narrow Application/Core ports and use cases; retain Infrastructure implementations in `DesktopComposition`.
+4. Decouple `ShellController` from `LocalLibraryController`; Shell must coordinate window-level UI only.
+5. Audit remaining feature controllers for concrete Infrastructure dependencies and workflow persistence/scheduling. Migrate one cohesive use case at a time.
+6. Remove obsolete contracts only after all call sites and tests use their replacements.
+7. Update this document in the same change as future boundary migrations.
+8. Run focused tests, full Release build/tests and Linux x64 Native AOT at the final verification stage. Record manual desktop checks separately; do not claim them based on unit tests.
+
+## 9. Completion criteria
+
+A workflow is migrated only when:
+
+- Its Application entry point can be used without constructing Avalonia controls.
+- Application owns the operation's mutable lifecycle and cancellation semantics.
+- Progress is provider-neutral and represented by immutable snapshots.
+- Infrastructure dependencies are accessed through ports, with concrete wiring limited to composition.
+- The feature controller is an event/UI adapter and has one source of truth for rendered state.
+- Regression tests cover state transitions, cancellation, persistence and failure behavior.
+- Existing user-visible behavior and persisted data remain compatible, or a deliberate migration is provided.
