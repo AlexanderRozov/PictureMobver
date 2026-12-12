@@ -6,10 +6,11 @@ namespace PictureMobver.Infrastructure.Imaging;
 
 /// <summary>
 /// SkiaSharp implementation of the UI-neutral file preview decoder.
+/// Each decode attempt gets its own stream because SKCodec owns its stream wrapper.
 /// </summary>
 public sealed class SkiaImageFilePreviewDecoder : IImageFilePreviewDecoder
 {
-    public async Task<ImagePreview> DecodeFileAsync(
+    public Task<ImagePreview> DecodeFileAsync(
         string path,
         int maxWidth,
         int maxHeight,
@@ -18,14 +19,17 @@ public sealed class SkiaImageFilePreviewDecoder : IImageFilePreviewDecoder
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
         cancellationToken.ThrowIfCancellationRequested();
 
-        await using var stream = new FileStream(
-            path, FileMode.Open, FileAccess.Read, FileShare.Read,
-            128 * 1024, FileOptions.Asynchronous | FileOptions.SequentialScan);
-        return await DecodeStreamAsync(stream, maxWidth, maxHeight, path, cancellationToken)
-            .ConfigureAwait(false);
+        return DecodeAsync(
+            () => new FileStream(
+                path, FileMode.Open, FileAccess.Read, FileShare.Read,
+                128 * 1024, FileOptions.SequentialScan),
+            maxWidth,
+            maxHeight,
+            path,
+            cancellationToken);
     }
 
-    public async Task<ImagePreview> DecodeAsync(
+    public Task<ImagePreview> DecodeAsync(
         ReadOnlyMemory<byte> encodedImage,
         int maxWidth,
         int maxHeight,
@@ -35,42 +39,50 @@ public sealed class SkiaImageFilePreviewDecoder : IImageFilePreviewDecoder
             throw new InvalidDataException("The encoded image is empty.");
         cancellationToken.ThrowIfCancellationRequested();
 
-        await using var stream = new MemoryStream(encodedImage.ToArray(), writable: false);
-        return await DecodeStreamAsync(stream, maxWidth, maxHeight, "encoded image", cancellationToken)
-            .ConfigureAwait(false);
+        var ownedBytes = encodedImage.ToArray();
+        return DecodeAsync(
+            () => new MemoryStream(ownedBytes, writable: false),
+            maxWidth,
+            maxHeight,
+            "encoded image",
+            cancellationToken);
     }
 
-    private static async Task<ImagePreview> DecodeStreamAsync(
-        Stream stream,
+    private static async Task<ImagePreview> DecodeAsync(
+        Func<Stream> openStream,
         int maxWidth,
         int maxHeight,
         string sourceName,
         CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
+
         using var bitmap = await Task.Run(() =>
-            SkiaBitmapDecoder.TryDecodeBounded(
+        {
+            using var stream = openStream();
+            return SkiaBitmapDecoder.TryDecodeBounded(
                 stream, maxWidth, maxHeight, out var result, out _, sourceName,
-                maxPixelCount: SkiaBitmapDecoder.MaximumFullPreviewPixels),
-            cancellationToken).ConfigureAwait(false);
+                maxPixelCount: SkiaBitmapDecoder.MaximumFullPreviewPixels);
+        }, cancellationToken).ConfigureAwait(false);
 
         if (bitmap is not null)
             return SkiaBitmapDecoder.ToPreview(bitmap);
 
         cancellationToken.ThrowIfCancellationRequested();
+
         // Retry alternate channel order for codecs that reject BGRA output.
         // The retry remains bounded by the same dimension and pixel budgets.
-        if (!stream.CanSeek)
-            throw new InvalidDataException("The image stream must support seeking for the bounded decoder fallback.");
-        stream.Position = 0;
         using var fallback = await Task.Run(() =>
-            SkiaBitmapDecoder.TryDecodeBounded(
+        {
+            using var stream = openStream();
+            return SkiaBitmapDecoder.TryDecodeBounded(
                 stream, maxWidth, maxHeight, out var fallbackResult, out _, sourceName,
                 SKColorType.Rgba8888, SKAlphaType.Premul,
                 SkiaBitmapDecoder.MaximumFullPreviewPixels)
                 ?? throw new InvalidDataException(
-                    $"Skia image decode failed ({result}); RGBA fallback failed ({fallbackResult}) for {sourceName}."),
-            cancellationToken).ConfigureAwait(false);
+                    $"Skia image decode failed; RGBA fallback returned {fallbackResult} for {sourceName}.");
+        }, cancellationToken).ConfigureAwait(false);
+
         using var normalized = SkiaBitmapDecoder.ResizeAndNormalize(
             fallback, maxWidth, maxHeight, SkiaBitmapDecoder.MaximumFullPreviewPixels);
         return SkiaBitmapDecoder.ToPreview(normalized);
