@@ -50,7 +50,8 @@ public sealed class SkiaImageFilePreviewDecoder : IImageFilePreviewDecoder
         cancellationToken.ThrowIfCancellationRequested();
         using var bitmap = await Task.Run(() =>
             SkiaBitmapDecoder.TryDecodeBounded(
-                stream, maxWidth, maxHeight, out var result, out _, sourceName),
+                stream, maxWidth, maxHeight, out var result, out _, sourceName,
+                maxPixelCount: SkiaBitmapDecoder.MaximumFullPreviewPixels),
             cancellationToken).ConfigureAwait(false);
 
         if (bitmap is not null)
@@ -63,11 +64,13 @@ public sealed class SkiaImageFilePreviewDecoder : IImageFilePreviewDecoder
         using var fallback = await Task.Run(() =>
             SkiaBitmapDecoder.TryDecodeBounded(
                 fallbackStream, maxWidth, maxHeight, out var fallbackResult, out _, sourceName,
-                SKColorType.Rgba8888, SKAlphaType.Premul)
+                SKColorType.Rgba8888, SKAlphaType.Premul,
+                SkiaBitmapDecoder.MaximumFullPreviewPixels)
                 ?? throw new InvalidDataException(
                     $"Skia image decode failed ({fallbackResult}) for {sourceName}."),
             cancellationToken).ConfigureAwait(false);
-        using var normalized = SkiaBitmapDecoder.ResizeAndNormalize(fallback, maxWidth, maxHeight);
+        using var normalized = SkiaBitmapDecoder.ResizeAndNormalize(
+            fallback, maxWidth, maxHeight, SkiaBitmapDecoder.MaximumFullPreviewPixels);
         return SkiaBitmapDecoder.ToPreview(normalized);
     }
 
