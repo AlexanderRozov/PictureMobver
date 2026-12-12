@@ -37,7 +37,7 @@ There is no `PictureMobver.MindReflections.App` desktop project in this integrat
 
 - PictureMobver may reference only the stable client/contracts and the minimal Bridge contract; it must not reference MindReflections Core, Application or Infrastructure.
 - The MindReflections daemon must not reference PictureMobver Core, Application, Infrastructure or App.
-- The daemon is the only writer of MindReflections projects, runs and artifacts.
+- The daemon is the only writer of MindReflections projects/runs and artifacts. PictureMobver is the only writer of its local `.character` editor projects.
 - UI view models/controllers call `IMrefClient`; they do not call HTTP endpoints directly, construct workflow JSON, or access the MindReflections database/files.
 - Keep existing PictureMobver project layering and Native AOT constraints. Client DTO serialization must use source-generated metadata.
 - No reflection-based plugin loading. The client is a normal compile-time dependency; the daemon is a separately installed process.
@@ -48,20 +48,20 @@ Extend the typed client and host API with explicit character operations. Propose
 
 | Method | Path | Purpose |
 |---|---|---|
-| POST | `character-projects` | create character workspace |
-| GET | `character-projects/{id}` | load project manifest and layer metadata |
-| PATCH | `character-projects/{id}` | update editor metadata / layer ordering |
-| POST | `character-projects/{id}/source` | import source image artifact |
-| POST | `character-projects/{id}/analyze` | start character understanding and decomposition proposal |
-| GET | `character-projects/{id}/proposals/{proposalId}` | retrieve masks, semantic parts, confidence and reconstruction flags |
-| POST | `character-projects/{id}/proposals/{proposalId}/accept` | accept selected validated layer outputs |
-| POST | `character-projects/{id}/operations` | start a bounded layer/refinement/inpaint operation |
-| GET | `character-projects/{id}/operations/{operationId}` | query operation state |
-| POST | `character-projects/{id}/operations/{operationId}/cancel` | cancel a specific operation |
+| POST | `character-analyses` | submit source artifact and start character analysis (includes PictureMobver project correlation ID) |
+| GET | `character-analyses/{operationId}` | retrieve analysis operation state and proposal reference |
+| GET | `character-proposals/{proposalId}` | retrieve masks, semantic parts, confidence and reconstruction flags |
+| POST | `character-operations` | start bounded layer/refinement/inpaint operation |
+| GET | `character-operations/{operationId}` | query operation state |
+| POST | `character-operations/{operationId}/cancel` | cancel a specific operation |
+
+
+
+
 | GET | `artifacts/{sha}/preview` | obtain bounded preview bytes |
 | GET | `events` | SSE progress and state notifications |
 
-The client contract returns immutable snapshots, artifact references and typed errors. It never returns absolute backend filesystem paths or ComfyUI prompt IDs as durable asset identity. The editor uses artifact references and preview APIs.
+The client contract returns immutable operation snapshots, proposal metadata, artifact references and typed errors. It never returns absolute backend filesystem paths or ComfyUI prompt IDs as durable asset identity. PictureMobver accepts/rejects proposals and commits accepted artifacts into its own `.character` project; MindReflections stores the generation run and immutable artifacts, not the editor's authoritative project manifest.
 
 ## Selection and provenance
 
@@ -71,7 +71,7 @@ The existing selection-package integration remains:
 - Existing tags are preserved as metadata; unknown provenance remains unknown.
 - No direct SQLite access and no mutation of gallery download/tag/duplicate semantics.
 
-For Character Studio, the editor may also upload the currently selected local image through the authenticated client. The daemon validates signature, dimensions (maximum 10,000 × 10,000), size and hash before importing it.
+For Character Studio, the editor may also upload the currently selected local image through the authenticated client. The daemon validates signature, dimensions (maximum 10,000 × 10,000), size and hash before importing it into its artifact store.
 
 ## Lifecycle and failure behaviour
 
