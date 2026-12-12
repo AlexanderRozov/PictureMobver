@@ -112,5 +112,3 @@ public abstract class SimpleBooruGalleryProviderBase : BooruGalleryProviderBase
 
     protected static string BuildTagQuery(string tags) => Uri.EscapeDataString(tags.Trim());
 }
-
-/// <summary>Konachan Moebooru JSON API adapter.</summary>

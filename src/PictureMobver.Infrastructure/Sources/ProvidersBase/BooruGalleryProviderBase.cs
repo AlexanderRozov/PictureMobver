@@ -4,7 +4,6 @@ using PictureMobver.Infrastructure.Downloads;
 using PictureMobver.Infrastructure.Diagnostics;
 using Microsoft.Extensions.Logging;
 using System.Diagnostics;
-using System.Net;
 using System.Net.Http.Headers;
 using System.Text.Json;
 
@@ -63,18 +62,11 @@ public abstract class BooruGalleryProviderBase : IGalleryProgressSourceProvider,
             throw new ArgumentException("Gallery source must use HTTPS.", nameof(baseUrl));
 
         _ownsClient = client is null;
-        _client = client ?? new HttpClient(new SocketsHttpHandler
-        {
-            AutomaticDecompression = DecompressionMethods.All,
-            // Parallel download lanes need connections; per-source lane limits live in the UI layer.
-            MaxConnectionsPerServer = 8,
-            PooledConnectionLifetime = TimeSpan.FromMinutes(10),
-            PooledConnectionIdleTimeout = TimeSpan.FromMinutes(2)
-        })
-        { Timeout = TimeSpan.FromSeconds(45) };
-        if (_client.DefaultRequestHeaders.UserAgent.Count == 0)
-            _client.DefaultRequestHeaders.UserAgent.ParseAdd(
-                "PictureMobver/0.2 (https://github.com/AlexanderRozov/PictureMobver)");
+        // Parallel download lanes need connections; per-source lane limits live in the UI layer.
+        _client = client ?? GalleryHttpClientFactory.Create(
+            maxConnectionsPerServer: 8, timeout: TimeSpan.FromSeconds(45));
+        GalleryHttpClientFactory.EnsureUserAgent(
+            _client, "PictureMobver/0.2 (https://github.com/AlexanderRozov/PictureMobver)");
     }
 
     public string SourceId { get; }

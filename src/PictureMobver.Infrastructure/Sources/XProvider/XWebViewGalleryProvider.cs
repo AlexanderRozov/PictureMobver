@@ -3,7 +3,6 @@ using PictureMobver.Core.Models;
 using Microsoft.Extensions.Logging;
 using PictureMobver.Infrastructure.Diagnostics;
 using System.Buffers.Binary;
-using System.Net;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -31,17 +30,10 @@ public sealed class XWebViewGalleryProvider : IGallerySourceProvider, IViewerMed
     public XWebViewGalleryProvider(HttpClient? httpClient = null)
     {
         _ownsHttpClient = httpClient is null;
-        _httpClient = httpClient ?? new HttpClient(new SocketsHttpHandler
-        {
-            AutomaticDecompression = DecompressionMethods.All,
-            MaxConnectionsPerServer = 8,
-            PooledConnectionLifetime = TimeSpan.FromMinutes(10)
-        })
-        {
-            Timeout = TimeSpan.FromSeconds(45)
-        };
-        if (_httpClient.DefaultRequestHeaders.UserAgent.Count == 0)
-            _httpClient.DefaultRequestHeaders.UserAgent.ParseAdd("PictureMobver/0.2 (X gallery media)");
+        _httpClient = httpClient ?? GalleryHttpClientFactory.Create(
+            maxConnectionsPerServer: 8, timeout: TimeSpan.FromSeconds(45));
+        GalleryHttpClientFactory.EnsureUserAgent(
+            _httpClient, "PictureMobver/0.2 (X gallery media)");
     }
 
     public string SourceId => "x";

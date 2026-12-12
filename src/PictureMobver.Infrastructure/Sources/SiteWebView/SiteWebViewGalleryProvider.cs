@@ -1,5 +1,4 @@
 using System.Buffers.Binary;
-using System.Net;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -31,13 +30,8 @@ public sealed class SiteWebViewGalleryProvider : IGallerySourceProvider, IViewer
     {
         Profile = profile ?? throw new ArgumentNullException(nameof(profile));
         _ownsClient = httpClient is null;
-        _client = httpClient ?? new HttpClient(new SocketsHttpHandler
-        {
-            AutomaticDecompression = DecompressionMethods.All,
-            AllowAutoRedirect = false,
-            MaxConnectionsPerServer = 8,
-            PooledConnectionLifetime = TimeSpan.FromMinutes(10)
-        }) { Timeout = TimeSpan.FromSeconds(60) };
+        _client = httpClient ?? GalleryHttpClientFactory.Create(
+            maxConnectionsPerServer: 8, timeout: TimeSpan.FromSeconds(60), allowAutoRedirect: false);
     }
 
     public SiteWebViewProfile Profile { get; }

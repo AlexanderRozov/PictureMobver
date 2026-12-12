@@ -28,12 +28,8 @@ public sealed class PinterestGalleryProvider : IGallerySourceProvider, IDisposab
     public PinterestGalleryProvider(HttpClient? httpClient = null, string? accessToken = null)
     {
         _ownsClient = httpClient is null;
-        _client = httpClient ?? new HttpClient(new SocketsHttpHandler
-        {
-            AutomaticDecompression = DecompressionMethods.All,
-            MaxConnectionsPerServer = 6,
-            PooledConnectionLifetime = TimeSpan.FromMinutes(10)
-        }) { Timeout = TimeSpan.FromSeconds(45) };
+        _client = httpClient ?? GalleryHttpClientFactory.Create(
+            maxConnectionsPerServer: 6, timeout: TimeSpan.FromSeconds(45));
         SetAccessToken(accessToken);
     }
 

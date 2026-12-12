@@ -1,5 +1,4 @@
 using System.Buffers.Binary;
-using System.Net;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -26,12 +25,8 @@ public sealed class PinterestWebViewGalleryProvider : IGallerySourceProvider, IV
     public PinterestWebViewGalleryProvider(HttpClient? httpClient = null)
     {
         _ownsClient = httpClient is null;
-        _client = httpClient ?? new HttpClient(new SocketsHttpHandler
-        {
-            AutomaticDecompression = DecompressionMethods.All,
-            MaxConnectionsPerServer = 8,
-            PooledConnectionLifetime = TimeSpan.FromMinutes(10)
-        }) { Timeout = TimeSpan.FromSeconds(45) };
+        _client = httpClient ?? GalleryHttpClientFactory.Create(
+            maxConnectionsPerServer: 8, timeout: TimeSpan.FromSeconds(45));
     }
 
     public string SourceId => "pinterest-webview";

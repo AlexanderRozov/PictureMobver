@@ -26,16 +26,11 @@ public sealed class PixivGalleryProvider : IGallerySourceProvider, IViewerMediaP
     {
         SetSessionId(sessionId);
         _ownsClient = httpClient is null;
-        _client = httpClient ?? new HttpClient(new SocketsHttpHandler
-        {
-            AutomaticDecompression = DecompressionMethods.All,
-            MaxConnectionsPerServer = 6,
-            PooledConnectionLifetime = TimeSpan.FromMinutes(10)
-        }) { Timeout = TimeSpan.FromSeconds(45) };
-
-        if (_client.DefaultRequestHeaders.UserAgent.Count == 0)
-            _client.DefaultRequestHeaders.UserAgent.ParseAdd(
-                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36");
+        _client = httpClient ?? GalleryHttpClientFactory.Create(
+            maxConnectionsPerServer: 6, timeout: TimeSpan.FromSeconds(45));
+        GalleryHttpClientFactory.EnsureUserAgent(
+            _client,
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36");
     }
 
     public void SetSessionId(string? sessionId)

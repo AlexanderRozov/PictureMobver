@@ -31,17 +31,10 @@ public sealed class DanbooruGalleryProvider : IGalleryProgressSourceProvider, ID
             throw new ArgumentException("Gallery source must use HTTPS.", nameof(baseUrl));
 
         _ownsClient = httpClient is null;
-        _httpClient = httpClient ?? new HttpClient(new SocketsHttpHandler
-        {
-            AutomaticDecompression = DecompressionMethods.All,
-            MaxConnectionsPerServer = 12,
-            PooledConnectionLifetime = TimeSpan.FromMinutes(10),
-            PooledConnectionIdleTimeout = TimeSpan.FromMinutes(2)
-        })
-        { Timeout = TimeSpan.FromSeconds(30) };
-
-        if (_httpClient.DefaultRequestHeaders.UserAgent.Count == 0)
-            _httpClient.DefaultRequestHeaders.UserAgent.ParseAdd("PictureMobver/0.2 (gallery browser)");
+        _httpClient = httpClient ?? GalleryHttpClientFactory.Create(
+            maxConnectionsPerServer: 12, timeout: TimeSpan.FromSeconds(30));
+        GalleryHttpClientFactory.EnsureUserAgent(
+            _httpClient, "PictureMobver/0.2 (gallery browser)");
     }
 
     public string SourceId => "danbooru";

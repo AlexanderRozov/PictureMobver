@@ -25,13 +25,8 @@ public sealed class ZerochanGalleryProvider : IGallerySourceProvider, IDisposabl
         _baseUri = new Uri("https://www.zerochan.net/");
         _userAgent = BuildUserAgent(userName);
         _ownsClient = httpClient is null;
-        _client = httpClient ?? new HttpClient(new SocketsHttpHandler
-        {
-            AutomaticDecompression = DecompressionMethods.All,
-            MaxConnectionsPerServer = 4,
-            PooledConnectionLifetime = TimeSpan.FromMinutes(10)
-        }) { Timeout = TimeSpan.FromSeconds(30) };
-
+        _client = httpClient ?? GalleryHttpClientFactory.Create(
+            maxConnectionsPerServer: 4, timeout: TimeSpan.FromSeconds(30));
     }
 
     public void SetUserName(string? userName) =>
