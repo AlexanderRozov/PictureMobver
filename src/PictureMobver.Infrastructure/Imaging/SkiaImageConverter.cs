@@ -4,18 +4,9 @@ using SkiaSharp;
 
 namespace PictureMobver.Infrastructure.Imaging;
 
-public enum ImageConversionFormat
-{
-    Png,
-    Jpeg,
-    WebP
-}
-
-public sealed record ImageConversionResult(byte[] Bytes, string Sha256);
-
 /// <summary>
-/// Converts a still image into another encoded format without modifying its source.
-/// The decoded working bitmap budget is independent from the smaller preview budget.
+/// SkiaSharp adapter for the application image-conversion contract.
+/// All SkiaSharp objects and format mappings stay inside Infrastructure.
 /// </summary>
 public sealed class SkiaImageConverter : IImageConverter
 {
@@ -28,15 +19,19 @@ public sealed class SkiaImageConverter : IImageConverter
         CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(sourcePath);
+        cancellationToken.ThrowIfCancellationRequested();
+
+        var encoding = GetEncodingSettings(format);
 
         return Task.Run(
-            () => ConvertCore(sourcePath, format, cancellationToken),
+            () => ConvertCore(sourcePath, format, encoding, cancellationToken),
             cancellationToken);
     }
 
     private static ImageConversionResult ConvertCore(
         string sourcePath,
         ImageConversionFormat format,
+        EncodingSettings encoding,
         CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
@@ -82,27 +77,25 @@ public sealed class SkiaImageConverter : IImageConverter
 
         cancellationToken.ThrowIfCancellationRequested();
         using var image = SKImage.FromBitmap(bitmapToEncode);
-        var encodedFormat = format switch
-        {
-            ImageConversionFormat.Png => SKEncodedImageFormat.Png,
-            ImageConversionFormat.Jpeg => SKEncodedImageFormat.Jpeg,
-            ImageConversionFormat.WebP => SKEncodedImageFormat.Webp,
-            _ => throw new ArgumentOutOfRangeException(nameof(format), format, "Unsupported output format.")
-        };
-        var quality = format == ImageConversionFormat.Jpeg ? 95 : 100;
-
-        using var encoded = image.Encode(encodedFormat, quality)
+        using var encoded = image.Encode(encoding.Format, encoding.Quality)
             ?? throw new InvalidDataException($"Skia could not encode the image as {format}.");
 
         cancellationToken.ThrowIfCancellationRequested();
+
         var bytes = encoded.ToArray();
-        cancellationToken.ThrowIfCancellationRequested();
         var hash = Convert.ToHexString(SHA256.HashData(bytes));
         return new ImageConversionResult(bytes, hash);
     }
 
-    public Task<Application.Imaging.ImageConversionResult> ConvertAsync(string sourcePath, ImageConversionFormat format, CancellationToken cancellationToken = default)
-    {
-      
-    }
+    private static EncodingSettings GetEncodingSettings(ImageConversionFormat format) =>
+        format switch
+        {
+            ImageConversionFormat.Png => new EncodingSettings(SKEncodedImageFormat.Png, Quality: 100),
+            ImageConversionFormat.Jpeg => new EncodingSettings(SKEncodedImageFormat.Jpeg, Quality: 95),
+            ImageConversionFormat.WebP => new EncodingSettings(SKEncodedImageFormat.Webp, Quality: 100),
+            _ => throw new ArgumentOutOfRangeException(
+                nameof(format), format, "Unsupported output format.")
+        };
+
+    private readonly record struct EncodingSettings(SKEncodedImageFormat Format, int Quality);
 }
