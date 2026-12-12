@@ -19,6 +19,7 @@ internal static class SkiaPreviewBitmapFactory
         var info = preview.Info;
         if (info.Width <= 0 || info.Height <= 0 ||
             info.Width > MaximumImageDimension || info.Height > MaximumImageDimension ||
+            (long)info.Width * info.Height * 4 > ImageDecodeLimits.MaximumDecodedImageBytes ||
             info.ColorType != SKColorType.Bgra8888 ||
             info.AlphaType != SKAlphaType.Premul ||
             preview.RowBytes < checked(info.Width * 4) ||
@@ -59,6 +60,7 @@ internal static class SkiaPreviewBitmapFactory
         ArgumentNullException.ThrowIfNull(preview);
         if (preview.Width <= 0 || preview.Height <= 0 ||
             preview.Width > MaximumImageDimension || preview.Height > MaximumImageDimension ||
+            (long)preview.Width * preview.Height * 4 > ImageDecodeLimits.MaximumDecodedImageBytes ||
             preview.RowBytes < checked(preview.Width * 4) ||
             preview.Pixels.Length < checked(preview.RowBytes * preview.Height))
             throw new InvalidDataException("The Skia preview buffer has invalid dimensions or stride.");
