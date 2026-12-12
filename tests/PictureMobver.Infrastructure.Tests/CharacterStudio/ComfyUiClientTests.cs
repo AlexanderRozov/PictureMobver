@@ -11,7 +11,7 @@ public sealed class ComfyUiClientTests
     [Fact]
     public async Task GetStatusAsync_returns_version_and_device()
     {
-        using var client = CreateClient(_ => Task.FromResult(JsonResponse("""
+        var client = CreateClient(_ => Task.FromResult(JsonResponse("""
             {
               "system": { "comfyui_version": "0.3.26" },
               "devices": [{ "name": "NVIDIA GeForce RTX" }]
@@ -28,7 +28,7 @@ public sealed class ComfyUiClientTests
     [Fact]
     public async Task GetCapabilitiesAsync_returns_available_node_types()
     {
-        using var client = CreateClient(_ => Task.FromResult(JsonResponse("""
+        var client = CreateClient(_ => Task.FromResult(JsonResponse("""
             {
               "CheckpointLoaderSimple": {},
               "KSampler": {},
@@ -47,7 +47,7 @@ public sealed class ComfyUiClientTests
     public async Task QueuePromptAsync_posts_workflow_and_returns_prompt_id()
     {
         var requestObserved = false;
-        using var client = CreateClient(async request =>
+        var client = CreateClient(async request =>
         {
             Assert.Equal(HttpMethod.Post, request.Method);
             Assert.EndsWith("/prompt", request.RequestUri!.AbsoluteUri);
@@ -71,7 +71,7 @@ public sealed class ComfyUiClientTests
     [Fact]
     public async Task UploadImageAsync_sends_multipart_and_reads_uploaded_reference()
     {
-        using var client = CreateClient(async request =>
+        var client = CreateClient(async request =>
         {
             Assert.EndsWith("/upload/image", request.RequestUri!.AbsoluteUri);
             Assert.Contains("multipart/form-data", request.Content!.Headers.ContentType!.MediaType);
@@ -90,7 +90,7 @@ public sealed class ComfyUiClientTests
     [Fact]
     public async Task DownloadOutputAsync_uses_view_endpoint_and_returns_bytes()
     {
-        using var client = CreateClient(request =>
+        var client = CreateClient(request =>
         {
             Assert.Contains("/view?filename=portrait.png", request.RequestUri!.AbsoluteUri);
             Assert.Contains("subfolder=characters", request.RequestUri.AbsoluteUri);
@@ -108,7 +108,7 @@ public sealed class ComfyUiClientTests
     [Fact]
     public async Task GetHistoryAsync_escapes_prompt_id()
     {
-        using var client = CreateClient(request =>
+        var client = CreateClient(request =>
         {
             Assert.Contains("/history/job%2Fwith%20space", request.RequestUri!.AbsoluteUri);
             return Task.FromResult(JsonResponse("""{"job/with space":{}}"""));
@@ -122,7 +122,7 @@ public sealed class ComfyUiClientTests
     [Fact]
     public async Task GetStatusAsync_reports_unavailable_for_http_errors()
     {
-        using var client = CreateClient(_ => Task.FromResult(new HttpResponseMessage(HttpStatusCode.ServiceUnavailable)));
+        var client = CreateClient(_ => Task.FromResult(new HttpResponseMessage(HttpStatusCode.ServiceUnavailable)));
 
         var result = await client.GetStatusAsync();
 
@@ -133,7 +133,7 @@ public sealed class ComfyUiClientTests
     [Fact]
     public async Task QueuePromptAsync_classifies_not_found_response()
     {
-        using var client = CreateClient(_ => Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound)));
+        var client = CreateClient(_ => Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound)));
 
         var exception = await Assert.ThrowsAsync<ComfyUiException>(() =>
             client.QueuePromptAsync(new JsonObject()));
@@ -145,7 +145,7 @@ public sealed class ComfyUiClientTests
     [Fact]
     public async Task GetStatusAsync_reports_invalid_json_as_unavailable()
     {
-        using var client = CreateClient(_ => Task.FromResult(JsonResponse("not-json")));
+        var client = CreateClient(_ => Task.FromResult(JsonResponse("not-json")));
 
         var result = await client.GetStatusAsync();
 
