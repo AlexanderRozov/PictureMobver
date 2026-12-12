@@ -264,7 +264,7 @@
 <data name="Status_GalleryPageProgress" xml:space="preserve"><value>{0} · получено страниц: {1:N0} · добавлено постов: {2:N0} · {3} · {4}{5}</value></data>
 <data name="Status_GallerySourceDetails" xml:space="preserve"><value>{0} · получено страниц: {1:N0} · добавлено / получено постов: {2:N0} / {3:N0} · {4} · {5}{6}</value></data>
 <data name="Status_LocalSortCompleted" xml:space="preserve"><value>{0}: {1} → {2}</value></data>
-<data name="Status_LocalActiveDestination" xml:space="preserve"><value>Текущая папка назначения: {0}</value></data>
+
 <data name="Status_DuplicateScanComplete" xml:space="preserve"><value>{0} · файлов: {1:N0} · точных групп: {2:N0} · визуальных групп: {3:N0} (pHash ≤ {4}, dHash ≤ {5}) · ошибок файлов: {6:N0} · можно освободить {7}</value></data>
 <data name="Status_DuplicateScanCompleted" xml:space="preserve"><value>Завершено</value></data>
 <data name="Status_DuplicateOneTimeCompleted" xml:space="preserve"><value>Разовое сканирование завершено (результаты доступны только в этом сеансе)</value></data>
