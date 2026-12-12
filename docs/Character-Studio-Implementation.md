@@ -143,61 +143,22 @@ Do not attempt to reproduce Live2D Cubism binary compatibility in the first vers
 
 SkiaSharp is already used by Infrastructure and is the initial 2D raster backend. Keep the renderer isolated behind a narrow contract so a GPU renderer can be added later without changing project data or Application workflows.
 
-## 8. Milestones
+## 8. Milestones and progress tracking
 
-### M0 — architecture and project format
-- [x] Inspect current main architecture, conventions, composition root and image limits.
-- [x] Create feature branch from latest main.
-- [x] Record the implementation contract and staged delivery plan.
-- [ ] Review/approve project manifest schema and layer-role vocabulary.
+The milestone definitions, task-level checklists, completion gates and current status are maintained in the single progress tracker: [Character Studio — milestone tracker](Character-Studio-Milestones.md). Update that document in the same commit/PR as implementation work. Do not maintain a second independent checklist here.
 
-### M1 — ComfyUI connection and job infrastructure
-- [ ] Provider-neutral AI capability and generation contracts in Application.
-- [ ] ComfyUI settings and source-generated persistence metadata.
-- [ ] HTTP client: health/system stats, object info, image upload, queue, history, output download and cancellation.
-- [ ] Typed failures for unavailable server, invalid workflow, missing nodes, model missing, rejected prompt, timeout, cancellation and invalid output.
-- [ ] Offline tests with fake HttpMessageHandler and fixture responses.
-
-### M2 — project storage and import
-- [ ] Versioned project manifest and atomic project store.
-- [ ] Source image import with dimension/memory validation and hash.
-- [ ] Layer catalog, preview composition and project recovery tests.
-
-### M3 — AI decomposition
-- [ ] Versioned ComfyUI workflow templates and capability validation.
-- [ ] Analysis/decomposition request and editable proposal.
-- [ ] Mask/layer extraction, inpainting refinement and alpha QA.
-- [ ] User approval before committing generated assets.
-
-### M4 — Character Studio editor
-- [ ] Avalonia view/controller/state and project navigation.
-- [ ] Layer panel, canvas, zoom/pan, visibility/opacity/order controls.
-- [ ] Layer replacement/regeneration and operation progress/cancellation.
-
-### M5 — rig and animation
-- [ ] Rig data schema and mesh editor.
-- [ ] Runtime deformation, forward kinematics and expressions.
-- [ ] Hair/cloth physics and deterministic preview.
-- [ ] Save/load round-trip and rendering tests.
-
-### M6 — face tracking and desktop pet
-- [ ] Local MediaPipe integration and ARKit 52 mapping.
-- [ ] One Euro filtering and optional local microphone lip-sync.
-- [ ] Privacy mode and transparent always-on-top desktop window.
-
-
-## 11. Current implementation status
+## 9. Current implementation status
 
 M1 has started on `feature/character-studio-comfyui`:
-- Application now defines provider-neutral backend capability and generation/job lifecycle contracts.
+- Application defines provider-neutral backend capability and generation/job lifecycle contracts.
 - Infrastructure contains the ComfyUI HTTP client for system stats, node discovery, image upload, prompt submission, history retrieval, output download and interrupt.
 - ComfyUI transport requests have bounded timeouts and response sizes, caller cancellation, and typed failure categories.
 - App persists the ComfyUI endpoint using source-generated JSON metadata and registers the backend in `DesktopComposition`.
 - Offline HTTP-client tests have been added. They have **not yet been executed**, so M1 remains in progress.
 
-The Character Studio settings UI, workflow templates, ComfyUI generation-provider implementation and end-to-end generation flow are not complete yet. These remain part of the upcoming editor/workflow milestones; do not treat the presence of the HTTP client as proof that character generation is usable.
+The Character Studio settings UI, workflow templates, ComfyUI generation-provider implementation and end-to-end generation flow are not complete yet. Do not treat the presence of the HTTP client as proof that character generation is usable.
 
-## 9. Non-goals for the first milestone
+## 10. Non-goals for the first milestone
 
 - No Python worker or Python code embedded into PictureMobver.
 - No automatic installation of ComfyUI, Python, CUDA, model weights or custom nodes.
@@ -206,7 +167,7 @@ The Character Studio settings UI, workflow templates, ComfyUI generation-provide
 - No face-camera activation without explicit user action and visible camera state.
 - No changes to existing gallery providers, download workflows, Local Library tag/duplicate semantics or media database schema.
 
-## 10. Acceptance criteria
+## 11. Acceptance criteria
 
 A milestone is complete only when:
 - Its Application use cases run without constructing Avalonia controls.
