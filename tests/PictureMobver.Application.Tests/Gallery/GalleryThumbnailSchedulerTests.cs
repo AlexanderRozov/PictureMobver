@@ -72,4 +72,39 @@ public sealed class GalleryThumbnailSchedulerTests
         Assert.Equal(24, indexes.Length);
         Assert.Equal(8, indexes[0]);
     }
+    [Fact]
+    public void GetVisibleIndexes_ForFiftyThousandResults_ReturnsOnlyViewportAndOverscan()
+    {
+        const int itemCount = 50_000;
+        var scheduler = new GalleryThumbnailScheduler();
+
+        var indexes = scheduler.GetVisibleIndexes(
+            itemCount,
+            viewportWidth: 1_820,
+            viewportHeight: 904,
+            verticalOffset: 1_000_000);
+
+        Assert.Equal(80, indexes.Length);
+        Assert.Equal(44_220, indexes[0]);
+        Assert.Equal(44_299, indexes[^1]);
+        Assert.All(indexes, index => Assert.InRange(index, 0, itemCount - 1));
+    }
+
+    [Fact]
+    public void CreateNextBatch_ForFiftyThousandResults_StaysWithinConfiguredBatchLimit()
+    {
+        const int itemCount = 50_000;
+        const int batchSize = 32;
+        var scheduler = new GalleryThumbnailScheduler();
+        var items = Enumerable.Repeat(new GalleryThumbnailItemState(false, false), itemCount).ToArray();
+        var visible = Enumerable.Range(20_000, 80).ToArray();
+
+        var batch = scheduler.CreateNextBatch(items, visible, batchSize, maximumVisiblePriority: 24);
+
+        Assert.Equal(batchSize, batch.Length);
+        Assert.Equal(visible.Take(24), batch.Take(24));
+        Assert.All(batch, index => Assert.InRange(index, 0, itemCount - 1));
+        Assert.Equal(batch.Length, batch.Distinct().Count());
+    }
+
 }
