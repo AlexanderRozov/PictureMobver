@@ -63,8 +63,8 @@ Sizes: S, M, L are relative effort, not time. `requires` marks work needing a GP
 | WP16-01 | 6 | M | engine | WP15-01 | Unity exporter and importer for materials | engine test passes |
 | WP19-03 | 6 | M | - | WP19-01, WP04-01, WP05-01, WP15-01 | Remaining endpoints: references, releases, export, audit | endpoint tests |
 | WP10-02 | 7 | M | gpu | WP10-01, WP07-02, WP00-05 | Material on GPU, optional Marigold | 1K set from 35 images |
-| WP22-01 | 7 | L | - | WP19-03 | Embedded PictureMobver Character Studio shell, project browser, canvas and layer stack via Mref client | controller/view-model tests |
-| WP22-02 | 8 | L | - | WP22-01, WP16-01 | Embedded decomposition review, rig and animation workspace | editor round-trip and interaction tests |
+| WP22-01 | 7 | L | - | WP19-03 | General app: projects, inbox, reference board, generate and queue | view-model tests |
+| WP22-02 | 8 | L | - | WP22-01, WP16-01 | General app: review, releases, export diff and setup | view-model tests |
 
 ## Milestone M4
 | WP | Wave | Size | Requires | Depends on | Deliverable | Done when |
