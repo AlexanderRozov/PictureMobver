@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using System.Runtime.InteropServices;
 using System.Text.Json;
 using PictureMobver.Application.CharacterStudio;
 using PictureMobver.Application.Imaging;
@@ -15,7 +16,7 @@ namespace PictureMobver.Infrastructure.CharacterStudio;
 public sealed class CharacterProjectStore : ICharacterProjectStore
 {
     private const int CurrentSchemaVersion = 1;
-    private const long MaximumSourceBytes = 256L * 1024 * 1024;
+    private const long MaximumSourceBytes = 128L * 1024 * 1024;
     private const int MaximumManifestBytes = 4 * 1024 * 1024;
     private const int MaximumLayers = 512;
 
@@ -139,7 +140,7 @@ public sealed class CharacterProjectStore : ICharacterProjectStore
             cancellationToken).ConfigureAwait(false)
             ?? throw new InvalidDataException("Character project manifest is empty.");
 
-        ValidateManifest(project, projectId, projectDirectory);
+        ValidateManifest(project, projectId);
         await ValidateAssetAsync(projectDirectory, project.Source, cancellationToken).ConfigureAwait(false);
         foreach (var layer in project.Layers)
             await ValidateAssetAsync(projectDirectory, layer.Asset, cancellationToken).ConfigureAwait(false);
@@ -156,7 +157,7 @@ public sealed class CharacterProjectStore : ICharacterProjectStore
         if (!Directory.Exists(projectDirectory))
             throw new DirectoryNotFoundException("The character project does not exist.");
 
-        ValidateManifest(project, project.Id, projectDirectory);
+        ValidateManifest(project, project.Id);
         await ValidateAssetAsync(projectDirectory, project.Source, cancellationToken).ConfigureAwait(false);
         foreach (var layer in project.Layers)
             await ValidateAssetAsync(projectDirectory, layer.Asset, cancellationToken).ConfigureAwait(false);
@@ -206,7 +207,9 @@ public sealed class CharacterProjectStore : ICharacterProjectStore
 
     private static (int Width, int Height) ReadEncodedDimensions(ReadOnlyMemory<byte> encodedImage)
     {
-        using var stream = new MemoryStream(encodedImage.ToArray(), writable: false);
+        using var stream = MemoryMarshal.TryGetArray(encodedImage, out var segment) && segment.Array is not null
+            ? new MemoryStream(segment.Array, segment.Offset, segment.Count, writable: false, publiclyVisible: false)
+            : new MemoryStream(encodedImage.ToArray(), writable: false);
         using var codec = SKCodec.Create(stream)
             ?? throw new InvalidDataException("Character source is not a supported image.");
         return ValidateEncodedDimensions(codec.Info.Width, codec.Info.Height);
@@ -232,7 +235,7 @@ public sealed class CharacterProjectStore : ICharacterProjectStore
         return (width, height);
     }
 
-    private static void ValidateManifest(CharacterProject project, Guid expectedId, string projectDirectory)
+    private static void ValidateManifest(CharacterProject project, Guid expectedId)
     {
         if (project.SchemaVersion != CurrentSchemaVersion)
             throw new InvalidDataException($"Unsupported character project schema version: {project.SchemaVersion}.");
@@ -241,6 +244,8 @@ public sealed class CharacterProjectStore : ICharacterProjectStore
         if (string.IsNullOrWhiteSpace(project.Name) || project.Name.Length > 160)
             throw new InvalidDataException("Character project name is invalid.");
         ValidateCanvas(project.Canvas.Width, project.Canvas.Height);
+        if (project.Source.Width != project.Canvas.Width || project.Source.Height != project.Canvas.Height)
+            throw new InvalidDataException("Character canvas dimensions must match the source image.");
         if (project.Layers is null || project.Layers.Count > MaximumLayers)
             throw new InvalidDataException($"Character project cannot contain more than {MaximumLayers} layers.");
         ValidateAssetReference(project.Source);
@@ -257,7 +262,6 @@ public sealed class CharacterProjectStore : ICharacterProjectStore
             ValidateAssetReference(layer.Asset);
         }
 
-        _ = projectDirectory;
     }
 
     private static void ValidateAssetReference(CharacterAssetReference asset)
@@ -270,8 +274,7 @@ public sealed class CharacterProjectStore : ICharacterProjectStore
             asset.SizeBytes <= 0 ||
             asset.Width <= 0 || asset.Height <= 0 ||
             asset.Width > ImageDecodeLimits.MaximumImageDimension ||
-            asset.Height > ImageDecodeLimits.MaximumImageDimension ||
-            (long)asset.Width * asset.Height > ImageDecodeLimits.MaximumDecodedPixels)
+            asset.Height > ImageDecodeLimits.MaximumImageDimension)
         {
             throw new InvalidDataException("Character asset metadata is invalid or exceeds image limits.");
         }
@@ -281,8 +284,7 @@ public sealed class CharacterProjectStore : ICharacterProjectStore
     {
         if (width <= 0 || height <= 0 ||
             width > ImageDecodeLimits.MaximumImageDimension ||
-            height > ImageDecodeLimits.MaximumImageDimension ||
-            (long)width * height > ImageDecodeLimits.MaximumDecodedPixels)
+            height > ImageDecodeLimits.MaximumImageDimension)
         {
             throw new InvalidDataException("Character canvas dimensions are invalid or exceed image limits.");
         }
