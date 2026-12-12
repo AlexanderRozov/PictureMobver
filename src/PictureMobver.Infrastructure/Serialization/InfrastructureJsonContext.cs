@@ -1,4 +1,5 @@
 using PictureMobver.Application.Gallery;
+using PictureMobver.Core.CharacterStudio;
 using PictureMobver.Application.Gallery.Download;
 using PictureMobver.Core.Duplicates;
 using PictureMobver.Core.Models;
@@ -22,6 +23,7 @@ namespace PictureMobver.Infrastructure.Serialization;
 [JsonSerializable(typeof(GalleryBrowserSessionState))]
 [JsonSerializable(typeof(List<GalleryDownloadQueueItem>))]
 [JsonSerializable(typeof(GalleryPost))]
+[JsonSerializable(typeof(CharacterProject))]
 internal partial class InfrastructureJsonContext : JsonSerializerContext
 {
     internal static InfrastructureJsonContext CamelCase { get; } = new(
