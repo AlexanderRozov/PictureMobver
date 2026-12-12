@@ -6,6 +6,7 @@ namespace PictureMobver.App.Configuration;
 [JsonSourceGenerationOptions(GenerationMode = JsonSourceGenerationMode.Metadata, WriteIndented = true)]
 [JsonSerializable(typeof(AppThemeSettings))]
 [JsonSerializable(typeof(StoredSettings))]
+[JsonSerializable(typeof(ComfyUiSettings))]
 internal partial class AppJsonContext : JsonSerializerContext
 {
 }
