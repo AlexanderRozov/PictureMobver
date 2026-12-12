@@ -1,4 +1,5 @@
 using PictureMobver.Application.Compression;
+using PictureMobver.Application.Imaging;
 using PictureMobver.Infrastructure.Imaging;
 using SkiaSharp;
 
