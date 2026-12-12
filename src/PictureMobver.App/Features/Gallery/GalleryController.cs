@@ -1,3 +1,4 @@
+using PictureMobver.App.Resources;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
@@ -220,7 +221,7 @@ internal sealed partial class GalleryController : IDisposable
         };
         _view.GalleryThumbnailConcurrencySlider.ValueChanged += (_, e) =>
         {
-            _view.GalleryThumbnailConcurrencyLabel.Text = $"{(int)Math.Round(e.NewValue)} workers";
+            _view.GalleryThumbnailConcurrencyLabel.Text = string.Format(Strings.Status_Workers, (int)Math.Round(e.NewValue));
             SaveGalleryBrowserState();
         };
         _view.GalleryAddTagButton.Click += (_, _) => AddGalleryTag(_view.GalleryTagInput.Text);
