@@ -799,4 +799,48 @@ public sealed class EHentaiGalleryProviderTests
         }
     }
 
+    [Fact]
+    public async Task Single_image_download_replaces_corrupt_existing_file()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "PictureMobverTests", Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        var existingPath = Path.Combine(root, "e-hentai_9102.jpg");
+        await File.WriteAllTextAsync(existingPath, "<html>not an image</html>");
+
+        using var client = new HttpClient(new EHentaiTestHttpMessageHandler(request =>
+        {
+            var uri = request.RequestUri!;
+            if (uri.Host == "e-hentai.org")
+            {
+                var html = uri.AbsolutePath.StartsWith("/s/", StringComparison.Ordinal)
+                    ? "<html><img id='img' src='https://cdn.example.test/image.jpg'></html>"
+                    : "<div>1 pages</div><a href='/s/token/9102-1'>1</a>";
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent(html, Encoding.UTF8, "text/html")
+                };
+            }
+
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new ByteArrayContent([0xFF, 0xD8, 0xFF, 0xD9])
+                { Headers = { ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("image/jpeg") } }
+            };
+        }));
+        using var provider = new EHentaiGalleryProvider(client);
+        var post = new GalleryPost("e-hentai", 9102, "https://e-hentai.org/g/9102/token/",
+            "https://e-hentai.org/g/9102/token/", [], null, null, null, null, ".html");
+
+        try
+        {
+            var result = await provider.DownloadSingleImageAsync(post, root);
+            Assert.Equal(existingPath, result);
+            Assert.Equal(new byte[] { 0xFF, 0xD8, 0xFF, 0xD9 }, await File.ReadAllBytesAsync(result));
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
 }
