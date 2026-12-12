@@ -64,8 +64,7 @@ public sealed class ImageFileHasher
             encodedOrigin = codec.EncodedOrigin;
 
             if (width <= 0 || height <= 0 ||
-                width > ImageDecodeLimits.MaximumImageDimension || height > ImageDecodeLimits.MaximumImageDimension ||
-                (long)width * height > ImageDecodeLimits.MaximumDecodedPixels)
+                width > ImageDecodeLimits.MaximumImageDimension || height > ImageDecodeLimits.MaximumImageDimension)
                 throw new InvalidDataException($"Image dimensions are outside the supported limit ({width}x{height}).");
 
             isAnimated = codec.FrameCount > 1;
