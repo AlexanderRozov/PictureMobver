@@ -11,12 +11,12 @@ public sealed class ComfyUiClientTests
     [Fact]
     public async Task GetStatusAsync_returns_version_and_device()
     {
-        using var client = CreateClient(_ => JsonResponse("""
+        using var client = CreateClient(_ => Task.FromResult(JsonResponse("""
             {
               "system": { "comfyui_version": "0.3.26" },
               "devices": [{ "name": "NVIDIA GeForce RTX" }]
             }
-            """));
+            """)));
 
         var result = await client.GetStatusAsync();
 
@@ -145,7 +145,7 @@ public sealed class ComfyUiClientTests
     [Fact]
     public async Task GetStatusAsync_reports_invalid_json_as_unavailable()
     {
-        using var client = CreateClient(_ => JsonResponse("not-json"));
+        using var client = CreateClient(_ => Task.FromResult(JsonResponse("not-json")));
 
         var result = await client.GetStatusAsync();
 
