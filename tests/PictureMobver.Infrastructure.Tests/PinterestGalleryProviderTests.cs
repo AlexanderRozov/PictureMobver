@@ -1,8 +1,7 @@
-using System.Net;
-using System.Net.Http.Headers;
-using System.Text;
 using PictureMobver.Core.Models;
 using PictureMobver.Infrastructure.Sources.Pinterest;
+using System.Net;
+using System.Text;
 
 namespace PictureMobver.Infrastructure.Tests;
 

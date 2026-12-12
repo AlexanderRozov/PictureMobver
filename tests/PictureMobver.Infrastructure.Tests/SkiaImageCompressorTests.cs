@@ -1,5 +1,5 @@
-using PictureMobver.Infrastructure.Compression;
 using PictureMobver.Application.Compression;
+using PictureMobver.Infrastructure.Compression;
 using SkiaSharp;
 
 namespace PictureMobver.Infrastructure.Tests;
@@ -124,11 +124,11 @@ public sealed class SkiaImageCompressorTests
         var random = new Random(42);
 
         for (var y = 0; y < size; y++)
-        for (var x = 0; x < size; x++)
-            bitmap.SetPixel(x, y, new SKColor(
-                (byte)random.Next(256),
-                (byte)random.Next(256),
-                (byte)random.Next(256)));
+            for (var x = 0; x < size; x++)
+                bitmap.SetPixel(x, y, new SKColor(
+                    (byte)random.Next(256),
+                    (byte)random.Next(256),
+                    (byte)random.Next(256)));
 
         using var image = SKImage.FromBitmap(bitmap);
         using var encoded = image.Encode(SKEncodedImageFormat.Jpeg, 100);

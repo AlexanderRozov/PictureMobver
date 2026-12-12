@@ -1,8 +1,8 @@
+using Microsoft.Extensions.Logging;
 using PictureMobver.Core.Abstractions;
 using PictureMobver.Core.Models;
-using PictureMobver.Infrastructure.Downloads;
 using PictureMobver.Infrastructure.Diagnostics;
-using Microsoft.Extensions.Logging;
+using PictureMobver.Infrastructure.Downloads;
 using System.Diagnostics;
 using System.Net.Http.Headers;
 using System.Text.Json;

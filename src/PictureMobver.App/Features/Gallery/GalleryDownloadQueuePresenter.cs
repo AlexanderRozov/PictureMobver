@@ -2,7 +2,6 @@ using PictureMobver.App.Resources;
 using PictureMobver.App.ViewModels;
 using PictureMobver.Application.Gallery.Download;
 using PictureMobver.Core.Abstractions;
-using PictureMobver.Core.Models;
 
 namespace PictureMobver.App.Features.Gallery;
 

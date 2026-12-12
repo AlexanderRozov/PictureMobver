@@ -1,4 +1,3 @@
-using System.Net.Http;
 using PictureMobver.Core.Models;
 using PictureMobver.Infrastructure.Sources.Pinterest;
 

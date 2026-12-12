@@ -1,7 +1,6 @@
-using PictureMobver.App.Resources;
 using Avalonia.Controls;
+using PictureMobver.App.Resources;
 using PictureMobver.Application.Gallery;
-using PictureMobver.Core.Abstractions;
 
 namespace PictureMobver.App.Features.Gallery;
 

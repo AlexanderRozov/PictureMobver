@@ -1,16 +1,14 @@
-using PictureMobver.Application.Gallery;
+using PictureMobver.Application.Gallery.Download;
 using PictureMobver.Core.Models;
 using PictureMobver.Infrastructure.Gallery;
+using PictureMobver.Infrastructure.Sources.Danboru;
+using PictureMobver.Infrastructure.Sources.E621;
 using PictureMobver.Infrastructure.Sources.EHentai;
-using PictureMobver.Infrastructure.Sources.Yandere;
 using PictureMobver.Infrastructure.Sources.Gelboru;
 using PictureMobver.Infrastructure.Sources.Rule34;
-
+using PictureMobver.Infrastructure.Sources.Yandere;
 using System.Net;
 using System.Text;
-using PictureMobver.Infrastructure.Sources.E621;
-using PictureMobver.Infrastructure.Sources.Danboru;
-using PictureMobver.Application.Gallery.Download;
 
 namespace PictureMobver.Infrastructure.Tests;
 

@@ -64,7 +64,7 @@ public sealed class ResumableMediaTransferTests
         }
     }
 
-    
 
-    
+
+
 }

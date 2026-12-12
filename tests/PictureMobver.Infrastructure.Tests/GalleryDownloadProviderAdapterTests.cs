@@ -1,9 +1,7 @@
-using System.Net;
-using PictureMobver.Application.Gallery;
 using PictureMobver.Application.Gallery.Download;
 using PictureMobver.Application.Results;
 using PictureMobver.Core.Models;
-using PictureMobver.Infrastructure.Downloads;
+using System.Net;
 
 namespace PictureMobver.Infrastructure.Tests;
 
@@ -55,5 +53,5 @@ public sealed class GalleryDownloadProviderAdapterTests
             adapter.DownloadAsync(provider, Post, Path.GetTempPath(), null, cancellation.Token));
     }
 
-    
+
 }

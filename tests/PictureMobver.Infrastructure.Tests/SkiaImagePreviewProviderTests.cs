@@ -244,5 +244,5 @@ public sealed class SkiaImagePreviewProviderTests
         return data.ToArray();
     }
 
-    
+
 }

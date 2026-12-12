@@ -1,5 +1,4 @@
 using Avalonia.Controls;
-using Avalonia.Platform;
 
 namespace PictureMobver.App.Features.Gallery;
 

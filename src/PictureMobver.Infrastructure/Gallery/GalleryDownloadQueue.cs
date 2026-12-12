@@ -1,5 +1,3 @@
-using System.Collections.Concurrent;
-using System.Text.Json;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Logging;
 using PictureMobver.Application.Gallery;
@@ -10,6 +8,8 @@ using PictureMobver.Core.Models;
 using PictureMobver.Infrastructure.Diagnostics;
 using PictureMobver.Infrastructure.Downloads;
 using PictureMobver.Infrastructure.Serialization;
+using System.Collections.Concurrent;
+using System.Text.Json;
 
 namespace PictureMobver.Infrastructure.Gallery;
 

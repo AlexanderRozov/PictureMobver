@@ -1,5 +1,5 @@
-using PictureMobver.App.Resources;
 using PictureMobver.App.Features.Compression.Views;
+using PictureMobver.App.Resources;
 using PictureMobver.Application.Compression;
 
 namespace PictureMobver.App;

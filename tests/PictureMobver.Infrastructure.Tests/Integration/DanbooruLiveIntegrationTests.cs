@@ -1,4 +1,3 @@
-using PictureMobver.Infrastructure.Sources;
 using PictureMobver.Infrastructure.Sources.Danboru;
 
 namespace PictureMobver.Infrastructure.Tests.Integration;

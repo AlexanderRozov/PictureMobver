@@ -1,6 +1,5 @@
 using PictureMobver.Application.Gallery.Download;
 using PictureMobver.Core.Models;
-using PictureMobver.Infrastructure.Sources;
 using PictureMobver.Infrastructure.Sources.WallHeaven;
 using System.Net;
 using System.Text;

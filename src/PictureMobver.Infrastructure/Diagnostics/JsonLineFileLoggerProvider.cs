@@ -1,8 +1,8 @@
+using Microsoft.Extensions.Logging;
+using PictureMobver.Infrastructure.Serialization;
 using System.Globalization;
 using System.Text.Json;
 using System.Text.RegularExpressions;
-using Microsoft.Extensions.Logging;
-using PictureMobver.Infrastructure.Serialization;
 
 namespace PictureMobver.Infrastructure.Diagnostics;
 
@@ -24,14 +24,14 @@ internal sealed class JsonLineFileLoggerProvider : ILoggerProvider
     }
 
     internal void EndScope(ScopeNode node)
-{
-    if (ReferenceEquals(_currentScope.Value, node))
-        _currentScope.Value = node.Parent;
-}
+    {
+        if (ReferenceEquals(_currentScope.Value, node))
+            _currentScope.Value = node.Parent;
+    }
 
-internal void Write(
-        string category, LogLevel level, EventId eventId, string message,
-        Exception? exception, IReadOnlyDictionary<string, string?> properties)
+    internal void Write(
+            string category, LogLevel level, EventId eventId, string message,
+            Exception? exception, IReadOnlyDictionary<string, string?> properties)
     {
         try
         {

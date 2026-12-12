@@ -1,4 +1,3 @@
-using PictureMobver.App;
 using PictureMobver.Application.Imaging;
 using Xunit;
 

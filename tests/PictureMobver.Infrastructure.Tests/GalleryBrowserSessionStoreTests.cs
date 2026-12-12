@@ -1,6 +1,5 @@
 using PictureMobver.Application.Gallery;
 using PictureMobver.Infrastructure.Gallery;
-using Xunit;
 
 namespace PictureMobver.Infrastructure.Tests;
 

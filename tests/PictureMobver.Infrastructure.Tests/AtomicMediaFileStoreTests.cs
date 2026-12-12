@@ -109,7 +109,7 @@ public sealed class AtomicMediaFileStoreTests
         finally { Directory.Delete(directory, recursive: true); }
     }
 
-    
 
-    
+
+
 }

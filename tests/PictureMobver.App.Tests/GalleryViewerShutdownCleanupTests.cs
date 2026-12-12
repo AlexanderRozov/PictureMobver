@@ -1,4 +1,3 @@
-using PictureMobver.App;
 using Xunit;
 
 namespace PictureMobver.App.Tests;

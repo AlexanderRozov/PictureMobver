@@ -1,8 +1,7 @@
-using PictureMobver.App.Resources;
-using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Platform;
 using Avalonia.Threading;
+using PictureMobver.App.Resources;
 using PictureMobver.App.ViewModels;
 using System.Text.Json;
 

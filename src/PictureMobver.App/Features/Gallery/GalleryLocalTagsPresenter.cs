@@ -1,9 +1,8 @@
-using PictureMobver.App.Resources;
 using Avalonia.Controls;
 using Avalonia.Media;
 using PictureMobver.App.Features.Shell;
+using PictureMobver.App.Resources;
 using PictureMobver.Application.Gallery;
-using PictureMobver.Core.Models;
 
 namespace PictureMobver.App.Features.Gallery;
 

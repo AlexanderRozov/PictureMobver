@@ -1,5 +1,5 @@
-using PictureMobver.App.Resources;
 using Avalonia.Threading;
+using PictureMobver.App.Resources;
 using PictureMobver.Application.Gallery;
 using PictureMobver.Application.Gallery.Download;
 using PictureMobver.Core.Abstractions;

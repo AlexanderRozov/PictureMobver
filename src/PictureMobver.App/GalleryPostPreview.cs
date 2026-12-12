@@ -1,7 +1,7 @@
-using PictureMobver.Application.Gallery;
 using Avalonia;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
+using PictureMobver.Application.Gallery;
 using PictureMobver.Core.Models;
 using System.ComponentModel;
 using System.Runtime.CompilerServices;

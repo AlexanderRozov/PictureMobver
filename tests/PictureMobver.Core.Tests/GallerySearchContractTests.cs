@@ -53,5 +53,5 @@ public sealed class GallerySearchContractTests
 
         Assert.Throws<ArgumentException>(() => request.ToQueryText());
     }
-    
+
 }

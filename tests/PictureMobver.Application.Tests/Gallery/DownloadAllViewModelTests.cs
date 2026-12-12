@@ -1,4 +1,3 @@
-using PictureMobver.Application.Gallery;
 using PictureMobver.Application.Gallery.Download;
 using Xunit;
 

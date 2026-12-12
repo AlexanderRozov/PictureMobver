@@ -1,9 +1,9 @@
-using PictureMobver.App.Resources;
-using PictureMobver.Application.LocalLibrary;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Media;
+using PictureMobver.App.Resources;
+using PictureMobver.Application.LocalLibrary;
 using PictureMobver.Application.Tags;
 using PictureMobver.Core.Tags;
 

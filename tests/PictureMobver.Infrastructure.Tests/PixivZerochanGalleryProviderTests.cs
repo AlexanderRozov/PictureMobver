@@ -1,4 +1,3 @@
-using PictureMobver.Infrastructure.Sources;
 using PictureMobver.Infrastructure.Sources.Pixiv;
 using PictureMobver.Infrastructure.Sources.Zerochan;
 using System.Net;
@@ -183,5 +182,5 @@ public sealed class PixivZerochanGalleryProviderTests
         return clone;
     }
 
-    
+
 }

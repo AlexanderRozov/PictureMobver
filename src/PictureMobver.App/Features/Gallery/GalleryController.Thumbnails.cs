@@ -1,11 +1,10 @@
-using PictureMobver.App.Resources;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media.Imaging;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using PictureMobver.App.Resources;
 using PictureMobver.Application.Gallery;
-using PictureMobver.Core.Models;
 
 namespace PictureMobver.App.Features.Gallery;
 

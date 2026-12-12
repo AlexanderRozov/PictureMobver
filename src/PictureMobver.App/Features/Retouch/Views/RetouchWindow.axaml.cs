@@ -1,7 +1,7 @@
-using PictureMobver.App.Resources;
 using Avalonia.Controls;
-using PictureMobver.Core.Retouch.Models;
+using PictureMobver.App.Resources;
 using PictureMobver.Core.Retouch.Abstractions;
+using PictureMobver.Core.Retouch.Models;
 
 namespace PictureMobver.App.Features.Retouch.Views;
 

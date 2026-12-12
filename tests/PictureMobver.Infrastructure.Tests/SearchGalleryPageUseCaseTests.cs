@@ -61,5 +61,5 @@ public sealed class SearchGalleryPageUseCaseTests
             useCase.ExecuteAsync("missing", new GallerySearchRequest("test")));
     }
 
-    
+
 }

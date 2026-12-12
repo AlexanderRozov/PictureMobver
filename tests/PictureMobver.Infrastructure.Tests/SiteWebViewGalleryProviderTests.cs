@@ -1,6 +1,4 @@
-using System.Net;
 using PictureMobver.Infrastructure.Sources.SiteWebView;
-using Xunit;
 
 namespace PictureMobver.Infrastructure.Tests;
 

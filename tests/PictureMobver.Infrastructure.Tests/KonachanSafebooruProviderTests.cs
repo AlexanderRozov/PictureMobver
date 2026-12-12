@@ -1,8 +1,8 @@
 using PictureMobver.Core.Models;
+using PictureMobver.Infrastructure.Sources.Konchan;
+using PictureMobver.Infrastructure.Sources.Safeboru;
 using System.Net;
 using System.Text;
-using PictureMobver.Infrastructure.Sources.Safeboru;
-using PictureMobver.Infrastructure.Sources.Konchan;
 namespace PictureMobver.Infrastructure.Tests;
 
 public sealed class KonachanSafebooruProviderTests
@@ -173,5 +173,5 @@ public sealed class KonachanSafebooruProviderTests
             Content = new StringContent(json, Encoding.UTF8, "application/json")
         };
 
-    
+
 }

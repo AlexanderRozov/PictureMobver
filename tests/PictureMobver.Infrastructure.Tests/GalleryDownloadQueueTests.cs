@@ -1,7 +1,7 @@
-using System.Net;
+using PictureMobver.Application.Gallery.Download;
 using PictureMobver.Core.Models;
 using PictureMobver.Infrastructure.Gallery;
-using PictureMobver.Application.Gallery.Download;
+using System.Net;
 
 namespace PictureMobver.Infrastructure.Tests;
 
@@ -228,7 +228,7 @@ public sealed class GalleryDownloadQueueTests
             var provider = new QueueTestFakeProvider(PngBytes);
 
             GalleryDownloadQueue galleryDownloadQueue = new(Path.Combine(directory, "queue.db"));
-            
+
             var post = CreatePost(1);
 
             await galleryDownloadQueue.LoadAsync();
@@ -313,5 +313,5 @@ public sealed class GalleryDownloadQueueTests
         return path;
     }
 
-    
+
 }

@@ -1,5 +1,5 @@
-using System.Text.Json;
 using PictureMobver.Infrastructure.Sources.Danboru;
+using System.Text.Json;
 
 namespace PictureMobver.Infrastructure.Tests;
 
@@ -45,7 +45,7 @@ public sealed class DanbooruJsonParserTests
         using var document = JsonDocument.Parse("""{"file_url":"https://cdn.donmai.us/file.jpg"}""");
         Assert.Null(DanbooruJsonParser.ParsePost(document.RootElement, BaseUri));
     }
-    
+
     private static string ReadFixture(string fileName)
     {
         var assembly = typeof(DanbooruJsonParserTests).Assembly;

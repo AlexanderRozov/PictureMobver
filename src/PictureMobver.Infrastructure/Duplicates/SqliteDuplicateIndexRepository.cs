@@ -1,7 +1,6 @@
-using PictureMobver.Infrastructure.Storage;
-using PictureMobver.Infrastructure.Serialization;
-using Microsoft.Data.Sqlite;
 using PictureMobver.Core.Duplicates;
+using PictureMobver.Infrastructure.Serialization;
+using PictureMobver.Infrastructure.Storage;
 using System.Text.Json;
 
 namespace PictureMobver.Infrastructure.Duplicates;

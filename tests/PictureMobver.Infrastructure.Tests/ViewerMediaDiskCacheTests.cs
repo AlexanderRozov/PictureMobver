@@ -1,5 +1,5 @@
-using PictureMobver.Infrastructure.Caching;
 using PictureMobver.Application.Gallery;
+using PictureMobver.Infrastructure.Caching;
 
 namespace PictureMobver.Infrastructure.Tests;
 
@@ -79,5 +79,5 @@ public sealed class ViewerMediaDiskCacheTests
         await cache.DisposeAsync();
         Assert.False(File.Exists(active.Path));
     }
-    
+
 }
