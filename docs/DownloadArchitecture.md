@@ -27,7 +27,7 @@ Infrastructure (HTTP adapters, file store, SQLite, codecs)
 - **Infrastructure:** implements provider adapters, HTTP transport, streaming file writes, validation, SQLite repositories and image codecs.
 - **App:** invokes application use cases and renders state. It may reference Infrastructure only in the composition root to construct implementations; window code must not own HTTP, retry, persistence or file-finalization policy.
 
-The current App project references Infrastructure directly and the queue is still called from window orchestration. That is a migration debt, not the desired boundary. Extract ports into Core/Application first, then move orchestration out of the windows in small functional commits.
+The App project references Infrastructure for desktop composition, but concrete providers and repositories are now created there through explicit DI registrations. Feature presenters consume Application contracts; remaining presenter-owned orchestration is tracked in [issue #28](https://github.com/AlexanderRozov/PictureMobver/issues/28). Continue moving workflow policy behind Application ports without moving Avalonia controls or dispatch into Application.
 
 ## One item, one immutable identity
 
@@ -117,7 +117,7 @@ Use one tested parser for gallery pages, image pages, pagination and full-image 
 
 ## Application ownership migration
 
-The detailed migration sequence is tracked in [Application Orchestration Refactoring Plan](Application-Orchestration-Refactoring-Plan.md).
+The remaining orchestration follow-up is tracked in [issue #28](https://github.com/AlexanderRozov/PictureMobver/issues/28).
 
 The target is deliberately **three workflow coordinators over a shared item-transfer path**, not one universal downloader:
 
@@ -155,7 +155,7 @@ The discovery-driven Download All worker pipeline is now owned by Application's 
 - shared `GalleryPostDownloadService` retry path and normalized outcome recording;
 - immutable item, lane and progress events for the App presenter.
 
-App remains the adapter between live gallery discovery and the coordinator. It supplies the current local-file lookup result and updates Avalonia preview state/local index from coordinator events. Failure log file access is provided by Infrastructure through `IDownloadAllFailureLog`. Existing destination/session JSON persistence and the settings dialog remain in App pending the session-store-port migration.
+App remains the adapter between live gallery discovery and the coordinator. It supplies the current local-file lookup result and updates Avalonia preview state/local index from coordinator events. Failure log file access is provided by Infrastructure through `IDownloadAllFailureLog`. The settings dialog and user interaction remain in App; settings/session persistence is behind the Application store port and implemented by Infrastructure.
 
 Focused coordinator tests were added for success, duplicate suppression and extension filtering. They have not been executed; no build or CI was run.
 
