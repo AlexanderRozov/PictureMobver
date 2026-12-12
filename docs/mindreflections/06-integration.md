@@ -31,7 +31,7 @@ mref-host.exe (headless .NET 10 daemon)
        └── persistence / scheduler / GPU lease
 ```
 
-There is no `PictureMobver.MindReflections.App` desktop project in this integration. Do not create a second Avalonia application for Character Studio.
+The existing `PictureMobver.MindReflections.App` may remain for general material/prop/sprite/motion workflows. It is not the Character Studio editor. Do not duplicate the Character Studio canvas, layer, rig or animation workspace there; that editor exists only inside PictureMobver.
 
 ## Dependency and ownership rules
 
