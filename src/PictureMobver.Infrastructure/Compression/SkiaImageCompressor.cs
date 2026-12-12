@@ -89,13 +89,16 @@ public sealed class SkiaImageCompressor : IImageCompressor
                     CompressionStatus.SkippedAnimated, "Animated images are not processed in this version.");
 
             var imageInfo = codec.Info;
+            if (imageInfo.Width <= 0 || imageInfo.Height <= 0 ||
+                imageInfo.Width > MaximumImageDimension || imageInfo.Height > MaximumImageDimension)
+                return new CompressionItemResult(sourcePath, null, sourceInfo.Length, 0,
+                    CompressionStatus.SkippedUnsupported, "Image dimensions exceed the 10000px safety limit.");
+
             var decodedBytes = (long)imageInfo.Width * imageInfo.Height * 4;
             var peakDecodedBytes = codec.EncodedOrigin == SKEncodedOrigin.TopLeft
                 ? decodedBytes
                 : checked(decodedBytes * 2);
-            if (imageInfo.Width <= 0 || imageInfo.Height <= 0 ||
-                imageInfo.Width > MaximumImageDimension || imageInfo.Height > MaximumImageDimension ||
-                peakDecodedBytes > MaximumDecodedImageBytes)
+            if (peakDecodedBytes > MaximumDecodedImageBytes)
                 return new CompressionItemResult(sourcePath, null, sourceInfo.Length, 0,
                     CompressionStatus.SkippedUnsupported, "Image dimensions exceed the 10000px or 128 MiB decoded working-set limit.");
 
