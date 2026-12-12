@@ -1,3 +1,4 @@
+using PictureMobver.Infrastructure.Storage;
 using PictureMobver.Infrastructure.Serialization;
 using Microsoft.Data.Sqlite;
 using PictureMobver.Core.Duplicates;
@@ -12,7 +13,7 @@ namespace PictureMobver.Infrastructure.Duplicates;
 public sealed class SqliteDuplicateIndexRepository : IDuplicateIndexRepository
 {
     private const int HashVersion = 2;
-    private readonly string _connectionString;
+    private readonly SqliteConnectionFactory _connections;
     private readonly SemaphoreSlim _gate = new(1, 1);
     private bool _initialized;
 
@@ -22,23 +23,14 @@ public sealed class SqliteDuplicateIndexRepository : IDuplicateIndexRepository
             Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
             "PictureMobver", "duplicate-finder.db");
 
-        var directory = Path.GetDirectoryName(Path.GetFullPath(databasePath));
-        if (!string.IsNullOrWhiteSpace(directory)) Directory.CreateDirectory(directory);
-
-        _connectionString = new SqliteConnectionStringBuilder
-        {
-            DataSource = databasePath,
-            Mode = SqliteOpenMode.ReadWriteCreate,
-            Cache = SqliteCacheMode.Shared,
-            Pooling = true
-        }.ToString();
+        _connections = SqliteConnectionFactory.ForFile(databasePath, foreignKeys: false);
     }
 
     public async Task<IReadOnlyList<DuplicateRoot>> GetPersistentRootsAsync(CancellationToken cancellationToken = default)
     {
         await EnsureInitializedAsync(cancellationToken).ConfigureAwait(false);
         var roots = new List<DuplicateRoot>();
-        await using var connection = await OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+        await using var connection = await _connections.OpenAsync(cancellationToken).ConfigureAwait(false);
         await using var command = connection.CreateCommand();
         command.CommandText = "SELECT path, added_at_utc FROM duplicate_roots ORDER BY path COLLATE NOCASE;";
         await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
@@ -51,7 +43,7 @@ public sealed class SqliteDuplicateIndexRepository : IDuplicateIndexRepository
     {
         var fullPath = Path.GetFullPath(path);
         await EnsureInitializedAsync(cancellationToken).ConfigureAwait(false);
-        await using var connection = await OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+        await using var connection = await _connections.OpenAsync(cancellationToken).ConfigureAwait(false);
         await using var command = connection.CreateCommand();
         command.CommandText = """
             INSERT INTO duplicate_roots(path, added_at_utc) VALUES($path, $added)
@@ -65,7 +57,7 @@ public sealed class SqliteDuplicateIndexRepository : IDuplicateIndexRepository
     public async Task RemovePersistentRootAsync(string path, CancellationToken cancellationToken = default)
     {
         await EnsureInitializedAsync(cancellationToken).ConfigureAwait(false);
-        await using var connection = await OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+        await using var connection = await _connections.OpenAsync(cancellationToken).ConfigureAwait(false);
         await using var command = connection.CreateCommand();
         command.CommandText = "DELETE FROM duplicate_roots WHERE path=$path;";
         command.Parameters.AddWithValue("$path", Path.GetFullPath(path));
@@ -78,7 +70,7 @@ public sealed class SqliteDuplicateIndexRepository : IDuplicateIndexRepository
         CancellationToken cancellationToken = default)
     {
         await EnsureInitializedAsync(cancellationToken).ConfigureAwait(false);
-        await using var connection = await OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+        await using var connection = await _connections.OpenAsync(cancellationToken).ConfigureAwait(false);
         await using var command = connection.CreateCommand();
         command.CommandText = """
             SELECT sha256, phash, dhash, is_animated, width, height, format
@@ -107,7 +99,7 @@ public sealed class SqliteDuplicateIndexRepository : IDuplicateIndexRepository
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            await using var connection = await OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+            await using var connection = await _connections.OpenAsync(cancellationToken).ConfigureAwait(false);
             await using var transaction = connection.BeginTransaction();
             foreach (var file in files)
             {
@@ -147,7 +139,7 @@ public sealed class SqliteDuplicateIndexRepository : IDuplicateIndexRepository
     public async Task<DuplicateScanResult?> LoadLastCompletedScanAsync(CancellationToken cancellationToken = default)
     {
         await EnsureInitializedAsync(cancellationToken).ConfigureAwait(false);
-        await using var connection = await OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+        await using var connection = await _connections.OpenAsync(cancellationToken).ConfigureAwait(false);
         await using var command = connection.CreateCommand();
         command.CommandText = "SELECT result_json FROM duplicate_last_scan WHERE id=1;";
         var json = await command.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false) as string;
@@ -166,7 +158,7 @@ public sealed class SqliteDuplicateIndexRepository : IDuplicateIndexRepository
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            await using var connection = await OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+            await using var connection = await _connections.OpenAsync(cancellationToken).ConfigureAwait(false);
             await using var command = connection.CreateCommand();
             command.CommandText = """
                 INSERT INTO duplicate_last_scan(id, result_json) VALUES(1, $json)
@@ -184,7 +176,7 @@ public sealed class SqliteDuplicateIndexRepository : IDuplicateIndexRepository
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            await using var connection = await OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+            await using var connection = await _connections.OpenAsync(cancellationToken).ConfigureAwait(false);
             await using var command = connection.CreateCommand();
             command.CommandText = "DELETE FROM duplicate_last_scan WHERE id=1;";
             await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
@@ -199,7 +191,7 @@ public sealed class SqliteDuplicateIndexRepository : IDuplicateIndexRepository
         try
         {
             if (_initialized) return;
-            await using var connection = await OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+            await using var connection = await _connections.OpenAsync(cancellationToken).ConfigureAwait(false);
             await using var command = connection.CreateCommand();
             command.CommandText = """
                 PRAGMA journal_mode=WAL;
@@ -232,10 +224,5 @@ public sealed class SqliteDuplicateIndexRepository : IDuplicateIndexRepository
         finally { _gate.Release(); }
     }
 
-    private async Task<SqliteConnection> OpenConnectionAsync(CancellationToken cancellationToken)
-    {
-        var connection = new SqliteConnection(_connectionString);
-        await connection.OpenAsync(cancellationToken).ConfigureAwait(false);
-        return connection;
-    }
+
 }

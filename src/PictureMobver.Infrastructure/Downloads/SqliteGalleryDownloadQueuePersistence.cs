@@ -1,3 +1,4 @@
+using PictureMobver.Infrastructure.Storage;
 using PictureMobver.Infrastructure.Serialization;
 using PictureMobver.Application.Gallery;
 using Microsoft.Data.Sqlite;
@@ -10,19 +11,20 @@ namespace PictureMobver.Infrastructure.Downloads;
 /// <summary>SQLite implementation of the gallery queue persistence boundary.</summary>
 public sealed class SqliteGalleryDownloadQueuePersistence : IGalleryDownloadQueuePersistence
 {
-    private readonly string _connectionString;
+    private readonly SqliteConnectionFactory _connections;
 
     public SqliteGalleryDownloadQueuePersistence(string connectionString)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(connectionString);
-        _connectionString = connectionString;
+        _connections = SqliteConnectionFactory.FromConnectionString(
+            connectionString, "PRAGMA synchronous=NORMAL; PRAGMA busy_timeout=5000;");
     }
 
     public Task<Result<GalleryDownloadQueueSnapshot>> LoadSnapshotAsync(
         CancellationToken cancellationToken = default) =>
         ExecuteStorageResultAsync(async () =>
         {
-            await using var connection = await OpenConnectionAsync(cancellationToken);
+            await using var connection = await _connections.OpenAsync(cancellationToken);
             await using (var schema = connection.CreateCommand())
             {
                 schema.CommandText = """
@@ -97,7 +99,7 @@ public sealed class SqliteGalleryDownloadQueuePersistence : IGalleryDownloadQueu
         IReadOnlyList<GalleryDownloadQueueItem> items, CancellationToken cancellationToken = default) =>
         ExecuteStorageOperationAsync(async () =>
         {
-            await using var connection = await OpenConnectionAsync(cancellationToken);
+            await using var connection = await _connections.OpenAsync(cancellationToken);
             await using var transaction = connection.BeginTransaction();
             await using (var count = connection.CreateCommand())
             {
@@ -124,7 +126,7 @@ public sealed class SqliteGalleryDownloadQueuePersistence : IGalleryDownloadQueu
         ExecuteStorageOperationAsync(async () =>
         {
             if (hashes.Count == 0) return;
-            await using var connection = await OpenConnectionAsync(cancellationToken);
+            await using var connection = await _connections.OpenAsync(cancellationToken);
             await using var transaction = connection.BeginTransaction();
             foreach (var hash in hashes)
             {
@@ -142,7 +144,7 @@ public sealed class SqliteGalleryDownloadQueuePersistence : IGalleryDownloadQueu
         ExecuteStorageOperationAsync(async () =>
         {
             if (items.Count == 0) return;
-            await using var connection = await OpenConnectionAsync(cancellationToken);
+            await using var connection = await _connections.OpenAsync(cancellationToken);
             await using var transaction = connection.BeginTransaction();
             foreach (var item in items)
             {
@@ -160,7 +162,7 @@ public sealed class SqliteGalleryDownloadQueuePersistence : IGalleryDownloadQueu
         ExecuteStorageResultAsync(async () =>
         {
             if (keys.Count == 0) return 0;
-            await using var connection = await OpenConnectionAsync(cancellationToken);
+            await using var connection = await _connections.OpenAsync(cancellationToken);
             await using var transaction = connection.BeginTransaction();
             var removed = 0;
             foreach (var key in keys)
@@ -181,7 +183,7 @@ public sealed class SqliteGalleryDownloadQueuePersistence : IGalleryDownloadQueu
         GalleryDownloadStatus preservedStatus, CancellationToken cancellationToken = default) =>
         ExecuteStorageResultAsync(async () =>
         {
-            await using var connection = await OpenConnectionAsync(cancellationToken);
+            await using var connection = await _connections.OpenAsync(cancellationToken);
             await using var command = connection.CreateCommand();
             command.CommandText = "DELETE FROM gallery_download_queue WHERE status <> $preserved;";
             command.Parameters.AddWithValue("$preserved", (int)preservedStatus);
@@ -193,7 +195,7 @@ public sealed class SqliteGalleryDownloadQueuePersistence : IGalleryDownloadQueu
         GalleryDownloadOrder order, CancellationToken cancellationToken = default) =>
         ExecuteStorageOperationAsync(async () =>
         {
-            await using var connection = await OpenConnectionAsync(cancellationToken);
+            await using var connection = await _connections.OpenAsync(cancellationToken);
             await using var command = connection.CreateCommand();
             command.CommandText = """
                 INSERT INTO gallery_queue_settings(setting_key, setting_value)
@@ -208,7 +210,7 @@ public sealed class SqliteGalleryDownloadQueuePersistence : IGalleryDownloadQueu
         GalleryDownloadQueueItem item, CancellationToken cancellationToken = default) =>
         ExecuteStorageOperationAsync(async () =>
         {
-            await using var connection = await OpenConnectionAsync(cancellationToken);
+            await using var connection = await _connections.OpenAsync(cancellationToken);
             await using var command = connection.CreateCommand();
             AddQueueItem(command, item);
             await command.ExecuteNonQueryAsync(cancellationToken);
@@ -218,7 +220,7 @@ public sealed class SqliteGalleryDownloadQueuePersistence : IGalleryDownloadQueu
         string hash, string path, CancellationToken cancellationToken = default) =>
         ExecuteStorageOperationAsync(async () =>
         {
-            await using var connection = await OpenConnectionAsync(cancellationToken);
+            await using var connection = await _connections.OpenAsync(cancellationToken);
             await using var command = connection.CreateCommand();
             command.CommandText = """
                 INSERT INTO gallery_content_hashes(content_sha256, file_path)
@@ -229,16 +231,6 @@ public sealed class SqliteGalleryDownloadQueuePersistence : IGalleryDownloadQueu
             command.Parameters.AddWithValue("$path", path);
             await command.ExecuteNonQueryAsync(cancellationToken);
         }, "gallery_queue.hash_storage");
-
-    private async Task<SqliteConnection> OpenConnectionAsync(CancellationToken cancellationToken)
-    {
-        var connection = new SqliteConnection(_connectionString);
-        await connection.OpenAsync(cancellationToken);
-        await using var pragma = connection.CreateCommand();
-        pragma.CommandText = "PRAGMA synchronous=NORMAL; PRAGMA busy_timeout=5000;";
-        await pragma.ExecuteNonQueryAsync(cancellationToken);
-        return connection;
-    }
 
     private static void AddQueueItem(SqliteCommand command, GalleryDownloadQueueItem item)
     {
