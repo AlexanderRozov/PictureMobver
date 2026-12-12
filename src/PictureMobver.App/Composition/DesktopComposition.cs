@@ -1,6 +1,9 @@
 using Avalonia.Controls;
 using Microsoft.Extensions.DependencyInjection;
 using PictureMobver.Application.Sources;
+using PictureMobver.Application.Persistence;
+using PictureMobver.Application.Caching;
+using PictureMobver.Application.Compression;
 using PictureMobver.Application.Catalog;
 using PictureMobver.Infrastructure.Caching;
 using PictureMobver.Infrastructure.Duplicates;
@@ -15,12 +18,15 @@ using PictureMobver.Core.Abstractions;
 using PictureMobver.Core.Duplicates;
 using PictureMobver.Core.Media;
 using PictureMobver.Core.Tags;
+using PictureMobver.Core.Retouch.Abstractions;
 using PictureMobver.Infrastructure.Files;
 using PictureMobver.Infrastructure.Sources;
 using PictureMobver.App.Configuration;
 using PictureMobver.App.Features.Gallery;
 using PictureMobver.App.Features.LocalLibrary;
 using PictureMobver.Infrastructure.Diagnostics;
+using PictureMobver.Infrastructure.Serialization;
+using PictureMobver.Infrastructure.Retouch;
 using Microsoft.Extensions.Logging;
 using PictureMobver.Infrastructure.Sources.XProvider;
 using PictureMobver.Infrastructure.Sources.Rule34;
@@ -57,11 +63,14 @@ public sealed class DesktopComposition : IDisposable
     }
 
     public static DesktopComposition Create(
-        XWebViewGalleryProvider xProvider,
+        XWebViewGalleryProvider? xProvider = null,
         GalleryProviderSettingsStore? providerSettingsStore = null)
     {
-        ArgumentNullException.ThrowIfNull(xProvider);
-        providerSettingsStore ??= new GalleryProviderSettingsStore();
+        xProvider ??= new XWebViewGalleryProvider();
+        providerSettingsStore ??= new GalleryProviderSettingsStore(
+            new JsonFileStore<StoredSettings>(GalleryProviderSettingsStore.SettingsPath, AppJsonContext.Default.StoredSettings));
+        var themeSettingsStore = new AppThemeSettingsStore(
+            new JsonFileStore<AppThemeSettings>(AppThemeSettingsStore.SettingsPath, AppJsonContext.Default.AppThemeSettings));
         var providerSettings = providerSettingsStore.Load();
 
         var danbooru = new DanbooruGalleryProvider();
@@ -120,12 +129,17 @@ public sealed class DesktopComposition : IDisposable
         var tagRepository = new SqliteTagRepository();
         var mediaSearchRepository = new SqliteMediaSearchRepository();
         var duplicateScanner = new DuplicateScanner(repository: duplicateRepository);
+        IInpaintingEngine inpaintingEngine = new OpenCvInpaintingEngine();
         IMediaFileStore mediaFileStore = new AtomicMediaFileStore();
         var searchGalleryPage = new SearchGalleryPageUseCase(registry);
         var gallerySearch = new GallerySearchService(searchGalleryPage);
         var galleryTags = new GalleryLocalTagService(mediaLibraryRepository, mediaAssetRegistrar, tagRepository);
         var thumbnailAcquisition = new GalleryThumbnailAcquisitionService(registry, queue);
         var imageConverter = new SkiaImageConverter();
+        IImageCompressor imageCompressor = new SkiaImageCompressor();
+        IAnimatedImageDecoder animationDecoder = new SkiaAnimatedImageDecoderAdapter();
+        IWeightedCache<string, byte[]> thumbnailByteCache = new WeightedLruCache<string, byte[]>(64L * 1024 * 1024);
+        IGalleryThumbnailRenderer thumbnailRenderer = new SkiaGalleryThumbnailRendererAdapter();
 
         var services = new ServiceCollection();
         services.AddSingleton(registry);
@@ -138,6 +152,7 @@ public sealed class DesktopComposition : IDisposable
         services.AddKeyedSingleton<SiteWebViewGalleryProvider>("zerochan", zerochanWebView);
         services.AddKeyedSingleton<SiteWebViewGalleryProvider>("rule34", rule34WebView);
         services.AddSingleton(providerSettingsStore);
+        services.AddSingleton(themeSettingsStore);
         services.AddSingleton<IFileSortService>(new FileSortService());
         services.AddSingleton(sourceProvider);
         services.AddSingleton(catalog);
@@ -157,11 +172,19 @@ public sealed class DesktopComposition : IDisposable
         services.AddSingleton(localGalleryFileIndexFactory);
         services.AddSingleton(galleryThumbnailCoordinator);
         services.AddSingleton<IDuplicateScanner>(duplicateScanner);
+        services.AddSingleton<IInpaintingEngine>(inpaintingEngine);
         services.AddSingleton(searchGalleryPage);
         services.AddSingleton(gallerySearch);
         services.AddSingleton(galleryTags);
         services.AddSingleton(thumbnailAcquisition);
         services.AddSingleton(imageConverter);
+        services.AddSingleton<IImageConverter>(imageConverter);
+        services.AddSingleton<IAnimatedImageDecoder>(animationDecoder);
+        services.AddSingleton(imageCompressor);
+        services.AddSingleton<IImageCompressor>(imageCompressor);
+        services.AddSingleton(thumbnailByteCache);
+        services.AddSingleton<IWeightedCache<string, byte[]>>(thumbnailByteCache);
+        services.AddSingleton<IGalleryThumbnailRenderer>(thumbnailRenderer);
         services.AddSingleton(new AssignTagsUseCase(tagRepository));
         services.AddSingleton(new RemoveTagsUseCase(tagRepository));
         services.AddSingleton(new GetOrCreateTagUseCase(tagRepository));
@@ -170,11 +193,14 @@ public sealed class DesktopComposition : IDisposable
         IDisposable[] ownedProviders =
         [
             danbooru, gelbooru, safebooru, konachan, e621, yandere, rule34, ehentai,
-            wallhaven, pixiv, pinterest, pinterestWebView, zerochan, zerochanWebView, rule34WebView
+            wallhaven, pixiv, pinterest, pinterestWebView, zerochan, zerochanWebView, rule34WebView, xProvider
         ];
 
         return new DesktopComposition(serviceProvider, ownedProviders);
     }
+
+    public IImageCompressor ImageCompressor => _services.GetRequiredService<IImageCompressor>();
+    public AppThemeSettingsStore ThemeSettingsStore => _services.GetRequiredService<AppThemeSettingsStore>();
 
     internal LocalLibraryController CreateLocalLibraryController(
         LocalLibraryView view,
@@ -194,7 +220,8 @@ public sealed class DesktopComposition : IDisposable
             _services.GetRequiredService<ITagRepository>(),
             _services.GetRequiredService<AssignTagsUseCase>(),
             _services.GetRequiredService<RemoveTagsUseCase>(),
-            _services.GetRequiredService<GetOrCreateTagUseCase>());
+            _services.GetRequiredService<GetOrCreateTagUseCase>(),
+            _services.GetRequiredService<IInpaintingEngine>());
 
     internal GalleryController CreateGalleryController(
         GalleryView view,
@@ -205,13 +232,9 @@ public sealed class DesktopComposition : IDisposable
             view,
             owner,
             pickFolder,
-            CreateGalleryControllerServices(browserStore),
-            _services.GetRequiredService<XWebViewGalleryProvider>(),
-            _services.GetRequiredService<PinterestWebViewGalleryProvider>(),
-            _services.GetRequiredKeyedService<SiteWebViewGalleryProvider>("zerochan"),
-            _services.GetRequiredKeyedService<SiteWebViewGalleryProvider>("rule34"));
+            CreateGalleryControllerServices(browserStore));
 
-    private ViewerMediaDiskCache CreateViewerMediaCache(long capacityBytes = 768L * 1024 * 1024) =>
+    private IViewerMediaCache CreateViewerMediaCache(long capacityBytes = 768L * 1024 * 1024) =>
         new(_services.GetRequiredService<IMediaFileStore>(), capacityBytes);
 
     private ILogger<T> CreateLogger<T>() => PictureMobverLogging.CreateLogger<T>();
@@ -219,7 +242,9 @@ public sealed class DesktopComposition : IDisposable
     private GalleryControllerServices CreateGalleryControllerServices(IGalleryBrowserSessionStore browserStore) => new(
         new GalleryBrowserSessionCoordinator(browserStore),
         new GalleryBrowserNavigationState(),
-        new AsyncPauseGate(),
+        new GallerySearchSessionCoordinator(),
+        new GallerySearchProgressTracker(),
+        new GalleryThumbnailPipelineState(),
         _services.GetRequiredService<GalleryProviderSettingsStore>(),
         _services.GetRequiredService<GallerySourceProviderRegistry>(),
         _services.GetRequiredService<ILocalGalleryFileIndexFactory>(),
@@ -239,7 +264,48 @@ public sealed class DesktopComposition : IDisposable
         _services.GetRequiredService<ZerochanGalleryProvider>().SetUserName,
         () => CreateViewerMediaCache(),
         CreateLogger<GalleryImageViewerWindow>(),
-        _services.GetRequiredService<SkiaImageConverter>());
+        _services.GetRequiredService<IImageConverter>(),
+        _services.GetRequiredService<IAnimatedImageDecoder>(),
+        _services.GetRequiredService<IWeightedCache<string, byte[]>>(),
+        _services.GetRequiredService<IGalleryThumbnailRenderer>(),
+        CreateXCaptureProviderBridge(),
+        CreatePinterestCaptureProviderBridge(),
+        CreateSiteCaptureProviderBridge("zerochan"),
+        CreateSiteCaptureProviderBridge("rule34"),
+        _services.GetRequiredService<AppThemeSettingsStore>());
+
+    private WebCaptureProviderBridge CreateXCaptureProviderBridge()
+    {
+        var provider = _services.GetRequiredService<XWebViewGalleryProvider>();
+        return new WebCaptureProviderBridge(
+            provider,
+            (json, includeQuoted) => provider.PublishCapturedPosts(json, includeQuoted),
+            provider.DrainPendingDownloadPosts,
+            () => new WebCaptureCounts(
+                provider.CapturedPostCount,
+                provider.CapturedImageCount,
+                provider.PostsWithImagesCount));
+    }
+
+    private WebCaptureProviderBridge CreatePinterestCaptureProviderBridge()
+    {
+        var provider = _services.GetRequiredService<PinterestWebViewGalleryProvider>();
+        return new WebCaptureProviderBridge(
+            provider,
+            (json, _) => provider.PublishCapturedPins(json),
+            provider.DrainPendingDownloadPosts,
+            () => new WebCaptureCounts(provider.CapturedPinCount, provider.CapturedImageCount));
+    }
+
+    private WebCaptureProviderBridge CreateSiteCaptureProviderBridge(string key)
+    {
+        var provider = _services.GetRequiredKeyedService<SiteWebViewGalleryProvider>(key);
+        return new WebCaptureProviderBridge(
+            provider,
+            (json, _) => provider.PublishCapturedItems(json),
+            provider.DrainPendingDownloadPosts,
+            () => new WebCaptureCounts(provider.CapturedItemCount, provider.CapturedImageCount));
+    }
 
     public void Dispose()
     {

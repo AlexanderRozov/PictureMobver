@@ -1,4 +1,4 @@
-namespace PictureMobver.Infrastructure.Compression;
+namespace PictureMobver.Application.Compression;
 
 public sealed record CompressionOptions(
     long MinimumFileSizeBytes = 10L * 1024 * 1024,

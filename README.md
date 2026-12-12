@@ -112,7 +112,7 @@ A few useful places to start:
 - `src/PictureMobver.Infrastructure/Sources/` — gallery provider implementations.
 - `src/PictureMobver.Infrastructure/Downloads/` — persistent gallery download queue.
 - `docs/Architecture.md` — dependency direction and performance rules.
-- `docs/DownloadArchitecture.md` — download pipeline boundaries, reliability policy and migration order.
+- `docs/Architecture.md` — the current architecture reference, including UI ownership, download workflows, provider boundaries and performance rules.
 
 ## Architecture in a nutshell
 
@@ -152,7 +152,7 @@ The current implementation follows a few practical rules:
 - Keep gallery request limits separate per source, and back off when a provider starts rejecting requests.
 - Persist large download queues instead of rewriting a large JSON file for every state change.
 
-There is still work to do here. The main window retains some orchestration, and the thumbnail grid is not yet a fully virtualized, bounded producer/consumer pipeline.
+Large-collection work now uses a virtualized gallery grid, bounded thumbnail workers, viewport-aware scheduling, batched Local Library enumeration and bounded metadata hydration. The remaining architecture work is tracked in `docs/Architecture.md`: Gallery search lifecycle ownership and the remaining Local Library/Shell dependency boundaries are still being migrated.
 
 ## Build and run
 

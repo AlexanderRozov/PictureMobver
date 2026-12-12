@@ -1,7 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
-using PictureMobver.Infrastructure.Serialization;
+using PictureMobver.Application.Persistence;
 
 namespace PictureMobver.App.Configuration;
 
@@ -10,9 +10,11 @@ public sealed class GalleryProviderSettingsStore
 {
     private static readonly byte[] Entropy = Encoding.UTF8.GetBytes("PictureMobver.ProviderSettings.v1");
     private static readonly byte[] PinterestEntropy = Encoding.UTF8.GetBytes("PictureMobver.PinterestToken.v1");
-    private static readonly string SettingsPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "PictureMobver", "gallery-provider-settings.json");
-    private readonly JsonFileStore<StoredSettings> _store =
-        new(SettingsPath, AppJsonContext.Default.StoredSettings);
+    internal static readonly string SettingsPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "PictureMobver", "gallery-provider-settings.json");
+    private readonly IJsonFileStore<StoredSettings> _store;
+
+    public GalleryProviderSettingsStore(IJsonFileStore<StoredSettings> store) =>
+        _store = store ?? throw new ArgumentNullException(nameof(store));
     public GalleryProviderSettings Current { get; private set; } = new();
 
     public GalleryProviderSettings Load()

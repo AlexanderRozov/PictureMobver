@@ -2,7 +2,6 @@ using PictureMobver.Application.Gallery;
 using PictureMobver.Application.Sources;
 using PictureMobver.Core.Abstractions;
 using PictureMobver.Core.Models;
-using PictureMobver.Infrastructure.Caching;
 using Microsoft.Extensions.Logging;
 
 namespace PictureMobver.App;
@@ -15,7 +14,7 @@ internal sealed class GalleryViewerMediaSession : IAsyncDisposable
 {
     private readonly GallerySourceProviderRegistry _providers;
     private readonly IMediaFileStore _mediaFileStore;
-    private readonly ViewerMediaDiskCache _cache;
+    private readonly IViewerMediaCache _cache;
     private readonly GalleryViewerMediaAcquisitionService _acquisition;
     private readonly ILogger? _logger;
     private CancellationTokenSource? _prefetchCancellation;
@@ -25,7 +24,7 @@ internal sealed class GalleryViewerMediaSession : IAsyncDisposable
     public GalleryViewerMediaSession(
         GallerySourceProviderRegistry providers,
         IMediaFileStore mediaFileStore,
-        ViewerMediaDiskCache cache,
+        IViewerMediaCache cache,
         ILogger? logger = null)
     {
         _providers = providers ?? throw new ArgumentNullException(nameof(providers));

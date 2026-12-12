@@ -2,11 +2,11 @@ using Microsoft.Extensions.Logging;
 using PictureMobver.App;
 using PictureMobver.App.Configuration;
 using PictureMobver.Application.Gallery;
+using PictureMobver.Application.Caching;
 using PictureMobver.Application.Gallery.Download;
+using PictureMobver.Application.Imaging;
 using PictureMobver.Application.Sources;
 using PictureMobver.Core.Abstractions;
-using PictureMobver.Infrastructure.Caching;
-using PictureMobver.Infrastructure.Imaging;
 
 namespace PictureMobver.App.Features.Gallery;
 
@@ -17,7 +17,9 @@ namespace PictureMobver.App.Features.Gallery;
 internal sealed record GalleryControllerServices(
     GalleryBrowserSessionCoordinator BrowserSession,
     GalleryBrowserNavigationState BrowserNavigation,
-    AsyncPauseGate LoadingPauseGate,
+    GallerySearchSessionCoordinator SearchSession,
+    GallerySearchProgressTracker SearchProgress,
+    GalleryThumbnailPipelineState ThumbnailPipeline,
     GalleryProviderSettingsStore ProviderSettingsStore,
     GallerySourceProviderRegistry Providers,
     ILocalGalleryFileIndexFactory LocalGalleryFileIndexFactory,
@@ -35,6 +37,14 @@ internal sealed record GalleryControllerServices(
     Action<string?> ConfigurePixivSession,
     Action<string?> ConfigurePinterestAccessToken,
     Action<string?> ConfigureZerochanUserName,
-    Func<ViewerMediaDiskCache> CreateViewerMediaCache,
+    Func<IViewerMediaCache> CreateViewerMediaCache,
     ILogger<GalleryImageViewerWindow> ViewerLogger,
-    SkiaImageConverter ImageConverter);
+    IImageConverter ImageConverter,
+    IAnimatedImageDecoder AnimationDecoder,
+    IWeightedCache<string, byte[]> ThumbnailByteCache,
+    IGalleryThumbnailRenderer ThumbnailRenderer,
+    WebCaptureProviderBridge XCaptureProvider,
+    WebCaptureProviderBridge PinterestCaptureProvider,
+    WebCaptureProviderBridge ZerochanCaptureProvider,
+    WebCaptureProviderBridge Rule34CaptureProvider,
+    AppThemeSettingsStore ThemeSettingsStore);

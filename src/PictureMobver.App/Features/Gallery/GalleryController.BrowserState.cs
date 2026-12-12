@@ -8,14 +8,14 @@ internal sealed partial class GalleryController
 {
     private void ToggleGalleryLoadingPause()
     {
-        if (_galleryLoadingPauseGate.IsPaused)
+        if (_searchSession.IsPaused)
         {
-            _galleryLoadingPauseGate.Resume();
+            _searchSession.Resume();
             _view.GalleryStatusLabel.Text = Strings.Status_GalleryResumeLoading;
         }
         else
         {
-            _galleryLoadingPauseGate.Pause();
+            _searchSession.Pause();
             _view.GalleryStatusLabel.Text =
                 "Gallery loading paused · current page/batch will finish, then workers wait";
         }
@@ -30,8 +30,8 @@ internal sealed partial class GalleryController
             return;
         var isActive = _gallerySearchInProgress || _galleryThumbnailBatchLoading ||
                        _galleryThumbnailRestoreLoading;
-        _view.GalleryLoadingPauseButton.IsEnabled = isActive || _galleryLoadingPauseGate.IsPaused;
-        _view.GalleryLoadingPauseButton.Content = _galleryLoadingPauseGate.IsPaused
+        _view.GalleryLoadingPauseButton.IsEnabled = isActive || _searchSession.IsPaused;
+        _view.GalleryLoadingPauseButton.Content = _searchSession.IsPaused
             ? "Resume loading"
             : "Pause loading";
     }
@@ -64,7 +64,7 @@ internal sealed partial class GalleryController
             _view.GalleryLargeResultThumbnailsCheckBox.IsChecked == true,
             _view.GalleryBackgroundThumbnailsCheckBox.IsChecked == true,
             GetGalleryThumbnailConcurrency(),
-            _galleryLoadingPauseGate.IsPaused,
+            _searchSession.IsPaused,
             Volatile.Read(ref _galleryThumbnailLoadedCount),
             Volatile.Read(ref _galleryThumbnailErrorCount));
 

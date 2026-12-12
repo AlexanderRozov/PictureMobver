@@ -3,7 +3,6 @@ using Avalonia.Controls;
 using Avalonia.Media.Imaging;
 using Microsoft.VisualBasic.FileIO;
 using PictureMobver.Core.Duplicates;
-using PictureMobver.Infrastructure.Duplicates;
 using SkiaSharp;
 
 namespace PictureMobver.App.Features.Duplicates;
@@ -123,7 +122,7 @@ public sealed class DuplicateReviewWindow : Window
             if (decoded is null)
                 throw new InvalidDataException("Unsupported image.");
             using var codec = SKCodec.Create(path);
-            using var oriented = ImageFileHasher.ApplyOrientation(
+            using var oriented = ApplyOrientation(
                 decoded, codec?.EncodedOrigin ?? SKEncodedOrigin.TopLeft);
 
             var maxDimension = 220;
@@ -275,6 +274,41 @@ public sealed class DuplicateReviewWindow : Window
 
         _status.Text = $"Moved to Recycle Bin: {moved}. Failed: {errors.Count}." +
                        (errors.Count == 0 ? string.Empty : " " + string.Join(" | ", errors));
+    }
+
+
+    private static SKBitmap ApplyOrientation(SKBitmap source, SKEncodedOrigin origin)
+    {
+        var swapsDimensions = origin is SKEncodedOrigin.LeftTop or
+            SKEncodedOrigin.RightTop or SKEncodedOrigin.RightBottom or SKEncodedOrigin.LeftBottom;
+        var width = swapsDimensions ? source.Height : source.Width;
+        var height = swapsDimensions ? source.Width : source.Height;
+        var result = new SKBitmap(new SKImageInfo(width, height, SKColorType.Bgra8888, SKAlphaType.Premul));
+        try
+        {
+            var matrix = origin switch
+            {
+                SKEncodedOrigin.TopRight => new SKMatrix(-1, 0, source.Width, 0, 1, 0, 0, 0, 1),
+                SKEncodedOrigin.BottomRight => new SKMatrix(-1, 0, source.Width, 0, -1, source.Height, 0, 0, 1),
+                SKEncodedOrigin.BottomLeft => new SKMatrix(1, 0, 0, 0, -1, source.Height, 0, 0, 1),
+                SKEncodedOrigin.LeftTop => new SKMatrix(0, 1, 0, 1, 0, 0, 0, 0, 1),
+                SKEncodedOrigin.RightTop => new SKMatrix(0, -1, source.Height, 1, 0, 0, 0, 0, 1),
+                SKEncodedOrigin.RightBottom => new SKMatrix(0, -1, source.Height, -1, 0, source.Width, 0, 0, 1),
+                SKEncodedOrigin.LeftBottom => new SKMatrix(0, 1, 0, -1, 0, source.Width, 0, 0, 1),
+                _ => SKMatrix.CreateIdentity()
+            };
+            using var canvas = new SKCanvas(result);
+            canvas.Clear(SKColors.Transparent);
+            canvas.SetMatrix(matrix);
+            canvas.DrawBitmap(source, 0, 0);
+            canvas.Flush();
+            return result;
+        }
+        catch
+        {
+            result.Dispose();
+            throw;
+        }
     }
 
     private static string FormatBytes(long bytes)

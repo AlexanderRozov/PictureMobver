@@ -14,14 +14,15 @@ namespace PictureMobver.App.Features.Shell;
 internal sealed class ShellController : IDisposable
 {
     private readonly ShellView _view;
-    private readonly Action<object?, KeyEventArgs> _handleFeatureKeyDown;
+    private readonly Action<object?, KeyEventArgs> _handleLocalLibraryKeyDown;
     private bool _updatingUiScale;
-    private readonly AppThemeSettingsStore _themeSettingsStore = new();
+    private readonly AppThemeSettingsStore _themeSettingsStore;
 
-    public ShellController(ShellView view, Action<object?, KeyEventArgs> handleFeatureKeyDown)
+    public ShellController(ShellView view, Action<object?, KeyEventArgs> handleLocalLibraryKeyDown, AppThemeSettingsStore themeSettingsStore)
     {
         _view = view ?? throw new ArgumentNullException(nameof(view));
-        _handleFeatureKeyDown = handleFeatureKeyDown ?? throw new ArgumentNullException(nameof(handleFeatureKeyDown));
+        _handleLocalLibraryKeyDown = handleLocalLibraryKeyDown ?? throw new ArgumentNullException(nameof(handleLocalLibraryKeyDown));
+        _themeSettingsStore = themeSettingsStore ?? throw new ArgumentNullException(nameof(themeSettingsStore));
     }
 
     public void Attach(Window window)
@@ -62,7 +63,7 @@ internal sealed class ShellController : IDisposable
         if (IsTextInputFocused())
             return;
 
-        _handleFeatureKeyDown(sender, e);
+        _handleLocalLibraryKeyDown(sender, e);
     }
 
     private bool IsTextInputFocused() =>

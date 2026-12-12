@@ -3,7 +3,7 @@ using PictureMobver.Core;
 using PictureMobver.Core.Models;
 using PictureMobver.Core.Tags;
 
-namespace PictureMobver.App.Features.LocalLibrary;
+namespace PictureMobver.Application.LocalLibrary;
 
 /// <summary>
 /// Parses and evaluates the Local Library search syntax.
