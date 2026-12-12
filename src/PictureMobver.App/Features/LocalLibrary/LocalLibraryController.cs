@@ -243,8 +243,9 @@ internal sealed class LocalLibraryController : IDisposable
 
         _scanCancellation?.Cancel();
         _scanCancellation?.Dispose();
-        _scanCancellation = new CancellationTokenSource();
-        var token = _scanCancellation.Token;
+        var scanCancellation = new CancellationTokenSource();
+        _scanCancellation = scanCancellation;
+        var token = scanCancellation.Token;
 
         _previewCancellation?.Cancel();
         _localSearchCancellation?.Cancel();
@@ -269,6 +270,14 @@ internal sealed class LocalLibraryController : IDisposable
             {
                 total += batch.Count;
                 await Dispatcher.UIThread.InvokeAsync(() => AppendBatch(batch, token));
+
+                // Hydrate one bounded batch at a time. Fire-and-forget hydration here
+                // allowed every 128-file batch to start its own repository query and UI
+                // publication, so a fast scan could build an unbounded backlog.
+                await HydrateAndAppendBatchAsync(
+                    batch,
+                    _view.SearchBox.Text?.Trim() ?? string.Empty,
+                    token);
             }
 
             _view.StatusLabel.Text = string.Format(Strings.Status_LocalScanComplete, total);
@@ -280,29 +289,33 @@ internal sealed class LocalLibraryController : IDisposable
         }
         catch (OperationCanceledException)
         {
-            _view.StatusLabel.Text = Strings.Status_LocalScanCanceled;
+            if (ReferenceEquals(_scanCancellation, scanCancellation))
+                _view.StatusLabel.Text = Strings.Status_LocalScanCanceled;
         }
         catch (Exception ex)
         {
-            _view.StatusLabel.Text = string.Format(Strings.Status_LocalScanFailed, ex.Message);
+            if (ReferenceEquals(_scanCancellation, scanCancellation))
+                _view.StatusLabel.Text = string.Format(Strings.Status_LocalScanFailed, ex.Message);
         }
         finally
         {
-            _view.OpenSourceButton.IsEnabled = _view.RescanButton.IsEnabled = true;
-            UpdateControls();
+            // A superseded scan must not re-enable controls or overwrite the status
+            // while its replacement is still running.
+            if (ReferenceEquals(_scanCancellation, scanCancellation))
+            {
+                _view.OpenSourceButton.IsEnabled = _view.RescanButton.IsEnabled = true;
+                UpdateControls();
+            }
         }
     }
 
     private void AppendBatch(IReadOnlyList<ImageFileRecord> batch, CancellationToken cancellationToken)
     {
-        var query = _view.SearchBox.Text?.Trim() ?? string.Empty;
+        if (cancellationToken.IsCancellationRequested)
+            return;
+
         foreach (var image in batch)
             _allImagesRecords.Add(image);
-
-        // Provider and local tags are part of each image's library metadata, not only
-        // a search optimization. Hydrate every scanned batch so the list is complete on
-        // first display; tag filters still use the same hydrated records.
-        _ = HydrateAndAppendBatchAsync(batch, query, cancellationToken);
 
         _view.QueueLabel.Text = BuildLocalLibraryCountText();
     }
