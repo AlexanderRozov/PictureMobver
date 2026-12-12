@@ -1,0 +1,512 @@
+# Generated work-package graph. status: todo | doing | review | done
+packages:
+  - id: WP00-01
+    title: "Record machine, engine versions, branch approval"
+    module: plan/work-packages.md
+    milestone: M0
+    wave: 0
+    size: S
+    requires: human
+    depends_on: []
+    done_when: "answers stored in reference/decisions.md"
+    status: todo
+  - id: WP00-02
+    title: "Spike: FLUX.2 klein 4B and Z-Image-Turbo"
+    module: plan/work-packages.md
+    milestone: M0
+    wave: 1
+    size: M
+    requires: gpu
+    depends_on: [WP00-01]
+    done_when: "peak VRAM/RAM, time, sample sheet, go/no-go, API workflow saved"
+    status: todo
+  - id: WP00-03
+    title: "Spike: TRELLIS.2 512 and 1024, BiRefNet"
+    module: plan/work-packages.md
+    milestone: M0
+    wave: 1
+    size: M
+    requires: gpu
+    depends_on: [WP00-01]
+    done_when: "same measurements; decision on resolution and fallback"
+    status: todo
+  - id: WP00-04
+    title: "Spike: Wan 2.2 TI2V-5B"
+    module: plan/work-packages.md
+    milestone: M0
+    wave: 1
+    size: M
+    requires: gpu
+    depends_on: [WP00-01]
+    done_when: "same measurements at 480p and 720p"
+    status: todo
+  - id: WP00-05
+    title: "Spike: tileability and Marigold vs deterministic maps"
+    module: plan/work-packages.md
+    milestone: M0
+    wave: 2
+    size: S
+    requires: gpu
+    depends_on: [WP00-02]
+    done_when: "comparison and chosen method"
+    status: todo
+  - id: WP01-01
+    title: "Freeze contracts and project skeleton"
+    module: modules/M01-core.md
+    milestone: M1
+    wave: 1
+    size: M
+    requires: none
+    depends_on: [WP00-01]
+    done_when: "projects in solution and CI, contracts compile, architecture tests"
+    status: todo
+  - id: WP01-02
+    title: "State machines, canonical JSON, DTOs"
+    module: modules/M01-core.md
+    milestone: M1
+    wave: 2
+    size: S
+    requires: none
+    depends_on: [WP01-01]
+    done_when: "M01 acceptance"
+    status: todo
+  - id: WP02-01
+    title: "Schema, migrations, repositories, event store"
+    module: modules/M02-persistence.md
+    milestone: M1
+    wave: 2
+    size: M
+    requires: none
+    depends_on: [WP01-01]
+    done_when: "migration and repository tests"
+    status: todo
+  - id: WP02-02
+    title: "Artifact store and GC"
+    module: modules/M02-persistence.md
+    milestone: M1
+    wave: 3
+    size: M
+    requires: none
+    depends_on: [WP02-01]
+    done_when: "M02 acceptance"
+    status: todo
+  - id: WP03-01
+    title: "Policy service and configurable rule prototypes"
+    module: modules/M03-policy.md
+    milestone: M1
+    wave: 3
+    size: M
+    requires: none
+    depends_on: [WP01-02]
+    done_when: "rule table tests in three modes"
+    status: todo
+  - id: WP03-02
+    title: "Protected content guard, fail closed"
+    module: modules/M03-policy.md
+    milestone: M2
+    wave: 4
+    size: L
+    requires: none
+    depends_on: [WP03-01]
+    done_when: "M03 Part B tests, human review of code"
+    status: todo
+  - id: WP03-03
+    title: "Evaluate and integrate local classifier"
+    module: modules/M03-policy.md
+    milestone: M2
+    wave: 5
+    size: L
+    requires: gpu
+    depends_on: [WP03-02]
+    done_when: "report on accuracy and licence; owner approves"
+    status: todo
+  - id: WP06-01
+    title: "Recipe loader, schema, validation"
+    module: modules/M06-scheduler.md
+    milestone: M1
+    wave: 3
+    size: M
+    requires: none
+    depends_on: [WP01-02]
+    done_when: "invalid recipes rejected"
+    status: todo
+  - id: WP06-02
+    title: "Scheduler, GPU lease, cache, recovery, fake stages"
+    module: modules/M06-scheduler.md
+    milestone: M1
+    wave: 4
+    size: L
+    requires: none
+    depends_on: [WP02-02, WP03-01, WP06-01]
+    done_when: "M06 acceptance"
+    status: todo
+  - id: WP19-01
+    title: "Daemon, lifecycle, security, run endpoints, SSE"
+    module: modules/M19-host.md
+    milestone: M1
+    wave: 5
+    size: M
+    requires: none
+    depends_on: [WP06-02]
+    done_when: "M19 security and lifecycle tests"
+    status: todo
+  - id: WP19-02
+    title: "Typed client"
+    module: modules/M19-host.md
+    milestone: M1
+    wave: 6
+    size: S
+    requires: none
+    depends_on: [WP19-01]
+    done_when: "reconnect test, AOT clean"
+    status: todo
+  - id: WP20-01
+    title: "CLI run/status/approve"
+    module: modules/M20-cli.md
+    milestone: M1
+    wave: 7
+    size: S
+    requires: none
+    depends_on: [WP19-02]
+    done_when: "fake end-to-end in CI"
+    status: todo
+  - id: WP04-01
+    title: "Reference sets use cases and endpoints"
+    module: modules/M04-intake.md
+    milestone: M2
+    wave: 4
+    size: M
+    requires: none
+    depends_on: [WP02-02, WP03-01]
+    done_when: "M04 freeze tests"
+    status: todo
+  - id: WP04-02
+    title: "Integration IT01-IT04 and Openverse, Wikimedia providers in PictureMobver"
+    module: modules/M04-intake.md
+    milestone: M2
+    wave: 5
+    size: M
+    requires: none
+    depends_on: [WP04-01]
+    done_when: "golden packages import, existing tests pass"
+    status: todo
+  - id: WP04-03
+    title: "Poly Haven, ambientCG, museum providers"
+    module: modules/M04-intake.md
+    milestone: M3
+    wave: 6
+    size: M
+    requires: none
+    depends_on: [WP04-02]
+    done_when: "fixture tests"
+    status: todo
+  - id: WP05-01
+    title: "Style Brief and selector"
+    module: modules/M05-analysis.md
+    milestone: M2
+    wave: 5
+    size: M
+    requires: none
+    depends_on: [WP04-01, WP06-02]
+    done_when: "M05 acceptance"
+    status: todo
+  - id: WP08-01
+    title: "Doctor, installer, pinned runtime"
+    module: modules/M08-setup.md
+    milestone: M2
+    wave: 2
+    size: M
+    requires: none
+    depends_on: [WP01-01]
+    done_when: "clean-machine install log"
+    status: todo
+  - id: WP08-02
+    title: "Model registry, pull, verify, presets"
+    module: modules/M08-setup.md
+    milestone: M2
+    wave: 3
+    size: M
+    requires: none
+    depends_on: [WP08-01]
+    done_when: "corruption and resume tests"
+    status: todo
+  - id: WP07-01
+    title: "ComfyUI process and protocol, fake server"
+    module: modules/M07-inference.md
+    milestone: M3
+    wave: 4
+    size: L
+    requires: none
+    depends_on: [WP02-02, WP08-01]
+    done_when: "fake-server tests"
+    status: todo
+  - id: WP07-02
+    title: "Workflow manifests and image stages"
+    module: modules/M07-inference.md
+    milestone: M3
+    wave: 5
+    size: M
+    requires: gpu
+    depends_on: [WP07-01, WP08-02, WP00-02]
+    done_when: "one GPU smoke per workflow"
+    status: todo
+  - id: WP09-01
+    title: "pm_native image functions and bindings"
+    module: modules/M09-native.md
+    milestone: M3
+    wave: 2
+    size: M
+    requires: none
+    depends_on: [WP01-01]
+    done_when: "golden tests on two OSes"
+    status: todo
+  - id: WP09-02
+    title: "Mesh, UV, KTX2 functions"
+    module: modules/M09-native.md
+    milestone: M5
+    wave: 3
+    size: M
+    requires: none
+    depends_on: [WP09-01]
+    done_when: "golden tests, licences recorded"
+    status: todo
+  - id: WP14-01
+    title: "QA runner, image checks, overrides, contact sheet"
+    module: modules/M14-qa.md
+    milestone: M3
+    wave: 4
+    size: M
+    requires: none
+    depends_on: [WP02-02]
+    done_when: "M14 acceptance"
+    status: todo
+  - id: WP10-01
+    title: "Material stages with deterministic estimator"
+    module: modules/M10-material.md
+    milestone: M3
+    wave: 6
+    size: L
+    requires: none
+    depends_on: [WP05-01, WP06-02, WP09-01, WP14-01, WP15-01]
+    done_when: "fake-backend end-to-end"
+    status: todo
+  - id: WP10-02
+    title: "Material on GPU, optional Marigold"
+    module: modules/M10-material.md
+    milestone: M3
+    wave: 7
+    size: M
+    requires: gpu
+    depends_on: [WP10-01, WP07-02, WP00-05]
+    done_when: "1K set from 35 images"
+    status: todo
+  - id: WP15-01
+    title: "PMAsset builder, schema, provenance, disclosure draft"
+    module: modules/M15-pmasset.md
+    milestone: M3
+    wave: 5
+    size: M
+    requires: none
+    depends_on: [WP02-02, WP03-01, WP14-01]
+    done_when: "golden manifests"
+    status: todo
+  - id: WP16-01
+    title: "Unity exporter and importer for materials"
+    module: modules/M16-unity.md
+    milestone: M3
+    wave: 6
+    size: M
+    requires: engine
+    depends_on: [WP15-01]
+    done_when: "engine test passes"
+    status: todo
+  - id: WP19-03
+    title: "Remaining endpoints: references, releases, export, audit"
+    module: modules/M19-host.md
+    milestone: M3
+    wave: 6
+    size: M
+    requires: none
+    depends_on: [WP19-01, WP04-01, WP05-01, WP15-01]
+    done_when: "endpoint tests"
+    status: todo
+  - id: WP22-01
+    title: "Own app: projects, inbox, reference board, generate, queue"
+    module: modules/M22-ui.md
+    milestone: M3
+    wave: 7
+    size: L
+    requires: none
+    depends_on: [WP19-03]
+    done_when: "view-model tests"
+    status: todo
+  - id: WP22-02
+    title: "UI: review, releases, export diff, setup"
+    module: modules/M22-ui.md
+    milestone: M3
+    wave: 8
+    size: L
+    requires: none
+    depends_on: [WP22-01, WP16-01]
+    done_when: "view-model tests"
+    status: todo
+  - id: WP21-01
+    title: "MCP read-only and generate tools"
+    module: modules/M21-mcp.md
+    milestone: M4
+    wave: 8
+    size: M
+    requires: none
+    depends_on: [WP19-03, WP20-01, WP04-02]
+    done_when: "protocol tests"
+    status: todo
+  - id: WP21-02
+    title: "Full mode, Tasks, negative restriction tests"
+    module: modules/M21-mcp.md
+    milestone: M4
+    wave: 9
+    size: M
+    requires: none
+    depends_on: [WP21-01]
+    done_when: "client completes material scenario"
+    status: todo
+  - id: WP11-01
+    title: "Blender worker on test mesh"
+    module: modules/M11-mesh.md
+    milestone: M5
+    wave: 4
+    size: L
+    requires: none
+    depends_on: [WP02-02]
+    done_when: "worker tests, glTF valid"
+    status: todo
+  - id: WP11-02
+    title: "Prop pipeline and mesh QA"
+    module: modules/M11-mesh.md
+    milestone: M5
+    wave: 6
+    size: L
+    requires: gpu
+    depends_on: [WP11-01, WP07-02, WP05-01, WP14-01, WP00-03]
+    done_when: "7 of 10 props pass"
+    status: todo
+  - id: WP16-02
+    title: "Unity mesh, LOD, collider import"
+    module: modules/M16-unity.md
+    milestone: M5
+    wave: 7
+    size: M
+    requires: engine
+    depends_on: [WP11-02, WP16-01, WP15-01]
+    done_when: "engine test"
+    status: todo
+  - id: WP17-01
+    title: "Unreal exporter and plugin"
+    module: modules/M17-unreal.md
+    milestone: M6
+    wave: 7
+    size: L
+    requires: engine
+    depends_on: [WP15-01, WP11-02]
+    done_when: "M17 acceptance"
+    status: todo
+  - id: WP18-01
+    title: "glTF export, ExportProfile, golden corpus"
+    module: modules/M18-engine-sdk.md
+    milestone: M6
+    wave: 6
+    size: M
+    requires: none
+    depends_on: [WP15-01]
+    done_when: "validator clean"
+    status: todo
+  - id: WP18-02
+    title: "C# and C++ readers, KTX2"
+    module: modules/M18-engine-sdk.md
+    milestone: M6
+    wave: 7
+    size: M
+    requires: none
+    depends_on: [WP18-01, WP09-02]
+    done_when: "readers load corpus"
+    status: todo
+  - id: WP12-01
+    title: "Sprite processing, atlas, QA"
+    module: modules/M12-sprite.md
+    milestone: M7
+    wave: 5
+    size: M
+    requires: none
+    depends_on: [WP09-01, WP14-01, WP06-02]
+    done_when: "deterministic atlas tests"
+    status: todo
+  - id: WP12-02
+    title: "Sprite recipes and directional render"
+    module: modules/M12-sprite.md
+    milestone: M7
+    wave: 6
+    size: M
+    requires: gpu
+    depends_on: [WP12-01, WP07-02, WP11-01]
+    done_when: "assets import in engine"
+    status: todo
+  - id: WP13-01
+    title: "Frame tooling, registration, loop, encode"
+    module: modules/M13-motion.md
+    milestone: M7
+    wave: 5
+    size: M
+    requires: none
+    depends_on: [WP09-01, WP14-01, WP06-02]
+    done_when: "frame sequence tests"
+    status: todo
+  - id: WP13-02
+    title: "Video generation and motion recipes"
+    module: modules/M13-motion.md
+    milestone: M7
+    wave: 6
+    size: L
+    requires: gpu
+    depends_on: [WP13-01, WP07-02, WP00-04]
+    done_when: "looping animation in both engines"
+    status: todo
+  - id: WP16-03
+    title: "Unity sprites, clips, video"
+    module: modules/M16-unity.md
+    milestone: M7
+    wave: 8
+    size: M
+    requires: engine
+    depends_on: [WP16-02, WP12-02, WP13-02]
+    done_when: "engine test"
+    status: todo
+  - id: WP17-02
+    title: "Unreal flipbooks and media"
+    module: modules/M17-unreal.md
+    milestone: M7
+    wave: 8
+    size: M
+    requires: engine
+    depends_on: [WP17-01, WP12-02, WP13-02]
+    done_when: "engine test"
+    status: todo
+  - id: WP08-03
+    title: "Repair, update, rollback, uninstall"
+    module: modules/M08-setup.md
+    milestone: M8
+    wave: 4
+    size: M
+    requires: none
+    depends_on: [WP08-02]
+    done_when: "M08 acceptance"
+    status: todo
+  - id: WP99-01
+    title: "Release: clean install, licences, audit, docs"
+    module: plan/work-packages.md
+    milestone: M8
+    wave: 10
+    size: L
+    requires: human
+    depends_on: [WP22-02, WP21-02, WP16-03, WP17-02, WP18-02, WP08-03, WP03-03, WP04-03, WP19-03]
+    done_when: "first asset on a clean machine by following docs"
+    status: todo
