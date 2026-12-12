@@ -1,113 +1,110 @@
 # 06. Integration with PictureMobver
 
-**Status:** supersedes anything elsewhere that implies MindReflections references PictureMobver projects or lives inside its app.
+**Decision for Character Studio:** the editor is embedded in the existing PictureMobver Avalonia application. MindReflections remains a headless local processing service and owns AI orchestration; it does not ship a second desktop editor.
 
-## Decision
-One repository, **two solutions**, one small shared contract.
+This document supersedes the earlier decision that PictureMobver only exposes “Send to MindReflections” and “Open MindReflections” actions.
 
-- PictureMobver **produces** images and their source metadata. It works fully without MindReflections.
-- MindReflections **consumes** them. It references no PictureMobver project except `PictureMobver.Bridge`.
+## Product boundaries
+
+- **PictureMobver** owns the user-facing Character Studio editor, image selection from Gallery/Local Library, editor interactions, canvas/layer manipulation UI, rig/animation authoring UI, and app navigation.
+- **MindReflections** owns durable generation projects/runs, reference analysis, model/workflow orchestration, ComfyUI, artifact storage, segmentation/reconstruction pipeline execution and QA.
+- **PictureMobver.MindReflections.Client** is the typed, AOT-safe client used by PictureMobver. The UI calls Application-facing use cases through the client; it never talks to ComfyUI directly.
+- **PictureMobver.Bridge** remains the small file/package contract for sending selections and provenance. It is not a second RPC protocol for Character Studio.
+- PictureMobver remains fully usable if MindReflections is not installed or running. Character Studio displays an actionable unavailable state; ordinary gallery and library features are unaffected.
+
+## Process topology
 
 ```
-PictureMobver/                      repository root
-  PictureMobver.sln                 + PictureMobver.Bridge, PictureMobver.SourceHost
-  src/  tests/                      existing
-  shared/PictureMobver.Bridge/      contract only: net10.0, no dependencies, AOT-safe
-  MindReflections/
-    MindReflections.sln             includes ../shared/PictureMobver.Bridge
-    Directory.Build.props           own file, stops inheritance from the root
-    src/  tests/  native/  python/  recipes/  policy/  integrations/  docs/
+PictureMobver.exe (existing Avalonia app, Native AOT)
+  Character Studio views / controllers / view state
+       │
+       ▼
+  MindReflections.Client (typed HTTP + SSE, AOT-safe)
+       │ loopback + per-user token
+       ▼
+mref-host.exe (headless .NET 10 daemon)
+  Core → Application → Infrastructure
+       │
+       ├── IInferenceBackend → managed local ComfyUI
+       ├── IArtifactStore → immutable content-addressed artifacts
+       ├── IPipelineStage → analysis / segmentation / inpainting / QA
+       └── persistence / scheduler / GPU lease
 ```
 
-## Three channels
-| # | Direction | Mechanism | Needs the other side running |
-|---|---|---|---|
-| 1 | User sends a selection | PictureMobver writes a **selection package** into an inbox folder | no |
-| 2 | MindReflections or an agent searches galleries | `mref-host` starts `PictureMobver.SourceHost` (JSON-RPC over stdio); results are delivered as the same selection package | started on demand |
-| 3 | Results go back | optional: the user adds the release folder as a Local Library root | no |
+There is no `PictureMobver.MindReflections.App` desktop project in this integration. Do not create a second Avalonia application for Character Studio.
 
-Channel 1 is built first. Channel 2 reuses the existing providers, rate limits and credentials; MindReflections never sees secrets.
+## Dependency and ownership rules
 
-## Selection package (`pm-selection/1`)
-```
-<inbox>/<packageId>/
-  selection.json
-  files/<sha256>.<ext>
-```
-Written to `<packageId>.tmp` and renamed when complete. The importer verifies every hash, copies files into its own artifact store, then moves the package to `done/` or `rejected/`. Importing twice is harmless. Default inbox: `LocalApplicationData/PictureMobver/Bridge/inbox`.
+- PictureMobver may reference only the stable client/contracts and the minimal Bridge contract; it must not reference MindReflections Core, Application or Infrastructure.
+- The MindReflections daemon must not reference PictureMobver Core, Application, Infrastructure or App.
+- The daemon is the only writer of MindReflections projects, runs and artifacts.
+- UI view models/controllers call `IMrefClient`; they do not call HTTP endpoints directly, construct workflow JSON, or access the MindReflections database/files.
+- Keep existing PictureMobver project layering and Native AOT constraints. Client DTO serialization must use source-generated metadata.
+- No reflection-based plugin loading. The client is a normal compile-time dependency; the daemon is a separately installed process.
 
-```csharp
-public sealed record SelectionPackage(string Schema, Guid Id, DateTimeOffset CreatedAtUtc,
-    string ProducerVersion, IReadOnlyList<SelectionItem> Items);
-public sealed record SelectionItem(string FileName, string Sha256, int? Width, int? Height,
-    IReadOnlyList<string> Tags, string? ProviderRating, SourceInfo Source);
-public sealed record SourceInfo(string ProviderId, string? PostId, string? PageUrl, string? FileUrl,
-    string? Author, string? LicenseId, string? LicenseUrl, bool IsSample);
-public static class SelectionWriter { public static Task<string> WriteAsync(SelectionPackage package, IReadOnlyDictionary<string,string> sourcePaths, string inbox, CancellationToken ct); }
-public static class SelectionReader { public static Task<SelectionPackage> ReadAsync(string packageDirectory, CancellationToken ct); }
-```
-Null means unknown. Neither side guesses. Unknown fields are ignored; a breaking change bumps the schema.
+## Character Studio API surface
 
-## Provenance in PictureMobver (the one real change there)
-`MediaAsset` holds file identity only. Source data must be saved **at download time**, keyed by SHA-256:
-```csharp
-public interface IProvenanceStore {
-    Task SaveAsync(string sha256, SourceInfo source, IReadOnlyList<string> tags, string? rating, CancellationToken ct);
-    Task<ProvenanceRecord?> FindAsync(string sha256, CancellationToken ct);
-}
-public sealed record ProvenanceRecord(string Sha256, SourceInfo Source, IReadOnlyList<string> Tags, string? Rating);
-public sealed class SendToMindReflectionsUseCase { public Task<int> SendAsync(IReadOnlyList<string> filePaths, CancellationToken ct); }
-public sealed class SendPostsToMindReflectionsUseCase { public Task<int> SendAsync(IReadOnlyList<GalleryPost> posts, CancellationToken ct); }
-```
-Before implementing, check what the tag repository already persists for provider tags. Files downloaded earlier have no provenance and arrive as `Unknown`.
+Extend the typed client and host API with explicit character operations. Proposed endpoints (versioned under `/v1`):
 
-## SourceHost
-```csharp
-public sealed class SourceHostServer {
-    public Task<IReadOnlyList<ProviderInfo>> ListProvidersAsync(CancellationToken ct);
-    public Task<SearchResult> SearchAsync(string providerId, string query, string? pageToken, CancellationToken ct);
-    public Task<string> FetchAsync(string providerId, IReadOnlyList<string> postRefs, string inbox, CancellationToken ct); // package path
-}
-```
-`ProviderInfo`, `SearchResult` live in Bridge. `postRefs` are opaque tokens from the last search. No arbitrary URLs are accepted.
+| Method | Path | Purpose |
+|---|---|---|
+| POST | `character-projects` | create character workspace |
+| GET | `character-projects/{id}` | load project manifest and layer metadata |
+| PATCH | `character-projects/{id}` | update editor metadata / layer ordering |
+| POST | `character-projects/{id}/source` | import source image artifact |
+| POST | `character-projects/{id}/analyze` | start character understanding and decomposition proposal |
+| GET | `character-projects/{id}/proposals/{proposalId}` | retrieve masks, semantic parts, confidence and reconstruction flags |
+| POST | `character-projects/{id}/proposals/{proposalId}/accept` | accept selected validated layer outputs |
+| POST | `character-projects/{id}/operations` | start a bounded layer/refinement/inpaint operation |
+| GET | `character-projects/{id}/operations/{operationId}` | query operation state |
+| POST | `character-projects/{id}/operations/{operationId}/cancel` | cancel a specific operation |
+| GET | `artifacts/{sha}/preview` | obtain bounded preview bytes |
+| GET | `events` | SSE progress and state notifications |
 
-## MindReflections side
-```csharp
-public sealed class SelectionInboxWatcher { public Task RunAsync(CancellationToken ct); }
-public sealed class SelectionImporter { public Task<Result<ReferenceSet>> ImportAsync(string packageDirectory, Guid setId, CancellationToken ct); }
-public interface IReferenceSource {   // implemented by SourceHostClient
-    Task<IReadOnlyList<ProviderInfo>> ListProvidersAsync(CancellationToken ct);
-    Task<SearchResult> SearchAsync(string providerId, string query, string? pageToken, CancellationToken ct);
-    Task<string> FetchAsync(string providerId, IReadOnlyList<string> postRefs, CancellationToken ct);
-}
-public sealed class RatingMapper  { public ContentRating Map(string providerId, string? providerRating); }
-public sealed class LicenseMapper { public LicenseClass Map(string providerId, string? licenseId); }
-```
-Unmapped rating is `Unrated`, unmapped licence is `Unknown`. The protected content guard treats `Unrated` items from booru-type providers as explicit.
+The client contract returns immutable snapshots, artifact references and typed errors. It never returns absolute backend filesystem paths or ComfyUI prompt IDs as durable asset identity. The editor uses artifact references and preview APIs.
 
-## UI
-MindReflections has its own Avalonia app (`PictureMobver.MindReflections.App`). PictureMobver gets only two actions: **Send to MindReflections** and **Open MindReflections**, hidden when it is not installed. Reason: PictureMobver is Native AOT, so it cannot load UI plugins at runtime, and compiling the generator into it would tie both release cycles together.
+## Selection and provenance
 
-## Rejected
-| Option | Why not |
-|---|---|
-| Project references to Core/Infrastructure | every PictureMobver refactor breaks the generator |
-| Reading its SQLite database | schema becomes a public contract |
-| Runtime plugin | incompatible with Native AOT |
-| HTTP push only | fails when the daemon is not running |
-| Separate repository or submodule | friction now; possible later because the boundary is already clean |
+The existing selection-package integration remains:
+- PictureMobver writes selected images and known provenance to the inbox.
+- MindReflections imports and verifies hashes into its own artifact store.
+- Existing tags are preserved as metadata; unknown provenance remains unknown.
+- No direct SQLite access and no mutation of gallery download/tag/duplicate semantics.
+
+For Character Studio, the editor may also upload the currently selected local image through the authenticated client. The daemon validates signature, dimensions (maximum 10,000 × 10,000), size and hash before importing it.
+
+## Lifecycle and failure behaviour
+
+- PictureMobver starts `mref-host` on demand using a launcher/health handshake, or attaches to an existing per-user instance.
+- The daemon binds to loopback only, uses a per-user bearer token and validates Host/Origin.
+- If the daemon is unavailable, the editor keeps local UI responsive and offers retry/setup instructions.
+- If the client disconnects, it reconnects and reloads authoritative project/operation state; SSE is notification-only.
+- Cancellation is operation-scoped. It must not interrupt another user's or unrelated queued operation.
+- GPU ownership and queueing remain in the daemon, never in the Avalonia UI.
+- The user explicitly starts camera access; no camera is activated by opening a project.
 
 ## Build and CI
-New workflow `mindreflections.yml`, triggered by `MindReflections/**` and `shared/**`. `shared/**` changes must pass both solutions. Golden packages in `shared/PictureMobver.Bridge/fixtures` are tested by producer and consumer.
 
-## Order of work
-| Card | Level | After | Task | Done when |
-|---|---|---|---|---|
-| IT01 | S | - | Bridge project, fixtures, both solutions, CI | both solutions build; AOT publish of PictureMobver still passes |
-| IT02 | M | IT01 | Provenance store and capture at download | new downloads have a record; download tests still pass |
-| IT03 | J | IT02 | Send actions and writer | package matches the golden schema |
-| IT04 | J | IT01, T10 | Inbox watcher, importer, mappers | golden packages import; a corrupted file is rejected |
-| IT05 | M | IT01 | SourceHost | search and fetch with fixture providers |
-| IT06 | J | IT05, T28 | SourceHost client, endpoints, MCP `gallery_search` | agent searches and fills a set |
+- PictureMobver's existing solution references only the typed client/contracts package/project and Bridge as approved by the integration work package.
+- MindReflections remains a separate solution and build.
+- Changes to shared contracts run both solution test suites and PictureMobver Native AOT publish.
+- Golden selection packages continue to be tested by both producer and consumer.
 
-IT01 can start in parallel with T01. IT04 is the first moment the two programs work together.
+## Rejected options
+
+| Option | Reason |
+|---|---|
+| Separate MindReflections desktop editor | User selected an editor embedded in PictureMobver; a second app duplicates navigation and interaction. |
+| Compile ComfyUI/Python/AI stack into PictureMobver | breaks Native AOT, bloats app and couples release/runtime dependencies. |
+| PictureMobver references MindReflections Core/Infrastructure | cross-project coupling and conflicting ownership. |
+| Direct ComfyUI HTTP calls from editor | leaks workflow/backend details into UI and bypasses scheduler/artifact store. |
+| Read MindReflections SQLite from PictureMobver | database schema is private implementation, not an integration contract. |
+| Runtime UI plugin loading | incompatible with Native AOT deployment. |
+
+## Work order
+
+1. Stabilize Mref Core contracts, persistence, scheduler and daemon/client.
+2. Implement the headless character pipeline and character API contracts/endpoints.
+3. Add the embedded Character Studio feature to PictureMobver using the typed client.
+4. Keep local editor-only manipulation (selection, layer ordering, visibility, opacity, canvas zoom/pan) responsive; persist through explicit client commands.
+5. Verify the complete flow with a fake backend in CI, then a manual local ComfyUI/GPU smoke test.
