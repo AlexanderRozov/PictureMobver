@@ -41,7 +41,7 @@ public sealed class EHentaiGalleryProvider(HttpClient? client = null)
 
     public override ProviderCapabilities Capabilities => base.Capabilities with
     {
-        SupportsResumableDownloads = false,
+        SupportsResumableDownloads = true,
         SupportsSingleImageDownload = true,
         SupportsArchiveCompletion = true
     };
@@ -73,7 +73,7 @@ public sealed class EHentaiGalleryProvider(HttpClient? client = null)
                     System.Text.RegularExpressions.RegexOptions.IgnoreCase);
                 if (!match.Success || !int.TryParse(match.Groups["index"].Value, out var index))
                     continue;
-                if (new FileInfo(file).Length > 0)
+                if (IsValidImageFile(file))
                     imageIndices.Add(index);
             }
             var imageCount = imageIndices.Count;
@@ -286,6 +286,35 @@ public sealed class EHentaiGalleryProvider(HttpClient? client = null)
     }
 
     private static int? ParseExpectedImageCount(string html) => EHentaiHtmlParser.ParseExpectedImageCount(html);
+
+    private static bool IsValidImageFile(string path)
+    {
+        try
+        {
+            using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+            Span<byte> header = stackalloc byte[12];
+            var read = stream.Read(header);
+            if (read >= 3 && header[0] == 0xFF && header[1] == 0xD8 && header[2] == 0xFF)
+                return true;
+            if (read >= 8 && header[..8].SequenceEqual(new byte[] { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A }))
+                return true;
+            if (read >= 6 && (header[..6].SequenceEqual("GIF87a"u8) || header[..6].SequenceEqual("GIF89a"u8)))
+                return true;
+            if (read >= 12 && header[..4].SequenceEqual("RIFF"u8) && header[8..12].SequenceEqual("WEBP"u8))
+                return true;
+            if (read >= 2 && header[0] == 0x42 && header[1] == 0x4D)
+                return true;
+            if (read >= 4 &&
+                ((header[0] == 0x49 && header[1] == 0x49 && header[2] == 0x2A && header[3] == 0x00) ||
+                 (header[0] == 0x4D && header[1] == 0x4D && header[2] == 0x00 && header[3] == 0x2A)))
+                return true;
+            return false;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
 
     private IEnumerable<string> ExtractImagePageUrls(string html) =>
         EHentaiHtmlParser.ExtractImagePageUrls(BaseUri, html);
@@ -523,7 +552,7 @@ public sealed class EHentaiGalleryProvider(HttpClient? client = null)
                 !path.EndsWith(".part", StringComparison.OrdinalIgnoreCase) &&
                 !path.EndsWith(".tmp", StringComparison.OrdinalIgnoreCase) &&
                 !path.EndsWith(".manifest.json", StringComparison.OrdinalIgnoreCase) &&
-                new FileInfo(path).Length > 0);
+                IsValidImageFile(path));
         if (existing is not null) return existing;
 
         var galleryHtml = await GetEHtmlAsync(ResolveSitePage(post.FileUrl).AbsoluteUri, cancellationToken);
@@ -545,6 +574,9 @@ public sealed class EHentaiGalleryProvider(HttpClient? client = null)
             {
                 await source.CopyToAsync(target, 128 * 1024, cancellationToken);
             }
+
+            if (!IsValidImageFile(temporary))
+                throw new InvalidDataException("E-Hentai returned invalid image data for the single-image download.");
 
             if (File.Exists(destination)) File.Delete(temporary);
             else File.Move(temporary, destination);
@@ -582,15 +614,10 @@ public sealed class EHentaiGalleryProvider(HttpClient? client = null)
             var name = Path.GetFileName(existingPath);
             var match = System.Text.RegularExpressions.Regex.Match(name, @"^(?<index>\d{4,})\.[a-z0-9]+$",
                 System.Text.RegularExpressions.RegexOptions.IgnoreCase);
-            if (match.Success && int.TryParse(match.Groups["index"].Value, out var existingIndex))
+            if (match.Success && int.TryParse(match.Groups["index"].Value, out var existingIndex) &&
+                IsValidImageFile(existingPath))
             {
-                try
-                {
-                    if (new FileInfo(existingPath).Length > 0)
-                        existingImageIndices.Add(existingIndex);
-                }
-                catch (IOException) { }
-                catch (UnauthorizedAccessException) { }
+                existingImageIndices.Add(existingIndex);
             }
         }
         var lastCheckpointIndex = 0;
@@ -658,8 +685,8 @@ public sealed class EHentaiGalleryProvider(HttpClient? client = null)
                     target.Flush(flushToDisk: true);
                 }
 
-                if (new FileInfo(temporary).Length == 0)
-                    throw new InvalidDataException($"E-Hentai returned an empty image at page {imageIndex}.");
+                if (!IsValidImageFile(temporary))
+                    throw new InvalidDataException($"E-Hentai returned invalid image data at page {imageIndex}.");
                 File.Move(temporary, destination, overwrite: true);
                 existingImageIndices.Add(imageIndex);
                 Trace("archive.image.saved", new { galleryId = post.Id, imageIndex, destination, bytes = new FileInfo(destination).Length, totalBytes });
