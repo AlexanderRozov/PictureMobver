@@ -28,13 +28,13 @@ public sealed class ComfyUiClientTests
     [Fact]
     public async Task GetCapabilitiesAsync_returns_available_node_types()
     {
-        using var client = CreateClient(_ => JsonResponse("""
+        using var client = CreateClient(_ => Task.FromResult(JsonResponse("""
             {
               "CheckpointLoaderSimple": {},
               "KSampler": {},
               "SaveImage": {}
             }
-            """));
+            """)));
 
         var result = await client.GetCapabilitiesAsync();
 
