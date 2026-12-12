@@ -108,7 +108,7 @@ internal static class SkiaBitmapDecoder
             supportedSize = smallerSize;
         }
 
-        if ((long)supportedSize.Width * supportedSize.Height > MaximumPreviewPixels)
+        if ((long)supportedSize.Width * supportedSize.Height > maxPixelCount)
         {
             // PNG and some other codecs may not provide scaled decoding. Permit
             // a bounded native decode for moderate sources, then resize in memory.
@@ -149,7 +149,7 @@ internal static class SkiaBitmapDecoder
             var finalInfo = CreateTargetInfo(
                 bitmap.Width, bitmap.Height,
                 maxWidth, maxHeight,
-                colorType, alphaType);
+                colorType, alphaType, maxPixelCount);
 
             if (bitmap.Width == finalInfo.Width && bitmap.Height == finalInfo.Height)
                 return bitmap;
@@ -189,7 +189,8 @@ internal static class SkiaBitmapDecoder
     public static SKBitmap ResizeAndNormalize(
         SKBitmap source,
         int maxWidth,
-        int maxHeight)
+        int maxHeight,
+        long maxPixelCount = MaximumPreviewPixels)
     {
         ArgumentNullException.ThrowIfNull(source);
         ValidateBounds(maxWidth, maxHeight);
@@ -199,7 +200,7 @@ internal static class SkiaBitmapDecoder
 
         var targetInfo = CreateTargetInfo(
             source.Width, source.Height, maxWidth, maxHeight,
-            SKColorType.Bgra8888, SKAlphaType.Premul);
+            SKColorType.Bgra8888, SKAlphaType.Premul, maxPixelCount);
         var normalized = new SKBitmap(targetInfo);
         try
         {
