@@ -9,6 +9,7 @@ on:
       - feature/gallery-viewer-architecture
       - feature/media-library-foundation
       - feature/large-collection-product-work-issue-29-main
+      - fix/unified-image-decode-limits
   workflow_dispatch:
 
 jobs:
