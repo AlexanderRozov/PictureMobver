@@ -10,8 +10,8 @@ namespace PictureMobver.Infrastructure.Imaging;
 /// </summary>
 public sealed class SkiaImageConverter : IImageConverter
 {
-    public const long MaximumDecodedWorkingBytes = 128L * 1024 * 1024;
-    public const int MaximumImageDimension = 32_768;
+    public const long MaximumDecodedWorkingBytes = ImageDecodeLimits.MaximumDecodedImageBytes;
+    public const int MaximumImageDimension = ImageDecodeLimits.MaximumImageDimension;
 
     public Task<ImageConversionResult> ConvertAsync(
         string sourcePath,
