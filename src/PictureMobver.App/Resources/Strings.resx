@@ -123,4 +123,178 @@
 <data name="Tray_Tooltip" xml:space="preserve"><value>PictureMobver · background downloads</value></data>
 <data name="Tray_Open" xml:space="preserve"><value>Open PictureMobver</value></data>
 <data name="Tray_Exit" xml:space="preserve"><value>Exit</value></data>
+<data name="Status_GalleryWaitingFirstPage" xml:space="preserve"><value>Waiting for the first page response</value></data>
+<data name="Status_GalleryWaitingProvider" xml:space="preserve"><value>Waiting for provider response · total unknown</value></data>
+<data name="Status_GalleryRequestingPages" xml:space="preserve"><value>Requesting pages {0:N0}–{1:N0}</value></data>
+<data name="Status_GalleryPageRequestFailed" xml:space="preserve"><value>Page request failed</value></data>
+<data name="Status_GalleryPageCountUnknown" xml:space="preserve"><value>page count unknown</value></data>
+<data name="Status_GalleryPagesCount" xml:space="preserve"><value>{0:N0} pages</value></data>
+<data name="Status_GalleryReceivedPages" xml:space="preserve"><value>{0} · received pages {1:N0} · {2}</value></data>
+<data name="Status_GalleryStopDownloadAllFirst" xml:space="preserve"><value>Stop Download all before changing the search or page</value></data>
+<data name="Status_GallerySelectSource" xml:space="preserve"><value>Select at least one gallery source</value></data>
+<data name="Status_GalleryPinterestBoardAlone" xml:space="preserve"><value>Pinterest Board loading must run by itself because board_id is a provider-specific query.</value></data>
+<data name="Status_GalleryPinterestSearchDisabled" xml:space="preserve"><value>Pinterest text search is not enabled yet. Enter board_id:&lt;numeric-board-id&gt; in the query.</value></data>
+<data name="Status_GalleryPreparingSearch" xml:space="preserve"><value>Preparing search across {0:N0} source(s)…</value></data>
+<data name="Status_GallerySearchCanceled" xml:space="preserve"><value>Gallery search canceled.</value></data>
+<data name="Status_GallerySearchFailed" xml:space="preserve"><value>Search failed: {0}</value></data>
+<data name="Status_GalleryResumeLoading" xml:space="preserve"><value>Resuming gallery page and thumbnail loading…</value></data>
+<data name="Status_GallerySaveSessionFailed" xml:space="preserve"><value>Could not save gallery session: {0}</value></data>
+<data name="Status_GalleryStopBeforeReset" xml:space="preserve"><value>Stop Download all before resetting the gallery</value></data>
+<data name="Status_GalleryFilterUpdated" xml:space="preserve"><value>Filter updated · it will be applied as the first posts arrive</value></data>
+<data name="Status_GalleryPreviewLoading" xml:space="preserve"><value>Loading preview…</value></data>
+<data name="Status_GalleryPreviewUnavailable" xml:space="preserve"><value>Preview unavailable: {0}</value></data>
+<data name="Status_GalleryPreviewFailed" xml:space="preserve"><value>Preview failed: {0}</value></data>
+<data name="Status_GalleryWaitForSearch" xml:space="preserve"><value>Wait until the gallery finishes loading before starting downloads</value></data>
+<data name="Status_GallerySelectPosts" xml:space="preserve"><value>Select one or more gallery posts</value></data>
+<data name="Status_GalleryWaitBeforeList" xml:space="preserve"><value>Wait until the gallery finishes loading before building the download list</value></data>
+<data name="Status_GalleryStartPageRange" xml:space="preserve"><value>Start page must be between 1 and 100000</value></data>
+<data name="Status_GalleryImageLimitRange" xml:space="preserve"><value>Image limit must be between 0 and 1000000 (0 means all)</value></data>
+<data name="Status_GalleryPageLimitRange" xml:space="preserve"><value>Page limit must be between 0 and 100000 (0 = automatic, up to 2500 pages)</value></data>
+<data name="Status_GalleryThumbnailsProcessed" xml:space="preserve"><value>Gallery thumbnails processed · {0:N0}/{1:N0}</value></data>
+<data name="Status_GalleryLoadingThumbnails" xml:space="preserve"><value>Loading gallery thumbnails · {0:N0}/{1:N0} settled</value></data>
+<data name="Status_QueuePausing" xml:space="preserve"><value>Pausing download queue…</value></data>
+<data name="Status_QueuePauseDownloadAllFirst" xml:space="preserve"><value>Pause Download all before starting the persistent queue</value></data>
+<data name="Status_QueueDownloading" xml:space="preserve"><value>Downloading queued posts…</value></data>
+<data name="Status_QueueCompleted" xml:space="preserve"><value>Download queue completed</value></data>
+<data name="Status_QueuePaused" xml:space="preserve"><value>Download queue paused</value></data>
+<data name="Status_QueueFailed" xml:space="preserve"><value>Queue failed: {0}</value></data>
+<data name="Status_QueueSelectItemsToRemove" xml:space="preserve"><value>Select queue items to remove</value></data>
+<data name="Status_QueueRemovedItems" xml:space="preserve"><value>Removed {0:N0} queue item(s)</value></data>
+<data name="Status_QueueRemovedCompleted" xml:space="preserve"><value>Removed {0:N0} completed item(s)</value></data>
+<data name="Status_QueueClearFailed" xml:space="preserve"><value>Queue could not be cleared · {0}</value></data>
+<data name="Status_QueueCleared" xml:space="preserve"><value>Queue cleared · removed {0:N0} item(s)</value></data>
+<data name="Status_QueueWaitingDownloads" xml:space="preserve"><value>Waiting for downloads</value></data>
+<data name="Status_QueueNoActiveFile" xml:space="preserve"><value>No active file</value></data>
+<data name="Status_QueueNoFailedToRetry" xml:space="preserve"><value>No failed or unavailable downloads to retry</value></data>
+<data name="Status_QueueRetrying" xml:space="preserve"><value>Retrying {0:N0} failed / unavailable posts</value></data>
+<data name="Status_QueueRestoreFailed" xml:space="preserve"><value>Queue restore failed: {0}</value></data>
+<data name="Status_DownloadAllPausing" xml:space="preserve"><value>Pausing Download all… current file will be retried or skipped on resume.</value></data>
+<data name="Status_DownloadAllStopping" xml:space="preserve"><value>Stopping Download all…</value></data>
+<data name="Status_DownloadAllStopped" xml:space="preserve"><value>Download all session stopped</value></data>
+<data name="Status_DownloadAllCleared" xml:space="preserve"><value>Download all session cleared</value></data>
+<data name="Status_DownloadAllPauseQueueFirst" xml:space="preserve"><value>Pause the persistent queue before starting Download all</value></data>
+<data name="Status_DownloadAllDiscoveryFinishing" xml:space="preserve"><value>The previous discovery request is still finishing after pause. Resume when the search settles.</value></data>
+<data name="Status_DownloadAllPinterestAlone" xml:space="preserve"><value>Select Pinterest by itself; Board IDs are provider-specific.</value></data>
+<data name="Status_DownloadAllSelectXAlone" xml:space="preserve"><value>Select X by itself; X profile URLs cannot be combined with booru tag searches.</value></data>
+<data name="Status_DownloadAllXProfileQuery" xml:space="preserve"><value>For X, paste a profile URL or @handle into the Advanced query field.</value></data>
+<data name="Status_DownloadAllSearchFirst" xml:space="preserve"><value>Run a search first, then press Download all</value></data>
+<data name="Status_DownloadAllStarting" xml:space="preserve"><value>Starting downloads while discovery continues…</value></data>
+<data name="Status_DownloadAllFailed" xml:space="preserve"><value>Download all failed: {0}</value></data>
+<data name="Status_DownloadAllShutdownWarning" xml:space="preserve"><value>Download All shutdown warning: {0}</value></data>
+<data name="Status_DownloadAllFinished" xml:space="preserve"><value>Download all finished · {0:N0} downloaded</value></data>
+<data name="Status_DownloadAllStoppedKeepFiles" xml:space="preserve"><value>Download all stopped · saved files are kept</value></data>
+<data name="Status_DownloadAllPausedSummary" xml:space="preserve"><value>Paused · {0}</value></data>
+<data name="Status_DownloadAllPausedDiscoveryError" xml:space="preserve"><value>Paused after discovery error · {0}</value></data>
+<data name="Status_DownloadAllDiscoveredSummary" xml:space="preserve"><value>Discovered {0:N0} · {1:N0} completed · {2:N0} new</value></data>
+<data name="Status_LocalChooseDestination" xml:space="preserve"><value>Choose a destination folder first</value></data>
+<data name="Status_LocalAddedPath" xml:space="preserve"><value>Added {0}</value></data>
+<data name="Status_LocalScanning" xml:space="preserve"><value>Scanning…</value></data>
+<data name="Status_LocalEnumeratingImages" xml:space="preserve"><value>Enumerating images…</value></data>
+<data name="Status_LocalScanComplete" xml:space="preserve"><value>Scan complete · {0:N0} images</value></data>
+<data name="Status_LocalScanCanceled" xml:space="preserve"><value>Scan cancelled</value></data>
+<data name="Status_LocalScanFailed" xml:space="preserve"><value>Scan failed: {0}</value></data>
+<data name="Status_LocalLoadTagsFailed" xml:space="preserve"><value>Could not load tags for new files: {0}</value></data>
+<data name="Status_LocalSortFailed" xml:space="preserve"><value>Sort failed: {0}</value></data>
+<data name="Status_LocalActiveDestination" xml:space="preserve"><value>Active destination: {0}</value></data>
+<data name="Status_LocalUndoComplete" xml:space="preserve"><value>Last operation undone</value></data>
+<data name="Status_LocalUndoFailed" xml:space="preserve"><value>Undo failed: {0}</value></data>
+<data name="Status_LocalPreviewFailed" xml:space="preserve"><value>Preview failed: {0}</value></data>
+<data name="Status_LocalSelectImageForRetouch" xml:space="preserve"><value>Select an image in the local image library before opening Retouch</value></data>
+<data name="Status_LocalRetouchOpened" xml:space="preserve"><value>Retouch opened · {0}</value></data>
+<data name="Status_LocalRetouchOpenFailed" xml:space="preserve"><value>Could not open Retouch: {0}</value></data>
+<data name="Status_LocalTagsLoading" xml:space="preserve"><value>Loading local tags…</value></data>
+<data name="Status_LocalTagsLoadFailed" xml:space="preserve"><value>Could not load local tags: {0}</value></data>
+<data name="Status_LocalTagsEmpty" xml:space="preserve"><value>No local tags yet.</value></data>
+<data name="Status_LocalImportedTagsEmpty" xml:space="preserve"><value>No imported source tags.</value></data>
+<data name="Status_LocalSelectImageForTags" xml:space="preserve"><value>Select an image to edit its local tags</value></data>
+<data name="Status_LocalAssignTagFailed" xml:space="preserve"><value>Could not assign local tag: {0}</value></data>
+<data name="Status_LocalRemoveTagFailed" xml:space="preserve"><value>Could not remove local tag: {0}</value></data>
+<data name="Status_WebCaptureFailed" xml:space="preserve"><value>{0} capture failed: {1}</value></data>
+<data name="Status_WebCaptureOpening" xml:space="preserve"><value>Opening {0}…</value></data>
+<data name="Status_WebCaptureOpenProfileFirst" xml:space="preserve"><value>Open {0} first.</value></data>
+<data name="Status_WebCaptureBatchFinishing" xml:space="preserve"><value>The current download batch is still finishing.</value></data>
+<data name="Status_WebCaptureStopFailed" xml:space="preserve"><value>Could not stop collection: {0}</value></data>
+<data name="Status_DuplicateReady" xml:space="preserve"><value>Ready. No scan is running.</value></data>
+<data name="Status_DuplicateReviewClosed" xml:space="preserve"><value>Review closed. Run a new scan to refresh the duplicate results after any file operation.</value></data>
+<data name="Status_DuplicateLoadSavedScan" xml:space="preserve"><value>Showing last completed scan from {0}. Start a new scan when ready.</value></data>
+<data name="Status_DuplicateLoadFoldersFailed" xml:space="preserve"><value>Could not load saved folders: {0}</value></data>
+<data name="Status_DuplicatePermanentAdded" xml:space="preserve"><value>Permanent folder added. Scanning has not started.</value></data>
+<data name="Status_DuplicatePermanentRemoved" xml:space="preserve"><value>Folder removed from the permanent list. Existing files were not changed.</value></data>
+<data name="Status_DuplicateTemporaryAdded" xml:space="preserve"><value>Temporary folder added. It will not be saved between runs.</value></data>
+<data name="Status_DuplicateAddFolderFirst" xml:space="preserve"><value>Add at least one permanent or one-time folder first.</value></data>
+<data name="Status_DuplicateScanning" xml:space="preserve"><value>Scanning {0:N0}/{1:N0} · failed {2:N0}{3}</value></data>
+<data name="Status_DuplicateScanIncomplete" xml:space="preserve"><value>Scan incomplete: at least one selected folder was unavailable. The last completed results were retained; accessible file hashes were cached.</value></data>
+<data name="Status_DuplicateScanCanceled" xml:space="preserve"><value>Scan cancelled. Completed hashes were cached; previous displayed results were kept.</value></data>
+<data name="Status_DuplicateScanFailed" xml:space="preserve"><value>Scan failed: {0}</value></data>
+<data name="Status_RetouchNoImage" xml:space="preserve"><value>No image loaded.</value></data>
+<data name="Status_RetouchReady" xml:space="preserve"><value>Ready. Paint a mask to begin.</value></data>
+<data name="Status_RetouchPaintArea" xml:space="preserve"><value>Paint over the area you want to remove first.</value></data>
+<data name="Status_RetouchPreparing" xml:space="preserve"><value>Preparing…</value></data>
+<data name="Status_RetouchFailed" xml:space="preserve"><value>Retouch failed: {0}</value></data>
+<data name="Status_RetouchNoResult" xml:space="preserve"><value>There is no processed result to save.</value></data>
+<data name="Status_RetouchSavedCopy" xml:space="preserve"><value>Saved copy: {0}</value></data>
+<data name="Status_RetouchSaveFailed" xml:space="preserve"><value>Could not save result: {0}</value></data>
+<data name="Status_RetouchMaskChanged" xml:space="preserve"><value>Mask changed. Process again to update the result.</value></data>
+<data name="Status_RetouchMaskStrokes" xml:space="preserve"><value>Mask: {0} stroke(s)</value></data>
+<data name="Status_RetouchMaskEmpty" xml:space="preserve"><value>Mask: empty</value></data>
+<data name="Status_CompressionSelectSource" xml:space="preserve"><value>Select an existing source folder first.</value></data>
+<data name="Status_CompressionOutputInvalid" xml:space="preserve"><value>Output folder must not be the source folder or one of its parent folders.</value></data>
+<data name="Status_CompressionUnsupported" xml:space="preserve"><value>Unsupported</value></data>
+<data name="Status_CompressionScanSummary" xml:space="preserve"><value>{0:N0} images found · {1:N0} eligible for compression · originals will be kept</value></data>
+<data name="Status_CompressionScanComplete" xml:space="preserve"><value>Scan complete</value></data>
+<data name="Status_CompressionScanFailed" xml:space="preserve"><value>Scan failed: {0}</value></data>
+<data name="Status_CompressionNoEligible" xml:space="preserve"><value>No eligible images to process</value></data>
+<data name="Status_CompressionProcessing" xml:space="preserve"><value>Processing {0:N0} / {1:N0}: {2}</value></data>
+<data name="Status_CompressionSaved" xml:space="preserve"><value>Saved: {0}</value></data>
+<data name="Status_CompressionProcessed" xml:space="preserve"><value>{0:N0} / {1:N0} processed</value></data>
+<data name="Status_CompressionComplete" xml:space="preserve"><value>Compression completed</value></data>
+<data name="Status_CompressionCanceled" xml:space="preserve"><value>Cancelled · {0:N0} / {1:N0} processed</value></data>
+<data name="Status_CompressionFailed" xml:space="preserve"><value>Compression failed: {0}</value></data>
+<data name="Status_CompressionPaused" xml:space="preserve"><value>Paused</value></data>
+<data name="Status_CompressionResume" xml:space="preserve"><value>Resume</value></data>
+<data name="Status_CompressionPause" xml:space="preserve"><value>Pause</value></data>
+<data name="Status_ProviderSettingsSaveFailed" xml:space="preserve"><value>Provider settings were not saved: {0}</value></data>
+<data name="Status_ProviderAndAppearanceSaveFailed" xml:space="preserve"><value>Provider settings saved, but appearance settings failed: {0}</value></data>
+<data name="Status_ProviderSettingsSaved" xml:space="preserve"><value>Provider settings and application appearance saved.</value></data>
+<data name="Status_DuplicateReviewOpenFailed" xml:space="preserve"><value>Could not open duplicate review: {0}</value></data>
+<data name="Status_DuplicateHighlightsFailed" xml:space="preserve"><value>Could not load duplicate highlights: {0}</value></data>
+<data name="Status_GalleryLoadingProviderPages" xml:space="preserve"><value>Loading {0} · pages {1:N0}–{2:N0} · {3:N0} posts merged</value></data>
+<data name="Status_GalleryBatchResponses" xml:space="preserve"><value>Batch responses {0}/{1} · last page {2}</value></data>
+<data name="Status_GalleryTotalImages" xml:space="preserve"><value>{0}{1:N0} images</value></data>
+<data name="Status_GalleryPageProgress" xml:space="preserve"><value>{0} · pages received {1:N0} · {2:N0} posts added · {3} · {4}{5}</value></data>
+<data name="Status_GallerySourceDetails" xml:space="preserve"><value>{0} · received pages {1:N0} · {2:N0} added / {3:N0} returned · {4} · {5}{6}</value></data>
+<data name="Status_LocalSortCompleted" xml:space="preserve"><value>{0}: {1} → {2}</value></data>
+<data name="Status_LocalActiveDestination" xml:space="preserve"><value>Active destination: {0}</value></data>
+<data name="Status_DuplicateScanComplete" xml:space="preserve"><value>{0} · {1:N0} files · {2:N0} exact groups · {3:N0} visual groups (pHash ≤ {4}, dHash ≤ {5}) · {6:N0} file errors · recoverable {7}</value></data>
+<data name="Status_DuplicateScanCompleted" xml:space="preserve"><value>Completed</value></data>
+<data name="Status_DuplicateOneTimeCompleted" xml:space="preserve"><value>One-time scan completed (results are session-only)</value></data>
+<data name="Status_CompressionRowCompressed" xml:space="preserve"><value>Compressed</value></data>
+<data name="Status_CompressionRowNoSavings" xml:space="preserve"><value>No savings</value></data>
+<data name="Status_CompressionRowAlreadyExists" xml:space="preserve"><value>Already exists</value></data>
+<data name="Status_CompressionRowAnimatedSkipped" xml:space="preserve"><value>Animated · skipped</value></data>
+<data name="Status_CompressionRowBelowThreshold" xml:space="preserve"><value>Below threshold</value></data>
+<data name="Status_CompressionRowSkipped" xml:space="preserve"><value>Skipped</value></data>
+<data name="Status_GalleryTotalUnknown" xml:space="preserve"><value>total unknown</value></data>
+<data name="Status_GalleryPageError" xml:space="preserve"><value>Page {0}: {1}</value></data>
+<data name="Status_GalleryLocalIndexUnavailable" xml:space="preserve"><value>Local destination index unavailable: {0}</value></data>
+<data name="Status_DownloadAllPaused" xml:space="preserve"><value>Download all paused · {0:N0} downloaded. Resume will rediscover from the beginning and skip completed files.</value></data>
+<data name="Status_DownloadAllDiscoveryFailed" xml:space="preserve"><value>Gallery discovery failed during Download all. Progress is saved; resume will retry discovery from the beginning.</value></data>
+<data name="Status_DownloadAllProgressFinished" xml:space="preserve"><value>Finished · {0} · {1:N0} discovered</value></data>
+<data name="Status_DownloadAllProgressStopped" xml:space="preserve"><value>Stopped · {0:N0} downloaded · session cleared</value></data>
+<data name="Status_DownloadAllTagsSaveFailed" xml:space="preserve"><value>Downloaded {0} #{1}, but provider tags could not be saved: {2}</value></data>
+<data name="Status_QueueOrderSaved" xml:space="preserve"><value>Queue order saved · {0}</value></data>
+<data name="Status_CompressionReady" xml:space="preserve"><value>Ready</value></data>
+<data name="Status_CompressionChooseSourceAndScan" xml:space="preserve"><value>Choose a source folder and scan it.</value></data>
+<data name="Status_LocalTagFilterAddFailed" xml:space="preserve"><value>Could not add tag filter: {0}</value></data>
+<data name="Status_GallerySelectStartPoint" xml:space="preserve"><value>Select a gallery image to choose the starting point.</value></data>
+<data name="Status_Workers" xml:space="preserve"><value>{0} workers</value></data>
+<data name="Status_DownloadAllSummary" xml:space="preserve"><value>{0:N0} downloaded{1}{2} · {3:N0} failed</value></data>
+<data name="Status_DownloadAllSkippedCount" xml:space="preserve"><value> · {0:N0} already on disk / skipped</value></data>
+<data name="Status_DownloadAllReducedCount" xml:space="preserve"><value> · {0:N0} sample only</value></data>
+<data name="Status_DownloadAllFailedCount" xml:space="preserve"><value> · {0:N0} failed</value></data>
+<data name="Status_DownloadAllProgressDetails" xml:space="preserve"><value>Discovered {0:N0} · {1:N0} completed · {2:N0} new{3}{4}{5} · {6}/{7} lane(s)</value></data>
+<data name="Status_DownloadAllStatus" xml:space="preserve"><value>Download all · {0}</value></data>
+<data name="Status_DownloadAllStatusWithMessage" xml:space="preserve"><value>Download all · {0} · {1}</value></data>
+<data name="Status_DownloadAllNotDownloadedLog" xml:space="preserve"><value> · {0:N0} not downloaded (see download-all-failed.log)</value></data>
+<data name="Status_DuplicateCurrentPath" xml:space="preserve"><value> · {0}</value></data>
 </root>
