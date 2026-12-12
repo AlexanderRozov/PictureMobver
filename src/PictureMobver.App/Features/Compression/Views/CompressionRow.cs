@@ -24,7 +24,7 @@ internal sealed record CompressionRow(
             CompressionStatus.SkippedAnimated => Strings.Status_CompressionRowAnimatedSkipped,
             CompressionStatus.SkippedBelowThreshold => Strings.Status_CompressionRowBelowThreshold,
             CompressionStatus.SkippedUnsupported => Strings.Status_CompressionRowSkipped,
-            _ => "Failed"
+            _ => Strings.Status_CompressionRowFailed
         };
         return new CompressionRow(
             Path.GetFileName(sourcePath),
