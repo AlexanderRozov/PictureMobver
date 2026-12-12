@@ -244,3 +244,16 @@ A workflow is migrated only when:
 - The feature controller is an event/UI adapter and has one source of truth for rendered state.
 - Regression tests cover state transitions, cancellation, persistence and failure behavior.
 - Existing user-visible behavior and persisted data remain compatible, or a deliberate migration is provided.
+
+
+## Image decoding and resolution limits
+
+Image dimensions are governed by the Application-level `ImageDecodeLimits` policy. The maximum encoded width or height is **10,000 pixels**. This is a hard input boundary, not a promise that every 10,000 × 10,000 image is decoded at full size: native working memory is separately bounded to 128 MiB (32-bit pixels), and individual pipelines may use a smaller pixel budget when they hold several simultaneous buffers.
+
+- Gallery thumbnails and Local Library previews use the shared bounded Skia decoder and retain their smaller preview pixel budget.
+- The full-size gallery viewer uses `IImageFilePreviewDecoder`; its Skia implementation lives in Infrastructure and returns the UI-neutral Core `ImagePreview` buffer. App only copies that buffer into an Avalonia bitmap.
+- Animated GIF/WebP frame decoding, image conversion, compression, duplicate hashing/review and OpenCV retouch validate dimensions before allocating decoded pixels.
+- EXIF orientation copies are included in the working-set checks where a second full bitmap is created.
+- No App feature should decode an original file directly through Avalonia's `Bitmap.Decode*` APIs. No feature should call `SKBitmap.Decode` before validating codec dimensions and the relevant working-set budget.
+
+Keep backend types (`SKCodec`, `SKBitmap`, `SKImage`) inside Infrastructure. Application owns the UI-neutral decode contract and shared limits; App owns only presentation and Avalonia bitmap lifetime.
