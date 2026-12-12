@@ -818,7 +818,7 @@ public sealed class GalleryBrowserTests
         {
             var uri = request.RequestUri!;
             if (uri.Host == "images.example.test")
-                return new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent([1, 2, 3, 4]) };
+                return new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent([0xFF, 0xD8, 0xFF, 0xD9]) };
             if (uri.AbsolutePath.StartsWith("/s/", StringComparison.Ordinal))
                 return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(imageHtml, Encoding.UTF8, "text/html") };
             return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(galleryHtml, Encoding.UTF8, "text/html") };
@@ -833,7 +833,7 @@ public sealed class GalleryBrowserTests
             Assert.True(Directory.Exists(path));
             var image = Assert.Single(Directory.GetFiles(path));
             Assert.EndsWith("0001.jpg", image);
-            Assert.Equal(new byte[] { 1, 2, 3, 4 }, await File.ReadAllBytesAsync(image));
+            Assert.Equal(new byte[] { 0xFF, 0xD8, 0xFF, 0xD9 }, await File.ReadAllBytesAsync(image));
         }
         finally
         {

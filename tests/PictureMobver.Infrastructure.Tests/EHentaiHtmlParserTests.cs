@@ -98,4 +98,13 @@ public sealed class EHentaiHtmlParserTests
         using var reader = new StreamReader(stream);
         return reader.ReadToEnd();
     }
+    [Fact]
+    public void Search_cursor_supports_reordered_anchor_attributes()
+    {
+        const string html = "<a href='/?next=cursor-2' class='pager' id='unext'>Next</a>";
+
+        Assert.Equal("https://e-hentai.org/?next=cursor-2", EHentaiHtmlParser.GetSearchNextUrl(Site, html));
+        Assert.True(EHentaiHtmlParser.HasSearchNextPage(html));
+    }
+
 }
