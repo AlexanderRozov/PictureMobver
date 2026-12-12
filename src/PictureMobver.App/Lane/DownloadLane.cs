@@ -2,7 +2,7 @@ using Avalonia.Media;
 using System.ComponentModel;
 using System.Runtime.CompilerServices;
 
-namespace PictureMobver.App;
+namespace PictureMobver.App.Lane;
 
 /// <summary>One parallel "selector": the image it is working on, its progress bar and its colour.</summary>
 public sealed class DownloadLane : INotifyPropertyChanged

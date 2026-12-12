@@ -1,12 +1,13 @@
 using Avalonia;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
+using PictureMobver.App.Lane;
 using PictureMobver.Application.Gallery;
 using PictureMobver.Core.Models;
 using System.ComponentModel;
 using System.Runtime.CompilerServices;
 
-namespace PictureMobver.App;
+namespace PictureMobver.App.Gallery;
 
 // UI-only wrapper keeps Avalonia Bitmap types out of the Core and Infrastructure layers.
 public sealed class GalleryPostPreview : INotifyPropertyChanged, IDisposable

@@ -3,6 +3,8 @@ using Avalonia.Controls;
 using Avalonia.Media.Imaging;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using PictureMobver.App.Factory;
+using PictureMobver.App.Gallery;
 using PictureMobver.App.Resources;
 using PictureMobver.Application.Gallery;
 
@@ -192,8 +194,6 @@ internal sealed partial class GalleryController
             UpdateGalleryLoadingPauseButton();
         }
 
-        // The pipeline may have evicted bitmaps that are currently in the viewport.
-        // Rehydrate that small visible window once background acquisition has settled.
         if (generation == _galleryThumbnailGeneration && !token.IsCancellationRequested)
         {
             await RestoreVisibleGalleryThumbnailWindowAsync();

@@ -4,6 +4,7 @@ using Microsoft.Extensions.Logging;
 using PictureMobver.App.Configuration;
 using PictureMobver.App.Features.Gallery;
 using PictureMobver.App.Features.LocalLibrary;
+using PictureMobver.App.Gallery;
 using PictureMobver.Application.Caching;
 using PictureMobver.Application.Catalog;
 using PictureMobver.Application.Compression;
@@ -151,8 +152,10 @@ public sealed class DesktopComposition : IDisposable
         services.AddSingleton<PinterestWebViewGalleryProvider>(pinterestWebView);
         services.AddSingleton<ZerochanGalleryProvider>(zerochan);
         services.AddSingleton<XWebViewGalleryProvider>(xProvider);
+
         services.AddKeyedSingleton<SiteWebViewGalleryProvider>("zerochan", zerochanWebView);
         services.AddKeyedSingleton<SiteWebViewGalleryProvider>("rule34", rule34WebView);
+
         services.AddSingleton(providerSettingsStore);
         services.AddSingleton(themeSettingsStore);
         services.AddSingleton<IFileSortService>(new FileSortService());
@@ -160,34 +163,36 @@ public sealed class DesktopComposition : IDisposable
         services.AddSingleton(catalog);
         services.AddSingleton(previewProvider);
         services.AddSingleton(duplicateRepository);
-        services.AddSingleton<IDuplicateIndexRepository>(duplicateRepository);
-        services.AddSingleton<IMediaLibraryRepository>(mediaLibraryRepository);
-        services.AddSingleton<IMediaAssetRegistrar>(mediaAssetRegistrar);
-        services.AddSingleton<ITagRepository>(tagRepository);
         services.AddSingleton(mediaSearchRepository);
-        services.AddSingleton<IGalleryDownloadQueue>(queue);
-        services.AddSingleton<IGalleryDownloadOutcomeRecorder>(outcomeJournal);
-        services.AddSingleton<IMediaFileStore>(mediaFileStore);
         services.AddSingleton(postDownloader);
         services.AddSingleton(downloadAllCoordinator);
         services.AddSingleton(downloadAllSettingsStore);
         services.AddSingleton(localGalleryFileIndexFactory);
         services.AddSingleton(galleryThumbnailCoordinator);
-        services.AddSingleton<IDuplicateScanner>(duplicateScanner);
-        services.AddSingleton<IInpaintingEngine>(inpaintingEngine);
         services.AddSingleton(searchGalleryPage);
         services.AddSingleton(gallerySearch);
         services.AddSingleton(galleryTags);
         services.AddSingleton(thumbnailAcquisition);
         services.AddSingleton(imageConverter);
+        services.AddSingleton(imageCompressor);
+        services.AddSingleton(thumbnailByteCache);
+        
+        services.AddSingleton<IDuplicateIndexRepository>(duplicateRepository);
+        services.AddSingleton<IMediaLibraryRepository>(mediaLibraryRepository);
+        services.AddSingleton<IMediaAssetRegistrar>(mediaAssetRegistrar);
+        services.AddSingleton<ITagRepository>(tagRepository);
+        services.AddSingleton<IMediaFileStore>(mediaFileStore);
+        services.AddSingleton<IDuplicateScanner>(duplicateScanner);
+        services.AddSingleton<IInpaintingEngine>(inpaintingEngine);
         services.AddSingleton<IImageConverter>(imageConverter);
         services.AddSingleton<IAnimatedImageDecoder>(animationDecoder);
         services.AddSingleton<IImageFilePreviewDecoder>(imageFilePreviewDecoder);
-        services.AddSingleton(imageCompressor);
         services.AddSingleton<IImageCompressor>(imageCompressor);
-        services.AddSingleton(thumbnailByteCache);
         services.AddSingleton<IWeightedCache<string, byte[]>>(thumbnailByteCache);
         services.AddSingleton<IGalleryThumbnailRenderer>(thumbnailRenderer);
+        services.AddSingleton<IGalleryDownloadQueue>(queue);
+        services.AddSingleton<IGalleryDownloadOutcomeRecorder>(outcomeJournal);
+
         services.AddSingleton(new AssignTagsUseCase(tagRepository));
         services.AddSingleton(new RemoveTagsUseCase(tagRepository));
         services.AddSingleton(new GetOrCreateTagUseCase(tagRepository));

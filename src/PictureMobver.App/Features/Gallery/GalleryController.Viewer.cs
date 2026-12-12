@@ -1,4 +1,5 @@
 using Avalonia.Controls;
+using PictureMobver.App.Gallery;
 using PictureMobver.App.Resources;
 using PictureMobver.Application.Gallery;
 

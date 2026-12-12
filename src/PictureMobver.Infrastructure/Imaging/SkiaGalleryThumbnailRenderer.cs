@@ -101,13 +101,7 @@ public static class SkiaGalleryThumbnailRenderer
                     canvas.Restore();
                 }
 
-                using var borderPaint = new SKPaint
-                {
-                    IsAntialias = true,
-                    Style = SKPaintStyle.Stroke,
-                    StrokeWidth = Math.Max(1, tileSize / 180f),
-                    Color = new SKColor(255, 255, 255, 72)
-                };
+                using SKPaint borderPaint = drawPorderPaint(tileSize);
                 canvas.DrawRoundRect(containRect, tileSize * 0.025f, tileSize * 0.025f, borderPaint);
                 canvas.Flush();
             }
@@ -118,6 +112,24 @@ public static class SkiaGalleryThumbnailRenderer
             output.Dispose();
             throw;
         }
+    }
+
+
+    public static byte borderR { get; set; } = 255;
+    public static byte borderG { get; set; } = 255;
+    public static byte borderB { get; set; } = 255;
+
+    public static byte borderAlpha { get; set; } = 72;
+
+    private static SKPaint drawPorderPaint(int tileSize)
+    {
+        return new SKPaint
+        {
+            IsAntialias = true,
+            Style = SKPaintStyle.Stroke,
+            StrokeWidth = Math.Max(1, tileSize / 180f),
+            Color = new SKColor(borderR,borderG,borderB,borderAlpha)
+        };
     }
 
     private static void DrawTransparencyGrid(SKCanvas canvas, SKRect bounds, int tileSize)

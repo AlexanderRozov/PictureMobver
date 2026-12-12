@@ -12,7 +12,7 @@ using PictureMobver.Application.Imaging;
 using PictureMobver.Application.Sources;
 using PictureMobver.Core.Models;
 
-namespace PictureMobver.App;
+namespace PictureMobver.App.Gallery;
 
 /// <summary>Full-size gallery viewer opened by double-clicking a result tile.</summary>
 public sealed class GalleryImageViewerWindow : Window

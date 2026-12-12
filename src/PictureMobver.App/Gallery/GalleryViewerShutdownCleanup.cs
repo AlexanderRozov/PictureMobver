@@ -1,4 +1,4 @@
-namespace PictureMobver.App;
+namespace PictureMobver.App.Gallery;
 
 /// <summary>
 /// Executes viewer shutdown operations independently so one failed cleanup

@@ -2,7 +2,7 @@ using Avalonia.Media.Imaging;
 using Avalonia.Threading;
 using PictureMobver.Application.Imaging;
 
-namespace PictureMobver.App;
+namespace PictureMobver.App.Gallery;
 
 /// <summary>
 /// Owns animated GIF/WebP playback state, timing and frame decoding.

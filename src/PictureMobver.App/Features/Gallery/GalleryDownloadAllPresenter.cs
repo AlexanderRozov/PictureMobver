@@ -1,4 +1,6 @@
 using Avalonia.Threading;
+using PictureMobver.App.Gallery;
+using PictureMobver.App.Lane;
 using PictureMobver.App.Resources;
 using PictureMobver.Application.Gallery;
 using PictureMobver.Application.Gallery.Download;

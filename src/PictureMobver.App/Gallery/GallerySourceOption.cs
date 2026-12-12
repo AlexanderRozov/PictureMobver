@@ -1,4 +1,4 @@
-namespace PictureMobver.App;
+namespace PictureMobver.App.Gallery;
 
 internal sealed record GallerySourceOption(string Id, string Name)
 {
