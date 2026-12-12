@@ -280,12 +280,15 @@ internal sealed class LocalLibraryController : IDisposable
                     token);
             }
 
+            token.ThrowIfCancellationRequested();
             _view.StatusLabel.Text = string.Format(Strings.Status_LocalScanComplete, total);
             _view.QueueLabel.Text = BuildLocalLibraryCountText();
             // The final tag filter runs after enumeration so it includes every file,
             // not only the batches that happened to arrive before the current query.
             await ApplyLocalLibrarySearchFilterAsync();
+            token.ThrowIfCancellationRequested();
             await _duplicates.RefreshHighlightsAsync();
+            token.ThrowIfCancellationRequested();
         }
         catch (OperationCanceledException)
         {
