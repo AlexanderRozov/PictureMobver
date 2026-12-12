@@ -1,6 +1,6 @@
 # Character Studio — implementation plan
 
-Status: approved architecture; M1 implementation in progress.
+Status: embedded-editor architecture approved; initial ComfyUI transport spike exists, but M1 must be realigned to the MindReflections client boundary.
 Target: PictureMobver C# / .NET 10 / Avalonia.
 Working branch: `feature/character-studio-comfyui`.
 Base: `main` at `c0232a19b7d9b93f0fdcc9d419ed4a419d086d51`.
@@ -14,24 +14,13 @@ Add a self-contained Character Studio feature to PictureMobver. The first target
 
 The feature must remain independent of Gallery and Local Library workflows. It may import an image from Local Library and export completed character renders/assets back to the library through existing media registration contracts. It must not change gallery providers, download queues, tag persistence or duplicate-index semantics.
 
-## 2. Chosen AI backend
+## 2. AI backend and process boundary
 
-ComfyUI is the first concrete image-generation backend. It is a locally hosted service; PictureMobver does not install Python, PyTorch, CUDA, model weights or custom nodes automatically.
+ComfyUI is the first concrete local inference backend, but it belongs to MindReflections M07. PictureMobver must not own a second ComfyUI client, construct ComfyUI workflow graphs or manage GPU scheduling. The embedded editor talks to the headless MindReflections service through its typed, AOT-safe client and versioned API. MindReflections owns the ComfyUI process/client, workflow catalog, model registry, GPU lease, inference lifecycle and artifact store.
 
-Default endpoint: `http://127.0.0.1:8188/`, editable in settings. The endpoint must be configurable and connection-tested. Do not silently assume that a remote ComfyUI instance is local or trusted.
+ComfyUI's documented API includes `/system_stats`, `/object_info`, `/upload/image`, `/prompt`, `/history/{prompt_id}`, `/view`, `/interrupt` and WebSocket progress. These are implementation details of M07 and must not leak into PictureMobver Core, Application or UI.
 
-ComfyUI integration uses its documented native API:
-- `GET /system_stats` and `GET /object_info` for availability and node capability discovery.
-- `POST /upload/image` for source/reference images.
-- `POST /prompt` for submitting API-format workflow graphs.
-- `GET /history/{prompt_id}` to observe completion and retrieve output metadata.
-- `GET /view` to download output image bytes.
-- `POST /interrupt` for cancellation of the active execution, only when the submitted prompt is known to be running.
-
-The adapter must not scrape ComfyUI's browser UI. Keep the API base URI configurable because compatible deployments may expose a reverse-proxy prefix. Validate endpoint schemes and avoid sending user images or credentials to an untrusted host without explicit configuration.
-
-Official API reference: https://github.com/Comfy-Org/docs/blob/main/development/comfyui-server/comms_routes.mdx
-Official API example: https://github.com/Comfy-Org/ComfyUI/blob/master/script_examples/websockets_api_example.py
+The endpoint is configurable in MindReflections setup. Do not silently assume that a remote ComfyUI instance is local or trusted. No Python/PyTorch/CUDA/weights/custom nodes are installed by PictureMobver. Official API reference: https://github.com/Comfy-Org/docs/blob/main/development/comfyui-server/comms_routes.mdx
 
 ## 3. Architecture and ownership
 
@@ -61,20 +50,10 @@ Own product use cases and lifecycle:
 Application contracts describe capabilities and typed requests/results. No ComfyUI endpoint paths, node classes or raw API DTOs may leak into Core or UI.
 
 ### Infrastructure
-Own implementations:
-- ComfyUiClient: HTTP transport, endpoint validation, typed error mapping, upload, queue, history, interrupt and output download.
-- ComfyUiWorkflowCatalog: versioned API-format workflow templates and explicit node/input mappings.
-- ComfyUiCharacterGenerationProvider: maps provider-neutral generation requests to selected workflow templates.
-- Local project asset store and atomic manifest persistence.
-- SkiaSharp-based layer compositing and preview rendering where appropriate.
-- Rig runtime math/physics implementation behind Application contracts.
+PictureMobver Infrastructure owns local editor-project persistence, image validation/decoding and preview/compositing adapters. It does **not** own ComfyUI transport or generation workflow orchestration. Those live in MindReflections M07/M23 and are accessed only through the typed client. Use CancellationToken, bounded I/O, source-generated JSON metadata, atomic writes and path traversal protection. No reflection-based JSON serialization.
 
-Use injected HttpClient/HttpMessageHandler, CancellationToken on all asynchronous I/O, bounded response sizes and source-generated JSON metadata. No reflection-based JSON serialization. Never store API keys in repository files or logs.
-
-### App
-Own Avalonia windows, editor controls, file pickers, dialogs, UI dispatch and transient bitmap lifetime. Use Feature View + Feature Controller + Feature State. The controller delegates to Application and renders immutable progress snapshots. Do not put workflow orchestration, HTTP calls, image generation logic or durable project state in code-behind.
-
-All concrete registrations remain in DesktopComposition. Do not pass the entire composition root into the feature controller; provide a narrow CharacterStudioControllerServices dependency bundle or direct constructor dependencies.
+### App — embedded Character Studio
+The editor is a feature inside the existing PictureMobver Avalonia app. Use Feature View + Feature Controller + immutable Feature State. Views/controllers call PictureMobver Application use cases and the typed MindReflections client; no direct ComfyUI HTTP or workflow JSON. Keep editor interactions (selection, visibility, opacity, z-order, zoom/pan, manual layer metadata) responsive locally. Long AI operations are remote-to-the-host but local to the machine, cancellable and progress-reporting. Register dependencies in DesktopComposition; use narrow controller services.
 
 ## 4. ComfyUI workflow strategy
 
@@ -149,16 +128,20 @@ The milestone definitions, task-level checklists, completion gates and current s
 
 ## 9. Current implementation status
 
-M1 has started on `feature/character-studio-comfyui`:
-- Application defines provider-neutral backend capability and generation/job lifecycle contracts.
-- Infrastructure contains the ComfyUI HTTP client for system stats, node discovery, image upload, prompt submission, history retrieval, output download and interrupt.
-- ComfyUI transport requests have bounded timeouts and response sizes, caller cancellation, and typed failure categories.
-- App persists the ComfyUI endpoint using source-generated JSON metadata and registers the backend in `DesktopComposition`.
-- Offline HTTP-client tests have been added. They have **not yet been executed**, so M1 remains in progress.
+The initial branch contains a direct ComfyUI HTTP transport spike, provider-neutral request records and offline HTTP tests. This work is **not the final integration boundary** after the MindReflections decision. The direct ComfyUI client/settings registration in PictureMobver is transitional and must be replaced by the typed MindReflections client before M1 can be considered complete. The test suite has not been executed in this environment.
 
-The Character Studio settings UI, workflow templates, ComfyUI generation-provider implementation and end-to-end generation flow are not complete yet. Do not treat the presence of the HTTP client as proof that character generation is usable.
+MindReflections documentation now defines a headless daemon and typed client; no MindReflections runtime projects currently exist in this repository. The next implementation sequence is: (1) finish/re-align the transport spike and test it, (2) implement versioned local CharacterProject storage in PictureMobver, (3) implement/consume the Mref client contract and fake-host tests, (4) add the embedded editor shell, then (5) connect the character analysis/decomposition pipeline. Do not claim end-to-end generation until the daemon, workflows and GPU smoke test exist.
 
-## 10. Non-goals for the first milestone
+## 10. Integration decision
+
+The Character Studio editor is **embedded in PictureMobver**. MindReflections is a headless local processing service; no separate MindReflections desktop app is to be created. See [MindReflections integration decision](mindreflections/06-integration.md), [M22 embedded UI](mindreflections/modules/M22-ui.md) and [M23 Character Pipeline](mindreflections/modules/M23-character.md).
+
+Ownership split:
+- PictureMobver owns the editor and its durable editable `.character` project (manifest, layer order/visibility/opacity, rig and animation authoring data, local preview state).
+- MindReflections owns inference runs, GPU scheduling, model/workflow management, immutable generated artifacts and pipeline QA.
+- Communication is through the typed Mref client/API; import accepted artifact bytes into the local `.character` project with hashes. Never share SQLite databases or absolute host paths.
+
+## 11. Non-goals for the first milestone
 
 - No Python worker or Python code embedded into PictureMobver.
 - No automatic installation of ComfyUI, Python, CUDA, model weights or custom nodes.
@@ -167,7 +150,7 @@ The Character Studio settings UI, workflow templates, ComfyUI generation-provide
 - No face-camera activation without explicit user action and visible camera state.
 - No changes to existing gallery providers, download workflows, Local Library tag/duplicate semantics or media database schema.
 
-## 11. Acceptance criteria
+## 12. Acceptance criteria
 
 A milestone is complete only when:
 - Its Application use cases run without constructing Avalonia controls.
