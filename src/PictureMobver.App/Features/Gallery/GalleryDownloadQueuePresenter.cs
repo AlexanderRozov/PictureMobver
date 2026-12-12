@@ -1,3 +1,4 @@
+using PictureMobver.App.Resources;
 using PictureMobver.App.ViewModels;
 using PictureMobver.Application.Gallery.Download;
 using PictureMobver.Core.Abstractions;
@@ -123,7 +124,7 @@ internal sealed class GalleryDownloadQueuePresenter
             3 => "post ID descending",
             _ => "oldest first"
         };
-        _view.GalleryQueueFooterLabel.Text = $"Queue order saved · {label}";
+        _view.GalleryQueueFooterLabel.Text = string.Format(Strings.Status_QueueOrderSaved, label);
     }
 
     public async Task ResumeAsync()
