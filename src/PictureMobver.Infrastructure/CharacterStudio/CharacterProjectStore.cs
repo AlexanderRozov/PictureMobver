@@ -4,6 +4,7 @@ using PictureMobver.Application.CharacterStudio;
 using PictureMobver.Application.Imaging;
 using PictureMobver.Core.CharacterStudio;
 using PictureMobver.Infrastructure.Serialization;
+using SkiaSharp;
 
 namespace PictureMobver.Infrastructure.CharacterStudio;
 
@@ -50,13 +51,15 @@ public sealed class CharacterProjectStore : ICharacterProjectStore
             throw new InvalidDataException($"Source image must be between 1 byte and {MaximumSourceBytes} bytes.");
         ValidateCanvas(canvasWidth, canvasHeight);
 
-        var preview = await _imageDecoder.DecodeAsync(
+        var sourceDimensions = ReadEncodedDimensions(sourceImage);
+        if (sourceDimensions.Width != canvasWidth || sourceDimensions.Height != canvasHeight)
+            throw new InvalidDataException("Character canvas dimensions must match the encoded source image dimensions.");
+
+        _ = await _imageDecoder.DecodeAsync(
             sourceImage,
             ImageDecodeLimits.MaximumImageDimension,
             ImageDecodeLimits.MaximumImageDimension,
             cancellationToken).ConfigureAwait(false);
-        if (preview.Width != canvasWidth || preview.Height != canvasHeight)
-            throw new InvalidDataException("Character canvas dimensions must match the validated source image dimensions.");
 
         var extension = GetSafeExtension(sourceFileName);
         var mediaType = GetMediaType(extension);
@@ -68,8 +71,8 @@ public sealed class CharacterProjectStore : ICharacterProjectStore
             Convert.ToHexString(SHA256.HashData(sourceImage.Span)).ToLowerInvariant(),
             sourceImage.Length,
             mediaType,
-            preview.Width,
-            preview.Height);
+            sourceDimensions.Width,
+            sourceDimensions.Height);
         var now = DateTimeOffset.UtcNow;
         var project = new CharacterProject(
             CurrentSchemaVersion,
@@ -190,13 +193,43 @@ public sealed class CharacterProjectStore : ICharacterProjectStore
         if (!string.Equals(actualHash, asset.Sha256, StringComparison.Ordinal))
             throw new InvalidDataException($"Character asset hash does not match the manifest: {asset.RelativePath}");
 
-        var preview = await _imageDecoder.DecodeFileAsync(
+        var dimensions = ReadEncodedDimensions(path);
+        if (dimensions.Width != asset.Width || dimensions.Height != asset.Height)
+            throw new InvalidDataException($"Character asset dimensions do not match the manifest: {asset.RelativePath}");
+
+        _ = await _imageDecoder.DecodeFileAsync(
             path,
             ImageDecodeLimits.MaximumImageDimension,
             ImageDecodeLimits.MaximumImageDimension,
             cancellationToken).ConfigureAwait(false);
-        if (preview.Width != asset.Width || preview.Height != asset.Height)
-            throw new InvalidDataException($"Character asset dimensions do not match the manifest: {asset.RelativePath}");
+    }
+
+    private static (int Width, int Height) ReadEncodedDimensions(ReadOnlyMemory<byte> encodedImage)
+    {
+        using var stream = new MemoryStream(encodedImage.ToArray(), writable: false);
+        using var codec = SKCodec.Create(stream)
+            ?? throw new InvalidDataException("Character source is not a supported image.");
+        return ValidateEncodedDimensions(codec.Info.Width, codec.Info.Height);
+    }
+
+    private static (int Width, int Height) ReadEncodedDimensions(string path)
+    {
+        using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+        using var codec = SKCodec.Create(stream)
+            ?? throw new InvalidDataException($"Character asset is not a supported image: {path}");
+        return ValidateEncodedDimensions(codec.Info.Width, codec.Info.Height);
+    }
+
+    private static (int Width, int Height) ValidateEncodedDimensions(int width, int height)
+    {
+        if (width <= 0 || height <= 0 ||
+            width > ImageDecodeLimits.MaximumImageDimension ||
+            height > ImageDecodeLimits.MaximumImageDimension)
+        {
+            throw new InvalidDataException("Character image dimensions exceed the 10,000 pixel limit.");
+        }
+
+        return (width, height);
     }
 
     private static void ValidateManifest(CharacterProject project, Guid expectedId, string projectDirectory)
