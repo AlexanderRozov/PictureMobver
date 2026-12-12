@@ -137,7 +137,7 @@ public sealed class CharacterProjectStoreTests
             var store = new CharacterProjectStore(root, new SkiaImageFilePreviewDecoder());
             var project = await store.CreateAsync("Hash check", "source.png", bytes, 40, 24);
             var sourcePath = Path.Combine(root, project.Id.ToString("N"), "source", "original.png");
-            await File.WriteAllBytesAsync(sourcePath, CreatePng(40, 24));
+            await File.WriteAllBytesAsync(sourcePath, CreatePng(40, 24, SKColors.Orange));
 
             await Assert.ThrowsAsync<InvalidDataException>(() => store.OpenAsync(project.Id));
         }
@@ -175,10 +175,10 @@ public sealed class CharacterProjectStoreTests
         return path;
     }
 
-    private static byte[] CreatePng(int width, int height)
+    private static byte[] CreatePng(int width, int height, SKColor? color = null)
     {
         using var bitmap = new SKBitmap(new SKImageInfo(width, height, SKColorType.Bgra8888, SKAlphaType.Premul));
-        bitmap.Erase(SKColors.CornflowerBlue);
+        bitmap.Erase(color ?? SKColors.CornflowerBlue);
         using var image = SKImage.FromBitmap(bitmap);
         using var encoded = image.Encode(SKEncodedImageFormat.Png, 100);
         return encoded.ToArray();
