@@ -1,3 +1,4 @@
+using PictureMobver.Infrastructure.Serialization;
 using Microsoft.Data.Sqlite;
 using PictureMobver.Core.Duplicates;
 using System.Text.Json;
@@ -152,7 +153,7 @@ public sealed class SqliteDuplicateIndexRepository : IDuplicateIndexRepository
         var json = await command.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false) as string;
         return string.IsNullOrWhiteSpace(json)
             ? null
-            : JsonSerializer.Deserialize(json, DuplicateScanJsonContext.Default.DuplicateScanResult);
+            : JsonSerializer.Deserialize(json, InfrastructureJsonContext.Default.DuplicateScanResult);
     }
 
     public async Task SaveLastCompletedScanAsync(
@@ -160,7 +161,7 @@ public sealed class SqliteDuplicateIndexRepository : IDuplicateIndexRepository
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(result);
-        var json = JsonSerializer.Serialize(result, DuplicateScanJsonContext.Default.DuplicateScanResult);
+        var json = JsonSerializer.Serialize(result, InfrastructureJsonContext.Default.DuplicateScanResult);
         await EnsureInitializedAsync(cancellationToken).ConfigureAwait(false);
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try

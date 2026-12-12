@@ -1,3 +1,4 @@
+using PictureMobver.Infrastructure.Serialization;
 using PictureMobver.Application.Gallery;
 using PictureMobver.Application.Gallery.Download;
 using System.Text.Json;
@@ -30,7 +31,7 @@ public sealed class JsonDownloadAllSettingsStore : IDownloadAllSettingsStore
             using var stream = File.OpenRead(_path);
             return JsonSerializer.Deserialize(
                 stream,
-                DownloadAllSettingsJsonContext.Default.GalleryDownloadAllSettings)
+                InfrastructureJsonContext.Indented.GalleryDownloadAllSettings)
                 ?? new GalleryDownloadAllSettings();
         }
         catch (Exception exception) when (
@@ -55,7 +56,7 @@ public sealed class JsonDownloadAllSettingsStore : IDownloadAllSettingsStore
                 JsonSerializer.Serialize(
                     stream,
                     settings,
-                    DownloadAllSettingsJsonContext.Default.GalleryDownloadAllSettings);
+                    InfrastructureJsonContext.Indented.GalleryDownloadAllSettings);
             }
 
             File.Move(temporaryPath, _path, overwrite: true);

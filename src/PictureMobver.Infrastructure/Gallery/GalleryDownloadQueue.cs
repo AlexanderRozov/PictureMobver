@@ -9,6 +9,7 @@ using PictureMobver.Core.Abstractions;
 using PictureMobver.Core.Models;
 using PictureMobver.Infrastructure.Diagnostics;
 using PictureMobver.Infrastructure.Downloads;
+using PictureMobver.Infrastructure.Serialization;
 
 namespace PictureMobver.Infrastructure.Gallery;
 
@@ -167,7 +168,7 @@ public sealed class GalleryDownloadQueue : IGalleryDownloadQueue, IGalleryDownlo
                 {
                     await using var stream = File.OpenRead(_legacyJsonPath);
                     legacyItems = await JsonSerializer.DeserializeAsync(
-                        stream, GalleryDownloadQueueJsonContext.Default.ListGalleryDownloadQueueItem, cancellationToken);
+                        stream, InfrastructureJsonContext.CamelCase.ListGalleryDownloadQueueItem, cancellationToken);
                 }
                 catch (OperationCanceledException) { throw; }
                 catch (Exception exception) when (

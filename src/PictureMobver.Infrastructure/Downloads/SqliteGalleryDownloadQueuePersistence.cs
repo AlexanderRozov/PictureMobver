@@ -1,3 +1,4 @@
+using PictureMobver.Infrastructure.Serialization;
 using PictureMobver.Application.Gallery;
 using Microsoft.Data.Sqlite;
 using PictureMobver.Application.Results;
@@ -70,7 +71,7 @@ public sealed class SqliteGalleryDownloadQueuePersistence : IGalleryDownloadQueu
                 await using var reader = await command.ExecuteReaderAsync(cancellationToken);
                 while (await reader.ReadAsync(cancellationToken))
                 {
-                    var post = JsonSerializer.Deserialize(reader.GetString(2), GalleryDownloadQueueJsonContext.Default.GalleryPost);
+                    var post = JsonSerializer.Deserialize(reader.GetString(2), InfrastructureJsonContext.CamelCase.GalleryPost);
                     if (post is null) continue;
                     items.Add(new GalleryDownloadQueueItem(
                         reader.GetString(0), reader.GetInt64(1), post, reader.GetString(3),
@@ -255,7 +256,7 @@ public sealed class SqliteGalleryDownloadQueuePersistence : IGalleryDownloadQueu
             """;
         command.Parameters.AddWithValue("$source", item.SourceId);
         command.Parameters.AddWithValue("$id", item.PostId);
-        command.Parameters.AddWithValue("$post", JsonSerializer.Serialize(item.Post, GalleryDownloadQueueJsonContext.Default.GalleryPost));
+        command.Parameters.AddWithValue("$post", JsonSerializer.Serialize(item.Post, InfrastructureJsonContext.CamelCase.GalleryPost));
         command.Parameters.AddWithValue("$destination", item.DestinationDirectory);
         command.Parameters.AddWithValue("$status", (int)item.Status);
         command.Parameters.AddWithValue("$path", (object?)item.DownloadedPath ?? DBNull.Value);

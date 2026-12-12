@@ -1,3 +1,4 @@
+using PictureMobver.Infrastructure.Serialization;
 using System.Collections.Concurrent;
 using System.Net;
 using System.Text.RegularExpressions;
@@ -588,8 +589,7 @@ public sealed class EHentaiGalleryProvider(HttpClient? client = null)
                 new EHentaiArchiveManifest(
                     SourceId, post.Id, galleryUrl, expectedCount, imageIndex, imageIndex,
                     completed, DateTimeOffset.UtcNow),
-                new PictureMobverJsonContext(new System.Text.Json.JsonSerializerOptions { WriteIndented = true })
-                    .EHentaiArchiveManifest);
+                InfrastructureJsonContext.CamelCaseIndented.EHentaiArchiveManifest);
             await File.WriteAllTextAsync(manifestTemp, manifest, cancellationToken);
             File.Move(manifestTemp, manifestPath, overwrite: true);
         }

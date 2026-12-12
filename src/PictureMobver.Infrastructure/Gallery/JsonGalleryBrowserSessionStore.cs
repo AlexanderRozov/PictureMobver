@@ -1,3 +1,4 @@
+using PictureMobver.Infrastructure.Serialization;
 using PictureMobver.Application.Gallery;
 using System.Text.Json;
 
@@ -28,7 +29,7 @@ public sealed class JsonGalleryBrowserSessionStore : IGalleryBrowserSessionStore
 
             return JsonSerializer.Deserialize(
                        File.ReadAllText(_path),
-                       GalleryBrowserSessionJsonContext.Default.GalleryBrowserSessionState)
+                       InfrastructureJsonContext.Indented.GalleryBrowserSessionState)
                    ?? new GalleryBrowserSessionState();
         }
         catch (Exception exception) when (
@@ -46,7 +47,7 @@ public sealed class JsonGalleryBrowserSessionStore : IGalleryBrowserSessionStore
         var temporaryPath = _path + ".tmp";
         File.WriteAllText(
             temporaryPath,
-            JsonSerializer.Serialize(state, GalleryBrowserSessionJsonContext.Default.GalleryBrowserSessionState));
+            JsonSerializer.Serialize(state, InfrastructureJsonContext.Indented.GalleryBrowserSessionState));
         File.Move(temporaryPath, _path, overwrite: true);
     }
 }

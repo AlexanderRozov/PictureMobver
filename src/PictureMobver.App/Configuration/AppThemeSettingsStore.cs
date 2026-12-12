@@ -1,5 +1,4 @@
 using System.Text.Json;
-using System.Text.Json.Serialization;
 
 namespace PictureMobver.App.Configuration;
 
@@ -21,7 +20,7 @@ public sealed class AppThemeSettingsStore
             using var stream = File.OpenRead(SettingsPath);
             var value = JsonSerializer.Deserialize(
                 stream,
-                AppThemeSettingsJsonContext.Default.AppThemeSettings);
+                AppJsonContext.Default.AppThemeSettings);
             return Normalize(value ?? new AppThemeSettings());
         }
         catch (Exception exception) when (
@@ -43,7 +42,7 @@ public sealed class AppThemeSettingsStore
             JsonSerializer.Serialize(
                 stream,
                 normalized,
-                AppThemeSettingsJsonContext.Default.AppThemeSettings);
+                AppJsonContext.Default.AppThemeSettings);
         }
         File.Move(temporaryPath, SettingsPath, overwrite: true);
     }
@@ -59,10 +58,4 @@ public sealed class AppThemeSettingsStore
         },
         UiScale = double.IsFinite(settings.UiScale) ? Math.Clamp(settings.UiScale, 0.8, 1.2) : 1.0
     };
-}
-
-[JsonSourceGenerationOptions(WriteIndented = true)]
-[JsonSerializable(typeof(AppThemeSettings))]
-internal partial class AppThemeSettingsJsonContext : JsonSerializerContext
-{
 }

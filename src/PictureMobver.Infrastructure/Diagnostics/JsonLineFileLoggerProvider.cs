@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Microsoft.Extensions.Logging;
+using PictureMobver.Infrastructure.Serialization;
 
 namespace PictureMobver.Infrastructure.Diagnostics;
 
@@ -46,7 +47,7 @@ internal void Write(
                 exception is null ? null : Sanitize(exception.ToString()),
                 Environment.ProcessId,
                 Environment.CurrentManagedThreadId);
-            var line = JsonSerializer.Serialize(record, PictureMobverJsonContext.Default.PictureMobverLogRecord)
+            var line = JsonSerializer.Serialize(record, InfrastructureJsonContext.CamelCase.PictureMobverLogRecord)
                 + Environment.NewLine;
             var path = Path.Combine(_directory, $"picturemobver-{DateTimeOffset.UtcNow:yyyyMMdd}.jsonl");
             lock (_sync)

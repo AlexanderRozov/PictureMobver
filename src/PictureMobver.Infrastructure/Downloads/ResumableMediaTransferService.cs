@@ -1,3 +1,4 @@
+using PictureMobver.Infrastructure.Serialization;
 using PictureMobver.Application.Gallery;
 using PictureMobver.Core.Abstractions;
 using PictureMobver.Core.Models;
@@ -261,7 +262,7 @@ public sealed class ResumableMediaTransferService
             await using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read,
                 4096, FileOptions.Asynchronous | FileOptions.SequentialScan);
             return await JsonSerializer.DeserializeAsync(
-                stream, ResumableMediaTransferJsonContext.Default.ResumableMediaTransferCheckpoint, cancellationToken);
+                stream, InfrastructureJsonContext.CamelCaseCaseInsensitive.ResumableMediaTransferCheckpoint, cancellationToken);
         }
         catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException)
         {
@@ -281,7 +282,7 @@ public sealed class ResumableMediaTransferService
                 4096, FileOptions.Asynchronous | FileOptions.SequentialScan))
             {
                 await JsonSerializer.SerializeAsync(
-                    stream, checkpoint, ResumableMediaTransferJsonContext.Default.ResumableMediaTransferCheckpoint, cancellationToken);
+                    stream, checkpoint, InfrastructureJsonContext.CamelCaseCaseInsensitive.ResumableMediaTransferCheckpoint, cancellationToken);
                 await stream.FlushAsync(cancellationToken);
             }
 
