@@ -18,6 +18,9 @@ Loopback only, bearer token, `Host` and `Origin` validation, request size limits
 | GET | `artifacts/{sha}`, `artifacts/{sha}/preview`, `releases` |
 | POST | `releases/{id}/export/plan`, `export/{planId}/apply` |
 | POST | `gpu/release`, `queue/pause`, `queue/resume`, `audit` |
+| POST/GET/PATCH | `character-projects`, `character-projects/{id}` | Character workspace and editor metadata |
+| POST | `character-projects/{id}/source`, `{id}/analyze`, `{id}/proposals/{proposalId}/accept` | Source import, decomposition and human approval |
+| POST/GET | `character-projects/{id}/operations`, `{id}/operations/{operationId}`, `{id}/operations/{operationId}/cancel` | Bounded layer/refinement operations |
 | GET | `events` (SSE, `Last-Event-ID` resumes from `IEventStore`) |
 
 Errors: `MrefError` JSON with 400/404/409/422/503.
