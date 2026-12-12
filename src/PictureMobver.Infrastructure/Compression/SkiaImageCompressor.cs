@@ -9,8 +9,8 @@ namespace PictureMobver.Infrastructure.Compression;
 /// </summary>
 public sealed class SkiaImageCompressor : IImageCompressor
 {
-    private const long MaximumDecodedImageBytes = 128L * 1024 * 1024;
-    private const int MaximumImageDimension = 32_768;
+    private const long MaximumDecodedImageBytes = ImageDecodeLimits.MaximumDecodedImageBytes;
+    private const int MaximumImageDimension = ImageDecodeLimits.MaximumImageDimension;
     private static readonly HashSet<string> SupportedExtensions = new(StringComparer.OrdinalIgnoreCase)
     {
         ".jpg", ".jpeg", ".png", ".webp", ".bmp"
