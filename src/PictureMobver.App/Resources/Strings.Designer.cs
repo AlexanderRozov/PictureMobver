@@ -2696,5 +2696,14 @@ namespace PictureMobver.App.Resources {
             }
         }
         
+        /// <summary>
+        ///   Ищет локализованную строку, похожую на Failed.
+        /// </summary>
+        public static string Status_CompressionRowFailed {
+            get {
+                return ResourceManager.GetString("Status_CompressionRowFailed", resourceCulture);
+            }
+        }
+        
     }
 }
