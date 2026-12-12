@@ -264,7 +264,7 @@
 <data name="Status_GalleryPageProgress" xml:space="preserve"><value>{0} · pages received {1:N0} · {2:N0} posts added · {3} · {4}{5}</value></data>
 <data name="Status_GallerySourceDetails" xml:space="preserve"><value>{0} · received pages {1:N0} · {2:N0} added / {3:N0} returned · {4} · {5}{6}</value></data>
 <data name="Status_LocalSortCompleted" xml:space="preserve"><value>{0}: {1} → {2}</value></data>
-<data name="Status_LocalActiveDestination" xml:space="preserve"><value>Active destination: {0}</value></data>
+
 <data name="Status_DuplicateScanComplete" xml:space="preserve"><value>{0} · {1:N0} files · {2:N0} exact groups · {3:N0} visual groups (pHash ≤ {4}, dHash ≤ {5}) · {6:N0} file errors · recoverable {7}</value></data>
 <data name="Status_DuplicateScanCompleted" xml:space="preserve"><value>Completed</value></data>
 <data name="Status_DuplicateOneTimeCompleted" xml:space="preserve"><value>One-time scan completed (results are session-only)</value></data>
