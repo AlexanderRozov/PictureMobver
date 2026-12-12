@@ -75,6 +75,51 @@ public sealed class GelbooruResponseParserTests
                 "<html><title>Just a moment</title>cf-chl-</html>", 1, 0, ResolveMedia, CreatePost));
     }
 
+
+    [Fact]
+    public void Html_search_uses_real_id_and_src_attributes_when_data_attributes_precede_them()
+    {
+        const string html = """
+        <a data-id="p999" id="p123" href="/post/123">
+          <img data-src="https://img.example.test/thumbnails/lazy.jpg"
+               src="https://img.example.test/thumbnails/preview.jpg"
+               title="cat">
+        </a>
+        """;
+
+        var page = GelbooruResponseParser.ParseHtmlSearch(
+            html, 1, 0, ResolveMedia, CreatePost);
+
+        var post = Assert.Single(page.Posts);
+        Assert.Equal(123L, post.Id);
+        Assert.Equal("https://img.example.test/thumbnails/preview.jpg", post.PreviewUrl);
+        Assert.Equal(new[] { "cat" }, post.Tags);
+    }
+
+    [Fact]
+    public void Post_detail_parser_does_not_confuse_data_href_with_href()
+    {
+        const string html = """
+        <a id="image"
+           data-href="https://img.example.test/not-original.jpg"
+           href="https://img.example.test/original.jpg">
+          <img src="https://img.example.test/preview.jpg">
+        </a>
+        """;
+        var post = new GalleryPost("gelbooru", 790, "https://img.example.test/preview.jpg",
+            "https://img.example.test/indexed.jpg", [], null, null, null, null, ".jpg");
+
+        var candidates = GelbooruResponseParser.ExtractOriginalMediaUrls(BaseUri, post, html);
+
+        Assert.Equal(
+            new[]
+            {
+                "https://img.example.test/original.jpg",
+                "https://img.example.test/preview.jpg"
+            },
+            candidates.Select(candidate => candidate.AbsoluteUri));
+    }
+
     private static Uri? ResolveMedia(string? value) =>
         Uri.TryCreate(BaseUri, value, out var uri) && uri.Scheme == Uri.UriSchemeHttps ? uri : null;
 

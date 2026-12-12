@@ -25,15 +25,20 @@ internal static class GelbooruResponseParser
             throw new InvalidDataException("Gelbooru returned an access challenge instead of search results. Try again later or use an authenticated API key.");
 
         var results = new List<GalleryPost>();
-        const string postPattern = "<a[^>]*id\\s*=\\s*[\"']?p(?<id>\\d+)[\"']?[^>]*>(?<inner>.*?)</a>";
+        const string postPattern = "<a[^>]*(?<![\\w-])id\\s*=\\s*[\"']?p(?<id>\\d+)[\"']?[^>]*>(?<inner>.*?)</a>";
         foreach (Match match in Regex.Matches(html, postPattern, HtmlOptions))
         {
             if (!long.TryParse(match.Groups["id"].Value, out var id)) continue;
             var imageTag = Regex.Match(match.Groups["inner"].Value, "<img\\b(?<attributes>[^>]*)>", HtmlOptions);
             if (!imageTag.Success) continue;
-            var imageUrl = Regex.Match(imageTag.Groups["attributes"].Value,
-                "(?:src|data-src|data-original|data-lazy-src|srcset)\\s*=\\s*[\"'](?<url>[^\"']+)[\"']",
+            var attributes = imageTag.Groups["attributes"].Value;
+            var imageUrl = Regex.Match(attributes,
+                "(?<![\\w-])src\\s*=\\s*[\"'](?<url>[^\"']+)[\"']",
                 RegexOptions.IgnoreCase);
+            if (!imageUrl.Success)
+                imageUrl = Regex.Match(attributes,
+                    "(?<![\\w-])(?:data-src|data-original|data-lazy-src|srcset)\\s*=\\s*[\"'](?<url>[^\"']+)[\"']",
+                    RegexOptions.IgnoreCase);
             if (!imageUrl.Success) continue;
 
             var previewValue = WebUtility.HtmlDecode(imageUrl.Groups["url"].Value).Trim();
@@ -43,7 +48,7 @@ internal static class GelbooruResponseParser
             if (preview is null) continue;
 
             var tagsMatch = Regex.Match(match.Groups["inner"].Value,
-                "title\\s*=\\s*[\"'](?<tags>[^\"']*)[\"']", RegexOptions.IgnoreCase);
+                "(?<![\\w-])title\\s*=\\s*[\"'](?<tags>[^\"']*)[\"']", RegexOptions.IgnoreCase);
             var tags = SplitTags(WebUtility.HtmlDecode(tagsMatch.Groups["tags"].Value));
             var fileUrl = preview.Replace("/thumbnails/", "/images/", StringComparison.OrdinalIgnoreCase)
                 .Replace("/thumbnail_", "/", StringComparison.OrdinalIgnoreCase);
@@ -160,14 +165,14 @@ internal static class GelbooruResponseParser
     {
         var candidates = new List<Uri>();
         var imageElement = Regex.Match(detailHtml,
-            """<(?:a|img)\b(?=[^>]*\bid=["']image["'])[^>]*>""", RegexOptions.IgnoreCase);
+            """<(?:a|img)\b(?=[^>]*(?<![\w-])id=["']image["'])[^>]*>""", RegexOptions.IgnoreCase);
         if (!imageElement.Success) return candidates;
 
         var imageElements = new List<string> { imageElement.Value };
         if (imageElement.Value.StartsWith("<a", StringComparison.OrdinalIgnoreCase))
         {
             var imageContainer = Regex.Match(detailHtml,
-                """<a\b(?=[^>]*\bid=["']image["'])[^>]*>.*?</a>""", HtmlOptions);
+                """<a\b(?=[^>]*(?<![\w-])id=["']image["'])[^>]*>.*?</a>""", HtmlOptions);
             if (imageContainer.Success)
             {
                 var nestedImage = Regex.Match(imageContainer.Value, """<img\b[^>]*>""", RegexOptions.IgnoreCase);
@@ -178,7 +183,7 @@ internal static class GelbooruResponseParser
         foreach (var element in imageElements)
             foreach (var attribute in new[] { "href", "src", "data-src", "data-original" })
             {
-                var value = Regex.Match(element, $@"{attribute}\s*=\s*[""'](?<url>[^""']+)[""']", RegexOptions.IgnoreCase);
+                var value = Regex.Match(element, $@"(?<![\w-]){attribute}\s*=\s*[""'](?<url>[^""']+)[""']", RegexOptions.IgnoreCase);
                 if (!value.Success) continue;
                 var raw = WebUtility.HtmlDecode(value.Groups["url"].Value);
                 if (!Uri.TryCreate(baseUri, raw, out var uri) ||

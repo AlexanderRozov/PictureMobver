@@ -4,12 +4,6 @@ on:
   push:
     branches:
       - main
-      - feature/reliable-download-pipeline
-      - feature/x-webview2-gallery
-      - feature/gallery-viewer-architecture
-      - feature/media-library-foundation
-      - feature/large-collection-product-work-issue-29-main
-      - refactor/e-hentai-reliability
   workflow_dispatch:
 
 jobs:
