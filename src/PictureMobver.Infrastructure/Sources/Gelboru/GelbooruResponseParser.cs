@@ -31,9 +31,14 @@ internal static class GelbooruResponseParser
             if (!long.TryParse(match.Groups["id"].Value, out var id)) continue;
             var imageTag = Regex.Match(match.Groups["inner"].Value, "<img\\b(?<attributes>[^>]*)>", HtmlOptions);
             if (!imageTag.Success) continue;
-            var imageUrl = Regex.Match(imageTag.Groups["attributes"].Value,
-                "(?<![\\w-])(?:src|data-src|data-original|data-lazy-src|srcset)\\s*=\\s*[\"'](?<url>[^\"']+)[\"']",
+            var attributes = imageTag.Groups["attributes"].Value;
+            var imageUrl = Regex.Match(attributes,
+                "(?<![\\w-])src\\s*=\\s*[\"'](?<url>[^\"']+)[\"']",
                 RegexOptions.IgnoreCase);
+            if (!imageUrl.Success)
+                imageUrl = Regex.Match(attributes,
+                    "(?<![\\w-])(?:data-src|data-original|data-lazy-src|srcset)\\s*=\\s*[\"'](?<url>[^\"']+)[\"']",
+                    RegexOptions.IgnoreCase);
             if (!imageUrl.Success) continue;
 
             var previewValue = WebUtility.HtmlDecode(imageUrl.Groups["url"].Value).Trim();
