@@ -544,7 +544,7 @@ internal sealed class LocalLibraryController : IDisposable
                 _view.ImageList.SelectedIndex = _index;
                 _ = ShowImageAsync();
             }
-            _view.StatusLabel.Text = string.Format(Strings.Status_LocalSortCompleted, mode, item.FileName, destination.Name);
+            _view.StatusLabel.Text = string.Format(Strings.Status_LocalSortCompleted, mode == SortMode.Move ? Strings.Main_MoveFile : Strings.Main_CopyFile, item.FileName, destination.Name);
         }
         catch (Exception ex)
         {
