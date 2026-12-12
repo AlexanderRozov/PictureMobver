@@ -256,6 +256,7 @@ Active follow-ups are tracked in GitHub issues rather than a static roadmap embe
 - [Post-refactor verification: Gallery Viewer, Local Library and Skia](https://github.com/AlexanderRozov/PictureMobver/issues/27)
 - [Application orchestration and composition cleanup](https://github.com/AlexanderRozov/PictureMobver/issues/28)
 - [Large-collection and local-library product work](https://github.com/AlexanderRozov/PictureMobver/issues/29)
+- [Move hard-coded UI text into localized resources](https://github.com/AlexanderRozov/PictureMobver/issues/30)
 
 Provider-specific capabilities, authentication and browser-capture limitations are documented in [Providers.md](docs/Providers.md).
 
