@@ -42,6 +42,8 @@ public sealed class ComfyUiClient : ICharacterAiBackend
         {
             using var document = await GetJsonAsync("system_stats", cancellationToken).ConfigureAwait(false);
             var root = document.RootElement;
+            if (root.ValueKind != JsonValueKind.Object)
+                throw new ComfyUiException(ComfyUiFailureKind.InvalidResponse, "ComfyUI system_stats response must be a JSON object.");
             var version = TryGetString(root, "system", "comfyui_version");
             var device = TryGetFirstDeviceName(root);
             return new CharacterAiBackendStatus(true, version, device);
@@ -63,12 +65,12 @@ public sealed class ComfyUiClient : ICharacterAiBackend
     public async Task<CharacterAiCapabilities> GetCapabilitiesAsync(CancellationToken cancellationToken = default)
     {
         using var document = await GetJsonAsync("object_info", cancellationToken).ConfigureAwait(false);
+        if (document.RootElement.ValueKind != JsonValueKind.Object)
+            throw new ComfyUiException(ComfyUiFailureKind.InvalidResponse, "ComfyUI object_info response must be a JSON object.");
+
         var nodeTypes = new HashSet<string>(StringComparer.Ordinal);
-        if (document.RootElement.ValueKind == JsonValueKind.Object)
-        {
-            foreach (var property in document.RootElement.EnumerateObject())
-                nodeTypes.Add(property.Name);
-        }
+        foreach (var property in document.RootElement.EnumerateObject())
+            nodeTypes.Add(property.Name);
 
         return new CharacterAiCapabilities(
             new HashSet<string>(["workflowExecution", "imageUpload", "history", "cancellation"], StringComparer.Ordinal),
@@ -155,8 +157,7 @@ public sealed class ComfyUiClient : ICharacterAiBackend
 
     public async Task InterruptAsync(CancellationToken cancellationToken = default)
     {
-        using var response = await SendAsync(HttpMethod.Post, "interrupt", new StringContent("{}", Encoding.UTF8, "application/json"), cancellationToken).ConfigureAwait(false);
-        response.EnsureSuccessStatusCode();
+        using var response = await SendAsync(HttpMethod.Post, "interrupt", null, cancellationToken).ConfigureAwait(false);
     }
 
     private async Task<JsonDocument> GetJsonAsync(string relativePath, CancellationToken cancellationToken)
@@ -186,13 +187,9 @@ public sealed class ComfyUiClient : ICharacterAiBackend
                 return response;
 
             var statusCode = response.StatusCode;
+            var errorBody = await ReadErrorBodyAsync(response.Content, timeoutSource.Token).ConfigureAwait(false);
             response.Dispose();
-            var kind = statusCode switch
-            {
-                HttpStatusCode.NotFound or HttpStatusCode.Gone => ComfyUiFailureKind.NotFound,
-                HttpStatusCode.RequestTimeout or HttpStatusCode.GatewayTimeout => ComfyUiFailureKind.Timeout,
-                _ => ComfyUiFailureKind.Rejected
-            };
+            var kind = ClassifyFailure(statusCode, errorBody);
             throw new ComfyUiException(kind, $"ComfyUI returned HTTP {(int)statusCode} ({statusCode}).", statusCode);
         }
         catch (OperationCanceledException exception) when (!cancellationToken.IsCancellationRequested)
@@ -205,6 +202,45 @@ public sealed class ComfyUiClient : ICharacterAiBackend
         }
     }
 
+    private static ComfyUiFailureKind ClassifyFailure(HttpStatusCode statusCode, string errorBody)
+    {
+        if (statusCode == HttpStatusCode.TooManyRequests)
+            return ComfyUiFailureKind.RateLimited;
+        if (statusCode is HttpStatusCode.NotFound or HttpStatusCode.Gone)
+            return ComfyUiFailureKind.NotFound;
+        if (statusCode is HttpStatusCode.RequestTimeout or HttpStatusCode.GatewayTimeout)
+            return ComfyUiFailureKind.Timeout;
+
+        if (errorBody.Contains("class_not_found", StringComparison.OrdinalIgnoreCase) ||
+            errorBody.Contains("node_not_found", StringComparison.OrdinalIgnoreCase) ||
+            errorBody.Contains("missing_node", StringComparison.OrdinalIgnoreCase))
+        {
+            return ComfyUiFailureKind.MissingNodes;
+        }
+
+        if (errorBody.Contains("model_not_found", StringComparison.OrdinalIgnoreCase) ||
+            errorBody.Contains("checkpoint_not_found", StringComparison.OrdinalIgnoreCase))
+        {
+            return ComfyUiFailureKind.ModelMissing;
+        }
+
+        return statusCode == HttpStatusCode.BadRequest
+            ? ComfyUiFailureKind.InvalidWorkflow
+            : ComfyUiFailureKind.Rejected;
+    }
+
+    private static async Task<string> ReadErrorBodyAsync(HttpContent content, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var bytes = await ReadBoundedBytesAsync(content, 16 * 1024, cancellationToken).ConfigureAwait(false);
+            return Encoding.UTF8.GetString(bytes);
+        }
+        catch (ComfyUiException exception) when (exception.Kind == ComfyUiFailureKind.OutputTooLarge)
+        {
+            return string.Empty;
+        }
+    }
     private static async Task<JsonDocument> ReadJsonAsync(HttpResponseMessage response, CancellationToken cancellationToken)
     {
         var bytes = await ReadBoundedBytesAsync(response.Content, MaxJsonResponseBytes, cancellationToken).ConfigureAwait(false);
