@@ -24,8 +24,8 @@ public sealed class EHentaiGalleryProvider(HttpClient? client = null)
     private readonly ConcurrentDictionary<string, ConcurrentDictionary<int, string>> _searchPageUrls = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, ConcurrentDictionary<int, SearchPageCacheEntry>> _searchPageHtml = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, SemaphoreSlim> _searchQueryGates = new(StringComparer.Ordinal);
-    private readonly Dictionary<string, ViewerGalleryCache> _viewerGalleryCache = new(StringComparer.Ordinal);
-    private readonly SemaphoreSlim _viewerCacheGate = new(1, 1);
+    private readonly ConcurrentDictionary<string, ViewerGalleryCache> _viewerGalleryCache = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, SemaphoreSlim> _viewerCacheGates = new(StringComparer.Ordinal);
     private readonly SemaphoreSlim _requestGate = new(1, 1);
     private long _lastRequestTimestamp;
     private readonly ILogger<EHentaiGalleryProvider> _logger = PictureMobverLogging.CreateLogger<EHentaiGalleryProvider>();
@@ -374,7 +374,8 @@ public sealed class EHentaiGalleryProvider(HttpClient? client = null)
         GalleryPost post, int targetIndex, CancellationToken cancellationToken)
     {
         var key = post.FileUrl;
-        await _viewerCacheGate.WaitAsync(cancellationToken);
+        var galleryGate = _viewerCacheGates.GetOrAdd(key, static _ => new SemaphoreSlim(1, 1));
+        await galleryGate.WaitAsync(cancellationToken);
         try
         {
             if (!_viewerGalleryCache.TryGetValue(key, out var cache))
@@ -459,7 +460,7 @@ public sealed class EHentaiGalleryProvider(HttpClient? client = null)
             if (cache.NextGalleryPageUrl is null) cache.IsComplete = true;
             return cache;
         }
-        finally { _viewerCacheGate.Release(); }
+        finally { galleryGate.Release(); }
     }
 
     private void AppendViewerImagePages(ViewerGalleryCache cache, string html)
@@ -578,8 +579,7 @@ public sealed class EHentaiGalleryProvider(HttpClient? client = null)
             if (!IsValidImageFile(temporary))
                 throw new InvalidDataException("E-Hentai returned invalid image data for the single-image download.");
 
-            if (File.Exists(destination)) File.Delete(temporary);
-            else File.Move(temporary, destination);
+            File.Move(temporary, destination, overwrite: true);
             return destination;
         }
         finally { if (File.Exists(temporary)) File.Delete(temporary); }
